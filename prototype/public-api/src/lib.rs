@@ -8,6 +8,7 @@
 //! - [`variant_b`]: free functions with an options struct and a fit report.
 //! - [`variant_c`]: faer-native (`ColRef`, `Par`, `MemStack` in the API).
 
+pub mod chosen;
 pub mod scalar;
 pub mod variant_a;
 pub mod variant_b;

@@ -29,3 +29,12 @@ cargo doc --no-deps --open # the three variants side by side
 so that faer's `ComplexField` is reachable inside the crate but is not a
 visible supertrait. It compiles; the price is `Real<T>` instead of `T::Real`
 in signatures.
+
+## Verdict
+
+`src/chosen.rs` and `examples/chosen.rs` hold the shape that was chosen:
+variant A as the API, one-shot free functions as wrappers of a few lines with
+fixed defaults, an owned sum plus a borrowed view, `Result<ExponentialSum,
+Error>` with the diagnostics behind `FastEsprit::last_fit`, a fixed-seed
+default starting vector that the caller can replace, and faer kept out of the
+public API. Variant C is rejected.
