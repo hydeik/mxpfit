@@ -196,6 +196,16 @@ public:
     template <typename VectorT>
     ResultType compute(const Eigen::MatrixBase<VectorT>& h, RealScalar x0,
                        RealScalar delta, RealScalar eps);
+
+    ///
+    /// \return The partial Lanczos bidiagonalization computed by the last call
+    ///   of `compute`. Read-only access for the oracle fixture generator, which
+    ///   records the (random) starting vector that was actually used.
+    ///
+    const PartialLanczosBidiagonalization<HankelGEMV>& lanczos() const
+    {
+        return m_plbd;
+    }
 };
 
 template <typename T>

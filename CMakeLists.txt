@@ -1,12 +1,13 @@
 # -*- mode: cmake; indent-tabs-mode-nil; -*-
 project(mxpfit CXX)
 
-cmake_minimum_required (VERSION 3.2.0)
+cmake_minimum_required (VERSION 3.5)
 
 include(GNUInstallDirs)
 
 option(BUILD_EXAMPLES "Build example programs" OFF)
 option(BUILD_TEST "Build tests" OFF)
+option(BUILD_ORACLE "Build the generator of the oracle fixtures for the Rust port" OFF)
 option(BUILD_DOCUMENTATION "Build API documents (requires Doxygen)" OFF)
 
 # guard against in-source builds
@@ -21,7 +22,7 @@ endif()
 set(CMAKE_MODULE_PATH ${PROJECT_SOURCE_DIR}/cmake)
 
 # Compiler setup
-set(CMAKE_CXX_STANDARD 11)
+set(CMAKE_CXX_STANDARD 14)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
@@ -104,4 +105,11 @@ if (BUILD_TEST)
   enable_testing()
   # find_package(catch REQUIRED CONFIG)
   add_subdirectory(test)
+endif()
+
+#=============================================================================
+# Build the generator of the oracle fixtures
+#=============================================================================
+if (BUILD_ORACLE)
+  add_subdirectory(oracle)
 endif()

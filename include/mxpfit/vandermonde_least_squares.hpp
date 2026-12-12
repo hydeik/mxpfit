@@ -74,7 +74,12 @@ void cholesky_vandermonde_gramian(const VandermondeMatrix<T>& V, MatrixT& ldlt,
 
     auto gramian = [&](Index i, Index j) {
         const auto arg = conj(z(i)) * z(j);
-        return arg == one ? Scalar(m) : (one - std::pow(arg, m)) / (one - arg);
+        // The exponent is cast to RealScalar so that the power is evaluated in
+        // the working precision: with an integer exponent std::pow promotes a
+        // single precision argument to double, which does not compile. The
+        // result in double precision is unchanged.
+        return arg == one ? Scalar(m)
+                          : (one - std::pow(arg, RealScalar(m))) / (one - arg);
     };
 
     auto sigma2 = gramian(0, 0);
