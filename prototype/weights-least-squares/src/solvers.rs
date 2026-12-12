@@ -133,6 +133,11 @@ pub fn right_preconditioner<C: Cplx>(f: &GramianLdlt<C>) -> Option<Mat<C>> {
     Some(m)
 }
 
+/// PROTOTYPE switch: limit on the sweeps of the own Jacobi SVD (0 = the
+/// oracle's limit `n (n - 1) / 2`), and the sweeps the last call made.
+pub static SWEEP_CAP: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+pub static SWEEPS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 pub struct Dense<C: Scalar> {
     pub x: Vec<C>,
     pub rank: usize,
@@ -198,10 +203,13 @@ pub fn jacobi_truncated<C: Cplx>(a: &Mat<C>, rhs: &[C]) -> Dense<C> {
         }
     };
     let mut max_resid = tol + one;
-    let mut nsweep = n * (n - 1) / 2 + 1;
+    let cap = SWEEP_CAP.load(std::sync::atomic::Ordering::Relaxed);
+    let max_sweep = if cap > 0 { (n * (n - 1) / 2).min(cap) } else { n * (n - 1) / 2 };
+    let mut nsweep = max_sweep + 1;
     loop {
         nsweep -= 1;
         if nsweep == 0 || !(max_resid > tol) {
+            SWEEPS.store(max_sweep - nsweep, std::sync::atomic::Ordering::Relaxed);
             break;
         }
         max_resid = zero;
@@ -244,4 +252,37 @@ pub fn jacobi_truncated<C: Cplx>(a: &Mat<C>, rhs: &[C]) -> Dense<C> {
         }
     }
     Dense { x, rank, singular_values: s }
+}
+
+/// Candidate D4. The structure of Eigen's `JacobiSVD`: a column-pivoted QR
+/// factorization first (faer's), then the own one-sided Jacobi SVD on the
+/// `n x n` triangular factor, same truncation.
+pub fn qr_jacobi_truncated<C: Cplx>(a: &Mat<C>, rhs: &[C]) -> Dense<C> {
+    qr_then(a, rhs, true)
+}
+
+/// Candidate D6. Column-pivoted QR, then faer's SVD of the triangular factor.
+pub fn qr_svd_truncated<C: Cplx>(a: &Mat<C>, rhs: &[C]) -> Dense<C> {
+    qr_then(a, rhs, false)
+}
+
+fn qr_then<C: Cplx>(a: &Mat<C>, rhs: &[C], jacobi: bool) -> Dense<C> {
+    let (m, n) = (a.nrows(), a.ncols());
+    let qr = a.col_piv_qr();
+    let q = qr.compute_thin_Q();
+    let r = qr.thin_R().to_owned();
+    // A P^T = Q R: column j of Q R is column fwd[j] of A.
+    let (fwd, _) = qr.P().arrays();
+    let mut c = vec![C::zero(); n];
+    for k in 0..n {
+        for i in 0..m {
+            c[k] = c[k] + q[(i, k)].conj() * rhs[i];
+        }
+    }
+    let d = if jacobi { jacobi_truncated(&r, &c) } else { svd_truncated(&r, &c, 1.0) };
+    let mut x = vec![C::zero(); n];
+    for j in 0..n {
+        x[fwd[j]] = d.x[j];
+    }
+    Dense { x, rank: d.rank, singular_values: d.singular_values }
 }

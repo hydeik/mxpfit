@@ -13,7 +13,9 @@ c++ -std=c++14 -O3 -DNDEBUG -I ../../include \
     -I "$(brew --prefix eigen@3)/include/eigen3" -I "$(brew --prefix)/include" \
     probe.cpp -o target/probe_cxx
 target/probe_cxx > target/probe.json
-cargo run --release
+cargo run --release            # all candidates against the oracle
+cargo run --release -- gramian # the diagonal of the Gramian factorization near the unit circle
+cargo run --release -- bench   # run time of the dense candidates (`bench large`: 4096 x 300)
 ```
 
 ## Shape
@@ -36,6 +38,10 @@ cargo run --release
     (singular values below `n * eps * s_max` are dropped).
   - D2: faer's column-pivoted QR least squares (no truncation).
   - D3: mxpfit's own one-sided Jacobi SVD (`jacobi_svd.hpp`), same truncation.
+  - D4: faer's column-pivoted QR, then D3 on the triangular factor (the
+    structure of Eigen's `JacobiSVD`). D4c: the same with at most 30 sweeps.
+  - D6: faer's column-pivoted QR, then faer's SVD of the triangular factor.
+- `src/bin_extra.rs`: the two follow-up experiments (`gramian`, `bench`).
 - `src/main.rs`: the harness. `scalar.rs` and `harness.rs` are taken from the
   earlier prototypes by `#[path]`.
 
@@ -59,10 +65,8 @@ epsilon. 8 kernel fixtures and 24 probe cases.
   `conj(1/z) - z`, which is rounding noise there). 9 of the 12 single
   precision probe cases and 6 of the 12 double precision ones end in the
   dense SVD solve. The fallback is a main path, not a corner.
-- `cholesky_vandermonde_gramian` reads `ldlt(k, k)` before it is set, in its
-  branch for `|conj(1/z) - z| < sqrt(min)`. The branch needs a denominator
-  below `1.5e-154` (`1.1e-19` in single precision) and was not reached by any
-  case; the prototype reads zero there.
+- The branch of `cholesky_vandermonde_gramian` for `conj(z_k) z_k = 1` has two
+  defects; see "The diagonal on the unit circle" below.
 
 ### Iterative solve
 
@@ -108,8 +112,71 @@ epsilon. 8 kernel fixtures and 24 probe cases.
 - D2 (column-pivoted QR, no truncation) is unusable on a rank deficient
   matrix (`duplicate`: `dW = 7e28`), which is where the fallback is needed.
 
+- D4 and D6 find the rank of the oracle in all 24 cases as well. For D6 `dFit`
+  is at most 14 in single precision and at most 115 in double precision, with
+  the same two exceptions. The column-pivoted QR in front is what restores the
+  small singular values: faer's SVD of the triangular factor has them as
+  accurately as the Jacobi SVD.
+
+### Run time of the dense solve
+
+Milliseconds for one solve, random roots at radius 0.2 to 0.95 (numerically
+rank deficient from `n = 30` on in single precision):
+
+| scalar | `m` | `n` | D1 | D3 | D4 | D6 |
+| --- | --- | --- | --- | --- | --- | --- |
+| c32 | 256 | 11 | 0.22 | 0.88 | 0.23 | 0.16 |
+| c32 | 4096 | 30 | 2.0 | 57 | 2.8 | 2.2 |
+| c32 | 4096 | 100 | 13 | 1086 | 53 | 18 |
+| c32 | 4096 | 300 | 102 | - | - | 157 |
+| c64 | 256 | 11 | 0.06 | 0.32 | 0.08 | 0.05 |
+| c64 | 4096 | 30 | 3.7 | 78 | 4.6 | 3.8 |
+| c64 | 4096 | 100 | 29 | 2098 | 105 | 34 |
+| c64 | 4096 | 300 | 227 | - | - | 290 |
+
+- D3 is 5 to 80 times slower than D1. D4 is within a factor 4 of D1 up to
+  `n = 100`. D6 costs 1.0 to 1.5 times D1.
+- At `n = 300` D3 and D4 did not finish within minutes. The own Jacobi SVD
+  cannot meet its stopping test on a matrix that is rank deficient to working
+  precision and runs to its limit of `n (n - 1) / 2` sweeps. With the sweeps
+  limited to 30 (D4c) it finishes (0.9 s and 1.4 s) but is not converged and
+  finds another rank in double precision (69 against 67, 140 against 117).
+- In these runs D1 again finds a smaller rank in single precision (24, 20, 29,
+  51) than D3, D4 and D6 (26, 23, 37, 58).
+
+### The diagonal on the unit circle
+
+`cholesky_vandermonde_gramian` implements Algorithm C of Demeure (1989). For
+`conj(z_k) z_k = 1` the paper replaces the quotient for `sigma_k^2` by
+formula (4.14), `sigma_k^2 = h_kk - sum_{j<k} |b_j(k)|^2 sigma_j^2` with
+`h_kk = m`. The oracle differs from the paper in two ways:
+
+1. The sum uses `real(ldlt(k, k))`, which is not yet set, in place of
+   `real(ldlt(j, j))` = `sigma_j^2`.
+2. The branch is taken only when `|conj(1/z_k) - z_k| < sqrt(min)`
+   (`1.5e-154`), i.e. when the difference is exactly zero. For a root next to
+   the unit circle the quotient is taken and is rounding noise.
+
+`cargo run --release -- gramian` (8 roots at radius `1 - delta`, 200 rows):
+
+- Oracle formula: the iteration does not converge for `delta <= 1e-7` in
+  double precision and `delta <= 1e-5` in single precision (error 0.01 to 1
+  after 100 iterations).
+- Formula (4.14) with `sigma_j^2`, taken when `|1 - |z_k|^2| < threshold`,
+  with `h_kk` the diagonal entry of the Gramian (`m` on the unit circle):
+  - threshold `sqrt(eps)`: converges at once on the unit circle, but leaves
+    `delta = 1e-7` in double precision unconverged;
+  - threshold `cbrt(eps)`: converges at once or after one iteration for every
+    `delta` in both precisions;
+  - always: the same, and no worse than the quotient away from the unit
+    circle in this experiment.
+- With the threshold `cbrt(eps)` the weights of all 8 kernel fixtures are
+  bit-identical to those with the oracle formula (no root within the
+  threshold), and `unit_circle` converges at once in both precisions instead
+  of falling back to the SVD solve.
+
 ### Not measured
 
-- Run time. The systems are small (`n` terms, at most a few hundred).
+- Run time of the iterative solve.
 - The tolerance of the own Jacobi SVD inside the solve was taken as
   `eps * sqrt(n)`.

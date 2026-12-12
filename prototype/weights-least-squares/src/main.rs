@@ -6,6 +6,7 @@
 mod scalar;
 #[path = "../../hankel-matvec/src/harness.rs"]
 mod harness;
+mod bin_extra;
 mod solvers;
 mod vandermonde;
 
@@ -112,7 +113,17 @@ fn dense<C: Cplx>(case: &Case<C>, tag: &str, oracle: (&[C], usize, &[f64])) {
         println!("    {label:<28} rank={:<2} relS={:<8.2e} dW={:<9.2e} dFit={:<9.2e} resid={:.2e}", d.rank, rel(&sv(d)), dw, df, res);
     };
     line("D1 faer SVD, Eigen's cut", &d1);
+    let sweeps = || SWEEPS.load(std::sync::atomic::Ordering::Relaxed);
     line("D3 own Jacobi SVD, same cut", &d3);
+    let d4 = qr_jacobi_truncated(&a, &case.rhs);
+    let s4 = sweeps();
+    line(&format!("D4 QR + own Jacobi ({s4} sw.)"), &d4);
+    SWEEP_CAP.store(30, std::sync::atomic::Ordering::Relaxed);
+    let d4c = qr_jacobi_truncated(&a, &case.rhs);
+    let s4c = sweeps();
+    SWEEP_CAP.store(0, std::sync::atomic::Ordering::Relaxed);
+    line(&format!("D4c same, <= 30 sw. ({s4c})"), &d4c);
+    line("D6 QR + faer SVD", &qr_svd_truncated(&a, &case.rhs));
     let (dw, df, res) = compare(case, &d2, w_ref);
     println!("    {:<28} {:<24} dW={:<9.2e} dFit={:<9.2e} resid={:.2e}", "D2 faer col-piv QR", "", dw, df, res);
 }
@@ -198,6 +209,15 @@ fn run<C: Cplx>(section: usize, fixture_tags: &[&str], probe_tag: &str) {
 }
 
 fn main() {
+    scalar::DIV_MODE.store(2, std::sync::atomic::Ordering::Relaxed);
+    match std::env::args().nth(1).as_deref() {
+        Some("gramian") => {
+            bin_extra::gramian();
+            return bin_extra::gramian_all();
+        },
+        Some("bench") => return bin_extra::bench(),
+        _ => {},
+    }
     scalar::DIV_MODE.store(2, std::sync::atomic::Ordering::Relaxed);
     let titles = [
         "ITERATIVE SOLVE (reference: the oracle's CGLS weights; dW, dFit in eps)",

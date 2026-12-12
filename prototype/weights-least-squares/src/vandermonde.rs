@@ -137,8 +137,27 @@ pub struct GramianLdlt<C> {
     pub invdiag: Vec<C>,
 }
 
+/// How the diagonal entry `sigma_k^2` is computed when `conj(z_k) z_k` is 1
+/// or close to it.
+#[derive(Clone, Copy)]
+pub enum Diagonal {
+    /// As the oracle: the inner-product formula only when
+    /// `|conj(1/z_k) - z_k| < sqrt(min)`, and with `D(k)` (not yet set, read
+    /// as zero) in place of `D(j)`.
+    Oracle,
+    /// Formula (4.14) of Demeure (1989),
+    /// `sigma_k^2 = h_kk - sum_{j<k} |L(k,j)|^2 D(j)`, when
+    /// `|1 - |z_k|^2| < threshold`, with `h_kk` the diagonal entry of the
+    /// Gramian (`m` on the unit circle, as in the paper).
+    Corrected(f64),
+}
+
 impl<C: Cplx> GramianLdlt<C> {
     pub fn new(v: &Vandermonde<C>) -> Self {
+        Self::with(v, Diagonal::Oracle)
+    }
+
+    pub fn with(v: &Vandermonde<C>, diagonal: Diagonal) -> Self {
         let z = &v.z;
         let (m, n) = (v.rows, z.len());
         let one = C::one();
@@ -177,13 +196,30 @@ impl<C: Cplx> GramianLdlt<C> {
             let (nu1, nu2) = (y1[k].conj(), y2[k].conj());
             let zk_inv = one.cdiv(z[k]);
             let denom = zk_inv.conj() - z[k];
-            if denom.abs() < tiny {
-                // As in the oracle, which reads `ldlt(k, k)` here before it is
-                // set (uninitialized there, zero here).
-                sigma2 = m_real;
-                let bkk = ldlt[at(k, k)].real();
-                for j in 0..k {
-                    sigma2 = sigma2 - C::from_real(ldlt[at(k, j)].abs2() * bkk);
+            let inner = match diagonal {
+                Diagonal::Oracle => denom.abs() < tiny,
+                Diagonal::Corrected(t) => {
+                    let d = (<C::Real as num_traits::One>::one() - z[k].abs2()).abs();
+                    d < <C::Real as num_traits::NumCast>::from(t).unwrap()
+                },
+            };
+            if inner {
+                match diagonal {
+                    Diagonal::Oracle => {
+                        // The oracle reads `ldlt(k, k)` here before it is set
+                        // (uninitialized there, zero here).
+                        sigma2 = m_real;
+                        let bkk = ldlt[at(k, k)].real();
+                        for j in 0..k {
+                            sigma2 = sigma2 - C::from_real(ldlt[at(k, j)].abs2() * bkk);
+                        }
+                    },
+                    Diagonal::Corrected(_) => {
+                        sigma2 = gramian(k, k);
+                        for j in 0..k {
+                            sigma2 = sigma2 - C::from_real(ldlt[at(k, j)].abs2() * ldlt[at(j, j)].real());
+                        }
+                    },
                 }
             } else {
                 sigma2 = (mu1 * nu1 + mu2 * nu2).cdiv(denom);
