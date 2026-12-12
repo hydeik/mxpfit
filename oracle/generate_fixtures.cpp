@@ -89,6 +89,7 @@ struct Params<double>
     static constexpr double noisy_eps    = 1.0e-5;  // Example 2
     static constexpr double bt_delta     = 1.0e-12; // Example 3
     static constexpr double gaussian_eps = 1.0e-14; // Gaussian
+    static constexpr double complex_eps  = 1.0e-10; // complex samples
     // Kernel-level cases with random inputs: the quasi-Cauchy RRD stops at
     // pivots below `epsilon * rrd_delta^2` (the value of the C++ tests).
     static constexpr double rrd_delta = 1.0e-10;
@@ -101,6 +102,9 @@ struct Params<float>
     static constexpr float noisy_eps    = 1.0e-5f;
     static constexpr float bt_delta     = 1.0e-4f;
     static constexpr float gaussian_eps = 1.0e-5f;
+    // The rounding of the samples alone gives the Hankel matrix of the
+    // complex samples singular values of about 1.3e-5.
+    static constexpr float complex_eps  = 1.0e-4f;
     // With the double precision value the pivots, and with them the
     // con-eigenvalues, reach 1e-27; the squared column norms formed by the
     // one-sided Jacobi SVD then underflow in single precision and the
@@ -112,11 +116,13 @@ constexpr double Params<double>::sinc_eps;
 constexpr double Params<double>::noisy_eps;
 constexpr double Params<double>::bt_delta;
 constexpr double Params<double>::gaussian_eps;
+constexpr double Params<double>::complex_eps;
 constexpr double Params<double>::rrd_delta;
 constexpr float Params<float>::sinc_eps;
 constexpr float Params<float>::noisy_eps;
 constexpr float Params<float>::bt_delta;
 constexpr float Params<float>::gaussian_eps;
+constexpr float Params<float>::complex_eps;
 constexpr float Params<float>::rrd_delta;
 
 //
@@ -872,9 +878,9 @@ void kernel_cases(Context& ctx)
         emit_lanczos<T>(ctx, "sinc_n256", dense, std::min({nr, nc, M + 5}),
                         fit_eps);
 
-        // Prony roots of these samples, from the fit of sinc(x) itself. The
-        // fast ESPRIT method is not run on the complex samples: for complex
-        // input the oracle returns the complex conjugates of the exponents.
+        // Prony roots of these samples, from the fit of sinc(x) itself, so
+        // that the real and the complex case share the roots up to the factor
+        // exp(ih).
         std::srand(lanczos_seed);
         mxpfit::FastESPRIT<Real> esprit(N, L, M);
         const auto fit =
@@ -1110,6 +1116,119 @@ void emit_balanced_truncation(Context& ctx)
 }
 
 //------------------------------------------------------------------------------
+// Fits of complex-valued samples by ESPRIT and fast ESPRIT: a sum of three
+// exponentials whose exponents are free of conjugate pairs, noise-free
+// (`noise_magnitude == 0`) or with complex noise.
+//
+// A fit that returned the complex conjugates of the exponents would miss the
+// samples by the size of the samples; `max_error` guards against freezing
+// such a result.
+//
+// `with_fast_esprit` is false for the noisy case: the noise lets the Lanczos
+// bidiagonalization run to `M + 5` steps, and the fast ESPRIT method then
+// keeps the first `M` eigenvalues of the spectral matrix in the order the
+// eigenvalue solver returns them, which loses roots of the signal. That case
+// is to be added once the Lanczos subspace is truncated to `M` dimensions.
+//------------------------------------------------------------------------------
+template <typename R>
+void emit_complex_fits(Context& ctx, const std::string& name, Index N, Index M,
+                       R eps, R noise_magnitude, unsigned seed, R max_error,
+                       bool with_fast_esprit)
+{
+    using Complex = std::complex<R>;
+    using ExpSum  = mxpfit::ExponentialSum<Complex, Complex>;
+
+    ExpSum orig(3);
+    orig.exponent(0) = Complex(R(0.01), R(0.3));
+    orig.exponent(1) = Complex(R(0.05), R(-1.1));
+    orig.exponent(2) = Complex(R(0.002), R(2));
+    orig.weight(0)   = Complex(R(1), R(0.5));
+    orig.weight(1)   = Complex(R(-0.7), R(0.2));
+    orig.weight(2)   = Complex(R(0.3), R(-0.4));
+
+    const Index L = N / 2;
+    const R x0    = R();
+    const R delta = R(1);
+
+    std::mt19937 gen(seed);
+    Vec<Complex> fvals(N);
+    for (Index i = 0; i < N; ++i)
+    {
+        fvals(i) = orig(x0 + R(i) * delta);
+        if (noise_magnitude > R())
+        {
+            Complex noise;
+            draw(gen, noise);
+            fvals(i) += noise_magnitude * noise;
+        }
+    }
+
+    const std::string suffix = name + "_n" + std::to_string(N);
+    const auto check = [&](const std::string& method, const ExpSum& fit) {
+        const R err = max_abs_error<Complex>(fvals, fit, x0, delta);
+        if (!(err <= max_error))
+        {
+            std::cerr << "oracle: sanity check failed for " << method << "_"
+                      << suffix << ": the fit misses the samples by " << err
+                      << ", above " << max_error << '\n';
+            std::exit(EXIT_FAILURE);
+        }
+        return err;
+    };
+    const auto write_exact = [&](JsonWriter& w) {
+        w.field("noise_magnitude", noise_magnitude);
+        w.begin_object("exact");
+        write_exponential_sum<R>(w, orig);
+        w.end_object();
+    };
+
+    {
+        mxpfit::ESPRIT<Complex> esprit(N, L, M);
+        const ExpSum fit = esprit.compute(fvals, x0, delta, eps);
+        const R err      = check("esprit", fit);
+
+        Fixture fixture(ctx, "end_to_end", "esprit_" + suffix,
+                        scalar_tag(Complex()));
+        auto& w = fixture.writer();
+        w.begin_object("input");
+        write_fit_input<Complex>(w, fvals, L, M, x0, delta, eps);
+        w.end_object();
+        w.begin_object("output");
+        write_exponential_sum<R>(w, fit);
+        w.end_object();
+        w.begin_object("diagnostics");
+        write_exact(w);
+        w.field("max_abs_error", err);
+        w.end_object();
+    }
+
+    if (with_fast_esprit)
+    {
+        Vec<Complex> q0;
+        Index lanczos_rank;
+        const ExpSum fit = run_fast_esprit<Complex>(fvals, L, M, x0, delta, eps,
+                                                    q0, lanczos_rank);
+        const R err = check("fast_esprit", fit);
+
+        Fixture fixture(ctx, "end_to_end", "fast_esprit_" + suffix,
+                        scalar_tag(Complex()));
+        auto& w = fixture.writer();
+        w.begin_object("input");
+        write_fit_input<Complex>(w, fvals, L, M, x0, delta, eps);
+        w.field("lanczos_start_vector", q0);
+        w.end_object();
+        w.begin_object("output");
+        write_exponential_sum<R>(w, fit);
+        w.end_object();
+        w.begin_object("diagnostics");
+        write_exact(w);
+        w.field("lanczos_rank", as_int(lanczos_rank));
+        w.field("max_abs_error", err);
+        w.end_object();
+    }
+}
+
+//------------------------------------------------------------------------------
 // All end-to-end cases for one precision
 //------------------------------------------------------------------------------
 template <typename R>
@@ -1145,6 +1264,16 @@ void end_to_end_cases(Context& ctx)
         }
         emit_fast_esprit<R>(ctx, "fast_esprit_gaussian", fvals, h,
                             Params<R>::gaussian_eps);
+    }
+
+    // Complex-valued samples, noise-free and noisy
+    {
+        const R eps = Params<R>::complex_eps;
+        emit_complex_fits<R>(ctx, "complex", 256, 8, eps, R(), 4256u,
+                             R(100) * eps, true);
+        const R noise = R(1.0e-3);
+        emit_complex_fits<R>(ctx, "complex_noisy", 1024, 8, eps, noise, 5024u,
+                             R(4) * noise, false);
     }
 }
 
