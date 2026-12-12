@@ -18,6 +18,7 @@ c++ -std=c++14 -O3 -DNDEBUG -I ../../include \
 target/bench_cxx > target/bench_cxx.txt
 cargo run --release --bin bench       # all length rules, next to the C++ times
 cargo run --release --bin bench scan  # time by FFT length alone
+cargo run --release --bin bench seam  # crate-local trait against faer's BiLinOp
 ```
 
 ## Shape
@@ -26,8 +27,12 @@ cargo run --release --bin bench scan  # time by FFT length alone
   scalars; `RealFftPair` wraps realfft, `ComplexFftPair` wraps rustfft.
 - `src/hankel.rs`: `HankelMatrix<T>`, the arithmetic of `hankel_matrix.hpp`
   step for step, and `LengthRule` (candidate rules for the FFT length).
-- `src/linop.rs`: `LinearOperator<T>` (`apply`, `apply_adjoint`, `&mut self`,
-  slices), implemented for `HankelMatrix<T>` and for a dense `faer::Mat<T>`.
+- `src/linop.rs`: first take on the seam, `LinearOperator<T>` (`apply`,
+  `apply_adjoint`, `&mut self`, slices), implemented for `HankelMatrix<T>` and
+  for a dense `faer::Mat<T>`.
+- `src/faer_op.rs`: second take, `HankelOperator<T>` implementing faer's
+  `LinOp` / `BiLinOp`, and an adapter that runs the Lanczos port on any
+  `BiLinOp`.
 - `src/lanczos.rs`: port of `partial_lanczos_bidiagonalization.hpp` over
   `LinearOperator`; the starting vector is an input. Reorthogonalization by
   plain loops or by faer's `matmul` (switch).
@@ -73,8 +78,18 @@ Deviations in units of the machine epsilon of the real type.
 - 50 Lanczos steps on the Hankel operator, `N = 4096`, ratio to C++: with the
   reorthogonalization in plain loops 1.97 / 1.07 / 1.61 / 1.16
   (`f32 / c32 / f64 / c64`), with faer's `matmul` 0.85 / 0.65 / 0.94 / 0.92.
-- faer's own `LinOp` / `BiLinOp` (`faer::operator`) take `&self`, a block
-  right-hand side and a `MemStack` for scratch, and require `Sync + Debug`
-  and four products. Not used: no faer algorithm consumes the operator here.
+- Second take, chosen by the maintainer: the operator behind faer's own
+  `LinOp` / `BiLinOp` (`faer::matrix_free`), in `src/faer_op.rs`. These take
+  `&self`, a block right-hand side, `Par` and a `MemStack` for scratch, and
+  require `Sync + Debug`. `HankelOperator<T>` holds only the FFT pair and the
+  spectrum of the coefficients; the three work buffers of a product come from
+  the `MemStack` (`apply_scratch`). Its four products are bit-identical to
+  those of the first take. Cost against the first take: 1-10 % per pair of
+  products (`f64`, power of two: 0.96-1.20 of the C++ time instead of
+  0.95-1.10), 1-5 % over 50 Lanczos steps (0.87 / 0.66 / 0.97 / 0.93 of the
+  C++ time at `N = 4096`). A dense `faer::Mat<T>` is a `BiLinOp` already, so
+  the Lanczos kernel needs no dense implementation of its own. The operator
+  is `Sync`: products can run concurrently, each with its own stack.
+  `cargo run --release --bin bench seam` prints the comparison.
 - `Complex<f32>` / `Complex<f64>` of faer are `num_complex::Complex`; buffers
   go to rustfft without conversion.

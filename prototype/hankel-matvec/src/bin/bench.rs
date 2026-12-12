@@ -3,6 +3,8 @@
 //! operator, per length rule, next to the C++ figures if
 //! `target/bench_cxx.txt` exists (see README.md).
 
+#[path = "../faer_op.rs"]
+mod faer_op;
 #[path = "../fft.rs"]
 mod fft;
 #[path = "../hankel.rs"]
@@ -56,6 +58,66 @@ const RULES: [LengthRule; 5] = [LengthRule::Oracle, LengthRule::PowerOfTwo, Leng
 
 fn fmt_ns(t: f64) -> String {
     if t >= 1.0e6 { format!("{:.2} ms", t / 1.0e6) } else { format!("{:.2} us", t / 1.0e3) }
+}
+
+/// The first take (`&mut self`, own buffers) against the operator behind
+/// faer's `LinOp` / `BiLinOp` (`&self`, buffers from a `MemStack`).
+fn seam<T: FftScalar + Harness>(cxx: &HashMap<(String, String, usize), f64>)
+where
+    T::Fft: Sync,
+{
+    use faer::dyn_stack::{MemBuffer, MemStack};
+    use faer::matrix_free::{BiLinOp, LinOp};
+    use faer::{ColMut, ColRef, Par};
+    fn assert_sync<S: Sync>(_: &S) {}
+    println!("\n{}: crate-local trait against faer's BiLinOp, rule 2^a / 3 * 2^a", T::TAG);
+    for n in [256usize, 1024, 4096, 16384, 65536, 3000, 4106] {
+        let rows = n / 2;
+        let cols = n - rows + 1;
+        let mut rng = Rng(n as u64 + 1);
+        let h: Vec<T> = rng.vector(n);
+        let x: Vec<T> = rng.vector(cols);
+        let y: Vec<T> = rng.vector(rows);
+        let mut hx = vec![T::zero(); rows];
+        let mut hy = vec![T::zero(); cols];
+        let mut mat = HankelMatrix::<T>::new(rows, cols, LengthRule::PowerOfTwoTimes3);
+        mat.set_coeffs(&h);
+        let t_own = time_ns(|| {
+            mat.apply(black_box(&x), &mut hx);
+            mat.apply_adjoint(black_box(&y), &mut hy);
+            black_box((&hx, &hy));
+        });
+        let op = faer_op::HankelOperator::<T>::new(rows, cols, &h, LengthRule::PowerOfTwoTimes3);
+        assert_sync(&op);
+        let mut buf = MemBuffer::new(op.apply_scratch(1, Par::Seq).or(op.transpose_apply_scratch(1, Par::Seq)));
+        let t_faer = time_ns(|| {
+            op.apply(ColMut::from_slice_mut(&mut hx).as_mat_mut(), ColRef::from_slice(black_box(&x)).as_mat(), Par::Seq, MemStack::new(&mut buf));
+            op.adjoint_apply(ColMut::from_slice_mut(&mut hy).as_mat_mut(), ColRef::from_slice(black_box(&y)).as_mat(), Par::Seq, MemStack::new(&mut buf));
+            black_box((&hx, &hy));
+        });
+        let reference = cxx.get(&("matvec".to_string(), T::TAG.to_string(), n)).copied().unwrap_or(f64::NAN);
+        let mut line = format!(
+            "  N={n:<6} n={:<6} pair: own buffers {:>9} ({:.2}) | BiLinOp {:>9} ({:.2})",
+            op.fft_len(), fmt_ns(t_own), t_own / reference, fmt_ns(t_faer), t_faer / reference
+        );
+        if n == 4096 || n == 4106 {
+            let mut q0: Vec<T> = rng.vector(cols);
+            let nrm = q0.iter().map(|v| v.to_c64().norm_sqr()).sum::<f64>().sqrt();
+            q0.iter_mut().for_each(|v| *v = T::from_c64(v.to_c64() / nrm));
+            let zero = <T::Real as num_traits::Zero>::zero();
+            lanczos::REORTH_WITH_FAER.store(true, std::sync::atomic::Ordering::Relaxed);
+            let t1 = time_ns(|| {
+                black_box(lanczos::partial_lanczos_bidiagonalization(&mut mat, 50, zero, &q0));
+            });
+            let mut on_stack = faer_op::OnStack::new::<T>(&op, Par::Seq);
+            let t2 = time_ns(|| {
+                black_box(lanczos::partial_lanczos_bidiagonalization(&mut on_stack, 50, zero, &q0));
+            });
+            let r = cxx.get(&("lanczos".to_string(), T::TAG.to_string(), n)).copied().unwrap_or(f64::NAN);
+            line += &format!(" || 50 Lanczos steps: own {} ({:.2}) | BiLinOp {} ({:.2})", fmt_ns(t1), t1 / r, fmt_ns(t2), t2 / r);
+        }
+        println!("{line}");
+    }
 }
 
 fn run<T: FftScalar + Harness>(cxx: &HashMap<(String, String, usize), f64>) {
@@ -169,6 +231,13 @@ fn main() {
     if std::env::args().any(|a| a == "scan") {
         scan::<f64>();
         scan::<Complex<f64>>();
+        return;
+    }
+    if std::env::args().any(|a| a == "seam") {
+        seam::<f32>(&cxx);
+        seam::<Complex<f32>>(&cxx);
+        seam::<f64>(&cxx);
+        seam::<Complex<f64>>(&cxx);
         return;
     }
     run::<f32>(&cxx);

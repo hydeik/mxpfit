@@ -11,6 +11,7 @@
 //!
 //! Timings against the C++ version: `cargo run --release --bin bench`.
 
+mod faer_op;
 mod fft;
 mod hankel;
 mod harness;
@@ -170,6 +171,60 @@ fn lanczos_fixtures<T: FftScalar + Harness>(variant: &str) {
     }
 }
 
+/// 2b. The same kernel on faer's `BiLinOp`: the dense matrix through faer's
+///     own implementation for `Mat<T>`, the Hankel matrix through
+///     `HankelOperator<T>`.
+fn lanczos_bilinop<T: FftScalar + Harness>(variant: &str)
+where
+    T::Fft: Sync,
+{
+    use faer::Par;
+    let fx = load("kernel", &format!("lanczos_{variant}"), T::TAG);
+    let a: Mat<T> = matrix(&fx["input"]["A"]);
+    let nsteps = fx["input"]["nsteps"].as_u64().unwrap() as usize;
+    let tol = <T::Real as num_traits::NumCast>::from(fx["input"]["tolerance"].as_f64().unwrap()).unwrap();
+    let q0: Vec<T> = vector(&fx["input"]["start_vector"]);
+
+    let mut op = faer_op::OnStack::new::<T>(&a, Par::Seq);
+    let res = partial_lanczos_bidiagonalization(&mut op, nsteps, tol, &q0);
+    report_lanczos(&format!("{variant} / Mat"), &res, &fx);
+
+    if variant == "sinc_n256" {
+        let (rows, cols) = (a.nrows(), a.ncols());
+        let h: Vec<T> = (0..rows + cols - 1).map(|k| if k < rows { a[(k, 0)] } else { a[(rows - 1, k - rows + 1)] }).collect();
+        let hankel = faer_op::HankelOperator::<T>::new(rows, cols, &h, LengthRule::PowerOfTwoTimes3);
+        let mut op = faer_op::OnStack::new::<T>(&hankel, Par::Seq);
+        let res = partial_lanczos_bidiagonalization(&mut op, nsteps, tol, &q0);
+        report_lanczos(&format!("{variant} / fft n={}", hankel.fft_len()), &res, &fx);
+
+        // The four products of the operator against the first take.
+        let mut first = HankelMatrix::<T>::new(rows, cols, LengthRule::PowerOfTwoTimes3);
+        first.set_coeffs(&h);
+        let mut rng = Rng(11);
+        let x: Vec<T> = rng.vector(cols);
+        let y: Vec<T> = rng.vector(rows);
+        let mut buf = faer::dyn_stack::MemBuffer::new(faer::matrix_free::LinOp::apply_scratch(&hankel, 1, Par::Seq));
+        let mut identical = true;
+        for (op, rhs) in [(Op::Apply, &x), (Op::Conjugate, &x), (Op::Transpose, &y), (Op::Adjoint, &y)] {
+            use faer::matrix_free::{BiLinOp, LinOp};
+            use faer::{ColMut, ColRef};
+            let want = product(&mut first, rhs, op);
+            let mut got = vec![T::zero(); want.len()];
+            let out = ColMut::from_slice_mut(&mut got).as_mat_mut();
+            let r = ColRef::from_slice(rhs).as_mat();
+            let stack = faer::dyn_stack::MemStack::new(&mut buf);
+            match op {
+                Op::Apply => hankel.apply(out, r, Par::Seq, stack),
+                Op::Conjugate => hankel.conj_apply(out, r, Par::Seq, stack),
+                Op::Transpose => hankel.transpose_apply(out, r, Par::Seq, stack),
+                Op::Adjoint => hankel.adjoint_apply(out, r, Par::Seq, stack),
+            }
+            identical &= got.iter().zip(&want).all(|(g, w)| g.to_c64() == w.to_c64());
+        }
+        println!("  {:<22} {:<3} four products of HankelOperator bit-identical to the first take: {identical}", "", T::TAG);
+    }
+}
+
 /// 3. The Lanczos rank of the end-to-end fits, FFT operator, per length rule.
 fn end_to_end_rank<T: FftScalar + Harness>(case: &str) {
     let fx = load("end_to_end", case, T::TAG);
@@ -293,6 +348,11 @@ fn main() {
         for v in ["random", "sinc_n256"] {
             for_all(|t| dispatch!(t, lanczos_fixtures, v), &all);
         }
+    }
+
+    println!("\n2b. The same through faer's BiLinOp (reorthogonalization by faer matmul)");
+    for v in ["random", "sinc_n256"] {
+        for_all(|t| dispatch!(t, lanczos_bilinop, v), &all);
     }
 
     println!("\n3. Lanczos rank of the end-to-end fits with the FFT operator");
