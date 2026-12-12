@@ -1,0 +1,17 @@
+[package]
+name = "weights-least-squares-prototype"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+faer = { version = "=0.24.4", default-features = false, features = ["std"] }
+num-complex = "0.4"
+num-traits = "0.2"
+libm = "0.2"
+serde_json = { version = "1", features = ["float_roundtrip"] }
+
+[profile.release]
+debug = false
+
+[workspace]
