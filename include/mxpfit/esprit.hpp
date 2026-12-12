@@ -238,6 +238,17 @@ ESPRIT<T>::compute(const Eigen::MatrixBase<VectorT>& h, RealScalar x0,
         // exponents for approximation are obtained as \f$ \log z_i \f$
         //
         roots = G.eigenvalues();
+        //
+        // The Hankel matrix factors as H = V(z) diag(w) V(z)^T, with a
+        // transpose and not an adjoint, so the columns of W span conj(z)^k
+        // and the eigenvalues of G are the complex conjugates of the Prony
+        // roots. For a real Scalar the roots are real or come in conjugate
+        // pairs, and nothing has to be done.
+        //
+        if (IsComplex)
+        {
+            roots = roots.conjugate().eval();
+        }
     }
 
     //----------------------------------------------------------------------

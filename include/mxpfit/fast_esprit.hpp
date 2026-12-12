@@ -272,6 +272,17 @@ FastESPRIT<T>::compute(const Eigen::MatrixBase<VectorT>& h, RealScalar x0,
     // The exponents for approximation are obtained as \f$ \log z_i \f$
     //
     ComplexVector tmp_roots(G.eigenvalues());
+    //
+    // The Hankel matrix factors as H = V(z) diag(w) V(z)^T, with a transpose
+    // and not an adjoint, so the columns of Q span conj(z)^k and the
+    // eigenvalues of G are the complex conjugates of the Prony roots. For a
+    // real Scalar the roots are real or come in conjugate pairs, and nothing
+    // has to be done.
+    //
+    if (IsComplex)
+    {
+        tmp_roots = tmp_roots.conjugate().eval();
+    }
     // std::cout << "\n*** roots\n" << tmp_roots << std::endl;
     //
     // Find roots on unit disk \f$z_{i} \in \mathbb{D}\f$.
