@@ -195,6 +195,8 @@
 //!    [`ExponentialSum::merge_equal_exponents`] does what was evidently
 //!    meant: the merged term has the sum of the weights. This defect, too,
 //!    is still in the C++ sources of the repository.
+//!    With a negative tolerance, for which the C++ version still merged
+//!    exponents that are exactly zero, nothing is merged.
 //!
 //! ## Departures
 //!

@@ -35,6 +35,7 @@ for_all_scalars!(
     an_empty_sum_is_zero_everywhere,
     sort_by_dominance_ratio_puts_the_dominant_terms_first,
     merge_equal_exponents_adds_the_weights_of_equal_exponents,
+    merge_equal_exponents_merges_nothing_with_a_negative_or_nan_tolerance,
     retain_keeps_the_terms_the_predicate_accepts,
 );
 
@@ -289,6 +290,30 @@ fn merge_equal_exponents_adds_the_weights_of_equal_exponents<T: Literal>() {
         sum.as_ref().len(),
         if exponents[0] == exponents[4] { 4 } else { 5 }
     );
+}
+
+/// Also not exponents that are zero, whose distance and moduli are all zero.
+fn merge_equal_exponents_merges_nothing_with_a_negative_or_nan_tolerance<T: Literal>() {
+    let exponents = vec![
+        T::of(0.0, 0.0),
+        T::of(2.0, 1.0),
+        T::of(0.0, 0.0),
+        T::of(2.0, 1.0),
+    ];
+    let weights = vec![
+        T::of(1.0, 0.5),
+        T::of(2.0, 0.0),
+        T::of(4.0, -1.0),
+        T::of(8.0, 0.0),
+    ];
+    for tolerance in [-1.0, -0.0, -1.0e-30, f64::NEG_INFINITY, f64::NAN] {
+        let mut sum = ExponentialSum::new(exponents.clone(), weights.clone()).unwrap();
+
+        sum.merge_equal_exponents(T::real_of(tolerance));
+
+        let expected = if tolerance == 0.0 { 2 } else { 4 };
+        assert_eq!(sum.as_ref().len(), expected, "tolerance {tolerance}");
+    }
 }
 
 /// A merge that would leave a non-finite weight is not carried out, so the

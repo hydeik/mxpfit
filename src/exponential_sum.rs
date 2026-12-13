@@ -139,7 +139,12 @@ impl<T: Scalar> ExponentialSum<T> {
             let (exponent, weight) = (self.exponents[index], self.weights[index]);
             if let (Some(&last), Some(last_weight)) = (exponents.last(), weights.last_mut()) {
                 let distance = (exponent - last).abs();
-                if distance <= tolerance * exponent.abs() || distance <= tolerance * last.abs() {
+                // The sign of the tolerance apart: two exponents that are zero
+                // pass the test of the distance with any tolerance.
+                if tolerance >= Real::<T>::zero()
+                    && (distance <= tolerance * exponent.abs()
+                        || distance <= tolerance * last.abs())
+                {
                     let merged = *last_weight + weight;
                     if merged.is_finite() {
                         *last_weight = merged;
