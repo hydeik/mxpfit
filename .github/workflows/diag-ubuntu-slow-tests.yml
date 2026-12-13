@@ -1,6 +1,11 @@
 # DIAGNOSTIC ONLY, not to be merged: finds out why the single-precision complex
-# tests of the Jacobi SVD take about 19 minutes on x86_64 Linux and 12 seconds
-# on arm64 macOS. Runs on a push to its own branch only.
+# tests of the Jacobi SVD and of the con-eigensolver take about 15 minutes on
+# the Intel processors of the x86_64 Linux runners, 1 to 1.5 minutes on the AMD
+# ones and 13 seconds on arm64 macOS. Runs on a push to its own branch only.
+#
+# Third round. Every measurement of one job runs on the same runner, so the
+# variants can be compared; several jobs are started because the processor of
+# a runner cannot be chosen.
 name: Diagnose the slow tests on Ubuntu
 
 on:
@@ -13,19 +18,18 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   MXPFIT_REQUIRE_FIXTURES: 1
-  SLOW_TEST: jacobi_svd::tests::c32::agrees_with_the_oracle_on_the_matrix_of_the_coneigensolver
+  JACOBI: jacobi_svd::tests::c32::agrees_with_the_oracle_on_the_matrix_of_the_coneigensolver
+  CONEIG: coneigensolver::tests::c32::agrees_with_the_oracle_on_the_factors_of_example_3
 
 jobs:
-  probe:
-    name: Cost of fmaf and of subnormal numbers (${{ matrix.flags.name }})
+  same-runner:
+    name: All variants on one runner (${{ matrix.replica }})
     strategy:
       fail-fast: false
       matrix:
-        flags:
-          - { name: default, rustc: "" }
-          - { name: fma, rustc: "-C target-feature=+fma" }
+        replica: [1, 2, 3, 4, 5, 6]
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -33,74 +37,54 @@ jobs:
         run: |
           lscpu | grep -E 'Model name|^CPU\(s\)'
           if grep -qw fma /proc/cpuinfo; then echo "CPU flag fma: yes"; else echo "CPU flag fma: no"; fi
+          if grep -qw avx512f /proc/cpuinfo; then echo "CPU flag avx512f: yes"; else echo "CPU flag avx512f: no"; fi
           ldd --version | head -1
-          rustc -Vv
-      - name: Probe
+      - name: Cost of fmaf and of subnormal numbers
         run: |
-          rustc -C opt-level=2 ${{ matrix.flags.rustc }} -o /tmp/fma_probe .github/diag/fma_probe.rs
-          /tmp/fma_probe
-
-  slow-test:
-    name: The c32 test of the Jacobi SVD (${{ matrix.variant.name }})
-    strategy:
-      fail-fast: false
-      matrix:
-        variant:
-          - { name: baseline, rustflags: "" }
-          - { name: fma, rustflags: "-C target-feature=+fma" }
-          - { name: flush-subnormals, rustflags: "--cfg mxpfit_diag_daz" }
-          - { name: fma-and-flush-subnormals, rustflags: "-C target-feature=+fma --cfg mxpfit_diag_daz" }
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Build the unit tests
-        run: cargo test --locked --lib --no-run
-        env:
-          RUSTFLAGS: ${{ matrix.variant.rustflags }}
-      # Flushing subnormal numbers changes the results, so a failure of the
-      # comparison is expected there: the running time is what is measured.
-      - name: Run the one test alone
-        continue-on-error: true
-        run: time cargo test --locked --lib -- --exact --test-threads 1 "$SLOW_TEST"
-        env:
-          RUSTFLAGS: ${{ matrix.variant.rustflags }}
-      - name: Same test in double precision, for reference
-        continue-on-error: true
-        run: time cargo test --locked --lib -- --exact --test-threads 1 "${SLOW_TEST/c32/c64}"
-        env:
-          RUSTFLAGS: ${{ matrix.variant.rustflags }}
-
-  # Second round. The c32 test of the Jacobi SVD alone takes 41 s, not the 19
-  # minutes of the unit tests in CI, so the whole suite is timed test by test,
-  # on several runners since their processors differ.
-  whole-suite:
-    name: Unit tests, timed one by one (${{ matrix.threads.name }}, runner ${{ matrix.replica }})
-    strategy:
-      fail-fast: false
-      matrix:
-        replica: [1, 2, 3]
-        threads:
-          - { name: default threads, args: "" }
-          - { name: one thread, args: "--test-threads 1" }
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Processor
+          for flags in "" "-C target-feature=+fma"; do
+            echo "== rustc flags: '$flags'"
+            rustc -C opt-level=2 $flags -o /tmp/fma_probe .github/diag/fma_probe.rs
+            /tmp/fma_probe
+          done
+      # Flushing subnormal numbers (MXPFIT_DIAG_DAZ) changes the results, so
+      # the comparison with the oracle is expected to fail there: the running
+      # time is what is measured. MXPFIT_DIAG_TRACE prints where the time goes
+      # and how many entries are small enough to make subnormal products.
+      - name: Tests as built by default
         run: |
-          lscpu | grep -E 'Model name|^CPU\(s\)|Thread|L3'
-          free -g | head -2
-      - name: Build the unit tests
-        run: cargo test --locked --lib --no-run
-      # RUSTC_BOOTSTRAP lets the test harness of the stable toolchain report
-      # the time of each test.
-      - name: Run the unit tests
-        run: |
-          time cargo test --locked --lib -- -Z unstable-options --report-time ${{ matrix.threads.args }} 2>&1 | tee /tmp/tests.log
-          echo "== slowest tests"
-          grep -E ' \.\.\. ok <' /tmp/tests.log | sed -E 's/^test (.*) \.\.\. ok <([0-9.]+)s>/\2 \1/' | sort -rn | head -15
+          set +e
+          cargo test --locked --lib --no-run
+          run() {
+            echo "::group::$1"
+            shift
+            ( time env "$@" cargo test --locked --lib -- --exact --nocapture --test-threads 1 "$TEST" ) 2>&1 \
+              | grep -E 'DIAG|test result|^real|panicked'
+            echo "::endgroup::"
+          }
+          TEST=$JACOBI run "Jacobi SVD: plain" MXPFIT_DIAG_NONE=1
+          TEST=$JACOBI run "Jacobi SVD: subnormal numbers flushed" MXPFIT_DIAG_DAZ=1
+          TEST=$JACOBI run "Jacobi SVD: traced" MXPFIT_DIAG_TRACE=1
+          TEST=$JACOBI run "Jacobi SVD: traced, subnormal numbers flushed" MXPFIT_DIAG_TRACE=1 MXPFIT_DIAG_DAZ=1
+          TEST=$CONEIG run "Con-eigensolver: plain" MXPFIT_DIAG_NONE=1
+          TEST=$CONEIG run "Con-eigensolver: subnormal numbers flushed" MXPFIT_DIAG_DAZ=1
+          TEST=$CONEIG run "Con-eigensolver: traced" MXPFIT_DIAG_TRACE=1
+          TEST=$CONEIG run "Con-eigensolver: traced, subnormal numbers flushed" MXPFIT_DIAG_TRACE=1 MXPFIT_DIAG_DAZ=1
+          exit 0
+      - name: Tests built with the fma target feature
         env:
-          RUSTC_BOOTSTRAP: 1
+          RUSTFLAGS: -C target-feature=+fma
+        run: |
+          set +e
+          cargo test --locked --lib --no-run
+          run() {
+            echo "::group::$1"
+            shift
+            ( time env "$@" cargo test --locked --lib -- --exact --nocapture --test-threads 1 "$TEST" ) 2>&1 \
+              | grep -E 'DIAG|test result|^real|panicked'
+            echo "::endgroup::"
+          }
+          TEST=$JACOBI run "fma, Jacobi SVD: plain" MXPFIT_DIAG_NONE=1
+          TEST=$JACOBI run "fma, Jacobi SVD: subnormal numbers flushed" MXPFIT_DIAG_DAZ=1
+          TEST=$CONEIG run "fma, Con-eigensolver: plain" MXPFIT_DIAG_NONE=1
+          TEST=$CONEIG run "fma, Con-eigensolver: subnormal numbers flushed" MXPFIT_DIAG_DAZ=1
+          exit 0

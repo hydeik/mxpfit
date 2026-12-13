@@ -115,6 +115,9 @@ pub(crate) fn self_adjoint_coneigensolver<T: Scalar>(
     let (m, n) = (x.nrows(), x.ncols());
     assert!(m >= n, "X has fewer rows than columns");
     assert_eq!(d.len(), n, "D and X differ in size");
+    // DIAGNOSTIC ONLY (branch diag/ubuntu-slow-tests, not to be merged).
+    crate::diag::flush_subnormals_if_asked();
+    let diag_started = std::time::Instant::now();
     let zero = T::from_real(Zero::zero());
     let one = T::from_real(One::one());
 
@@ -139,7 +142,9 @@ pub(crate) fn self_adjoint_coneigensolver<T: Scalar>(
     let mut y = Mat::<T>::zeros(n, n);
     let n_real: Real<T> = NumCast::from(n).expect("a matrix order is representable");
     let tolerance = <Real<T> as Float>::epsilon() * Float::sqrt(n_real);
+    let diag_before = diag_started.elapsed();
     let sweeps = one_sided_jacobi_svd(r_adjoint.as_mut(), &mut values, Some(y.as_mut()), tolerance);
+    let diag_jacobi = diag_started.elapsed() - diag_before;
 
     // The con-eigenvectors are conj(U) = X D R^{-1} V S^{1/2}, V being the
     // left singular vectors of R. D is ill conditioned, so the product is
@@ -195,6 +200,12 @@ pub(crate) fn self_adjoint_coneigensolver<T: Scalar>(
         }
     }
 
+    if crate::diag::trace() {
+        eprintln!(
+            "DIAG coneigensolver: {m} x {n}; product and QR {diag_before:.2?}, Jacobi SVD {diag_jacobi:.2?}, con-eigenvectors {:.2?}",
+            diag_started.elapsed() - diag_before - diag_jacobi,
+        );
+    }
     ConEigenDecomposition {
         values,
         vectors,

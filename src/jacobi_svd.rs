@@ -80,17 +80,16 @@ pub(crate) fn one_sided_jacobi_svd<T: Scalar>(
     mut v: Option<MatMut<'_, T>>,
     tolerance: Real<T>,
 ) -> JacobiSweeps {
-    // DIAGNOSTIC ONLY (branch diag/ubuntu-slow-tests, not to be merged): with
-    // `--cfg mxpfit_diag_daz` subnormal numbers are flushed to zero in this
-    // thread, to see how much of the running time on x86_64 they cost. The
-    // results change, so the oracle comparison may fail.
-    #[cfg(all(mxpfit_diag_daz, target_arch = "x86_64"))]
-    #[allow(deprecated)]
-    // SAFETY: sets the flush-to-zero and denormals-are-zero bits of MXCSR.
-    unsafe {
-        use core::arch::x86_64::{_mm_getcsr, _mm_setcsr};
-        _mm_setcsr(_mm_getcsr() | 0x8040);
-    }
+    // DIAGNOSTIC ONLY (branch diag/ubuntu-slow-tests, not to be merged).
+    crate::diag::flush_subnormals_if_asked();
+    let trace = crate::diag::trace();
+    let started = std::time::Instant::now();
+    let (mut t_measure, mut t_rotate_a, mut t_rotate_v) = (
+        std::time::Duration::ZERO,
+        std::time::Duration::ZERO,
+        std::time::Duration::ZERO,
+    );
+    let (mut pairs, mut rotations) = (0u64, 0u64);
     let n = a.ncols();
     assert_eq!(singular_values.len(), n);
     if let Some(v) = &v {
@@ -113,6 +112,24 @@ pub(crate) fn one_sided_jacobi_svd<T: Scalar>(
     let mut count = 0;
     while count < max_sweeps && max_resid > tolerance {
         count += 1;
+        if trace && (count == 1 || count % 500 == 0 || count == max_sweeps) {
+            let mut in_a = (0, 0, 0);
+            for j in 0..n {
+                let c = crate::diag::census(column(a.as_mut(), j));
+                in_a = (in_a.0 + c.0, in_a.1 + c.1, in_a.2 + c.2);
+            }
+            let mut in_v = (0, 0, 0);
+            if let Some(v) = &mut v {
+                for j in 0..n {
+                    let c = crate::diag::census(column(v.as_mut(), j));
+                    in_v = (in_v.0 + c.0, in_v.1 + c.1, in_v.2 + c.2);
+                }
+            }
+            eprintln!(
+                "DIAG jacobi: sweep {count} after {:.2?}: entries (subnormal, with a subnormal square, zero) of A {in_a:?}, of V {in_v:?}",
+                started.elapsed(),
+            );
+        }
         max_resid = zero;
         for j in 1..n {
             // As in the oracle, the squared norm of column j is not updated
@@ -124,8 +141,13 @@ pub(crate) fn one_sided_jacobi_svd<T: Scalar>(
                 //   M = [     a   c]
                 //       [conj(c)  b]
                 let (col_i, col_j) = two_columns(a.as_mut(), i, j);
+                let clock = trace.then(std::time::Instant::now);
                 let a_ii = squared_norm(col_i);
                 let c = dot(col_i, col_j);
+                if let Some(clock) = clock {
+                    t_measure += clock.elapsed();
+                    pairs += 1;
+                }
                 let resid = modulus(c) / Float::sqrt(a_ii * b);
                 // `std::max(max_resid, resid)`: a NaN residual is dropped.
                 if max_resid < resid {
@@ -134,10 +156,19 @@ pub(crate) fn one_sided_jacobi_svd<T: Scalar>(
                 // The Jacobi rotation that diagonalizes M; none is made when
                 // the columns are already orthogonal.
                 if let Some((cs, sn)) = jacobi_rotation(a_ii, b, c) {
+                    let clock = trace.then(std::time::Instant::now);
                     rotate(col_i, col_j, cs, sn);
+                    if let Some(clock) = clock {
+                        t_rotate_a += clock.elapsed();
+                        rotations += 1;
+                    }
                     if let Some(v) = &mut v {
+                        let clock = trace.then(std::time::Instant::now);
                         let (v_i, v_j) = two_columns(v.as_mut(), i, j);
                         rotate(v_i, v_j, cs, sn);
+                        if let Some(clock) = clock {
+                            t_rotate_v += clock.elapsed();
+                        }
                     }
                 }
             }
@@ -145,6 +176,17 @@ pub(crate) fn one_sided_jacobi_svd<T: Scalar>(
     }
     // Without a pair of columns there is nothing to converge.
     let limit_reached = max_sweeps > 0 && max_resid > tolerance;
+    if trace {
+        eprintln!(
+            "DIAG jacobi: {} x {n}, v accumulated: {}, sweeps {count} of {max_sweeps}, pairs {pairs}, rotations {rotations}",
+            a.nrows(),
+            v.is_some(),
+        );
+        eprintln!(
+            "DIAG jacobi: total {:.2?}; norms and inner products {t_measure:.2?}, rotations of A {t_rotate_a:.2?}, rotations of V {t_rotate_v:.2?}",
+            started.elapsed(),
+        );
+    }
 
     // The singular values are the norms of the columns of the final A, the
     // left singular vectors its normalized columns.
