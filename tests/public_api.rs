@@ -21,66 +21,9 @@ const _: fn() = || {
     assert_send_sync::<Error>();
 };
 
-/// Conversion of test literals to the four scalars, written against the
-/// public API only.
-trait Literal: Scalar {
-    fn real_of(x: f64) -> Real<Self>;
-    /// `re + i im`; the imaginary part is dropped for a real scalar.
-    fn of(re: f64, im: f64) -> Self;
-    fn to_c64(self) -> Complex<f64>;
-}
-
-macro_rules! impl_literal {
-    ($($real:ty),*) => {$(
-        impl Literal for $real {
-            fn real_of(x: f64) -> $real {
-                x as $real
-            }
-            fn of(re: f64, _im: f64) -> Self {
-                re as $real
-            }
-            fn to_c64(self) -> Complex<f64> {
-                Complex::new(f64::from(self), 0.0)
-            }
-        }
-        impl Literal for Complex<$real> {
-            fn real_of(x: f64) -> $real {
-                x as $real
-            }
-            fn of(re: f64, im: f64) -> Self {
-                Complex::new(re as $real, im as $real)
-            }
-            fn to_c64(self) -> Complex<f64> {
-                Complex::new(f64::from(self.re), f64::from(self.im))
-            }
-        }
-    )*};
-}
-impl_literal!(f32, f64);
-
-/// Instantiates a generic test for the four scalars.
-macro_rules! for_all_scalars {
-    ($($test:ident),* $(,)?) => {$(
-        mod $test {
-            #[test]
-            fn f32() {
-                super::$test::<f32>();
-            }
-            #[test]
-            fn c32() {
-                super::$test::<super::Complex<f32>>();
-            }
-            #[test]
-            fn f64() {
-                super::$test::<f64>();
-            }
-            #[test]
-            fn c64() {
-                super::$test::<super::Complex<f64>>();
-            }
-        }
-    )*};
-}
+#[macro_use]
+mod common;
+use common::Literal;
 
 for_all_scalars!(
     a_sum_gives_back_its_exponents_and_weights,

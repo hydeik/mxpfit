@@ -1,8 +1,8 @@
 //! The balanced truncation, used as a downstream crate uses it.
 
 use mxpfit::{
-    BalancedTruncation, Complex, Error, ExponentialSum, ExponentialSumRef, Parameter, Real, Scalar,
-    Stage, TruncationInfo, balanced_truncation,
+    BalancedTruncation, Complex, Error, ExponentialSum, ExponentialSumRef, Parameter, Stage,
+    TruncationInfo, balanced_truncation,
 };
 
 /// `BalancedTruncation<T>` is `Send` (and `Sync`) for the four scalars;
@@ -16,78 +16,9 @@ const _: fn() = || {
     assert_send_sync::<TruncationInfo>();
 };
 
-/// Conversion of test literals to the four scalars, written against the
-/// public API only.
-trait Literal: Scalar {
-    /// `true` for `f32` and `f64`.
-    const IS_REAL_SCALAR: bool;
-    /// Machine epsilon of the real type.
-    const EPSILON: f64;
-    /// A number whose square overflows in the real type.
-    const HUGE: f64;
-    fn real_of(x: f64) -> Real<Self>;
-    /// `re + i im`; the imaginary part is dropped for a real scalar.
-    fn of(re: f64, im: f64) -> Self;
-    fn to_c64(self) -> Complex<f64>;
-}
-
-macro_rules! impl_literal {
-    ($($real:ty),*) => {$(
-        impl Literal for $real {
-            const IS_REAL_SCALAR: bool = true;
-            const EPSILON: f64 = <$real>::EPSILON as f64;
-            const HUGE: f64 = <$real>::MAX as f64 / 1.0e8;
-            fn real_of(x: f64) -> $real {
-                x as $real
-            }
-            fn of(re: f64, _im: f64) -> Self {
-                re as $real
-            }
-            fn to_c64(self) -> Complex<f64> {
-                Complex::new(f64::from(self), 0.0)
-            }
-        }
-        impl Literal for Complex<$real> {
-            const IS_REAL_SCALAR: bool = false;
-            const EPSILON: f64 = <$real>::EPSILON as f64;
-            const HUGE: f64 = <$real>::MAX as f64 / 1.0e8;
-            fn real_of(x: f64) -> $real {
-                x as $real
-            }
-            fn of(re: f64, im: f64) -> Self {
-                Complex::new(re as $real, im as $real)
-            }
-            fn to_c64(self) -> Complex<f64> {
-                Complex::new(f64::from(self.re), f64::from(self.im))
-            }
-        }
-    )*};
-}
-impl_literal!(f32, f64);
-
-/// Instantiates a generic test for the four scalars.
-macro_rules! for_all_scalars {
-    ($($test:ident),* $(,)?) => {$(
-        mod $test {
-            #[test]
-            fn f32() {
-                super::$test::<f32>();
-            }
-            #[test]
-            fn c32() {
-                super::$test::<super::Complex<f32>>();
-            }
-            #[test]
-            fn f64() {
-                super::$test::<f64>();
-            }
-            #[test]
-            fn c64() {
-                super::$test::<super::Complex<f64>>();
-            }
-        }
-    )*};
-}
+#[macro_use]
+mod common;
+use common::Literal;
 
 for_all_scalars!(
     a_sum_with_redundant_terms_is_truncated_to_a_shorter_sum_within_eps,
@@ -291,10 +222,20 @@ fn a_negative_weight_is_rejected_for_a_real_scalar_only<T: Literal>() {
 }
 
 /// Two terms with finite exponents and weights whose Gramian overflows.
+/// A number whose square overflows in the real type of `T`.
+fn huge<T: Literal>() -> f64 {
+    let largest = if T::EPSILON > 1.0e-10 {
+        f64::from(f32::MAX)
+    } else {
+        f64::MAX
+    };
+    largest / 1.0e8
+}
+
 fn overflowing_sum<T: Literal>() -> ExponentialSum<T> {
     sum_of::<T>(&[
-        ((1.0 / T::HUGE, 0.0), (T::HUGE, 0.0)),
-        ((2.0 / T::HUGE, 0.0), (T::HUGE, 0.0)),
+        ((1.0 / huge::<T>(), 0.0), (huge::<T>(), 0.0)),
+        ((2.0 / huge::<T>(), 0.0), (huge::<T>(), 0.0)),
     ])
 }
 
@@ -376,8 +317,8 @@ fn sums_outside_the_preconditions<T: Literal>() -> Vec<ExponentialSum<T>> {
             ((2.0, 1.0), (3.0, -1.0)),
         ]),
         sum_of::<T>(&[
-            ((-1.0 / T::HUGE, 0.0), (T::HUGE, 0.0)),
-            ((1.0 / T::HUGE, 0.0), (T::HUGE, 0.0)),
+            ((-1.0 / huge::<T>(), 0.0), (huge::<T>(), 0.0)),
+            ((1.0 / huge::<T>(), 0.0), (huge::<T>(), 0.0)),
         ]),
     ];
     // Forty terms scattered over both half-planes, with weights of both signs.

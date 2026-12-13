@@ -4,8 +4,8 @@
 //! about them.
 
 use mxpfit::{
-    Complex, Error, Esprit, ExponentialSum, FastEsprit, FitInfo, Grid, Parameter, Real, Scalar,
-    Stage, WeightsSolve, fast_esprit,
+    Complex, Error, Esprit, ExponentialSum, FastEsprit, FitInfo, Grid, Parameter, Real, Stage,
+    WeightsSolve, fast_esprit,
 };
 
 type C64 = Complex<f64>;
@@ -62,57 +62,34 @@ impl Wide {
     }
 }
 
-/// What the tests need to run in the four scalar types, written against the
-/// public API only.
-trait Sample: Scalar {
-    const COMPLEX: bool;
-    const SINGLE: bool;
-    /// `re + i im`; the imaginary part is dropped for a real scalar.
-    fn of(re: f64, im: f64) -> Self;
-    fn real_of(x: f64) -> Real<Self>;
-    fn to_c64(self) -> C64;
+#[macro_use]
+mod common;
+use common::{Literal, Random};
+
+/// What the tests of the fits need of a scalar beyond [`Literal`]: generic
+/// code cannot name the sum of a fit as a sum of scalars.
+trait Sample: Literal {
+    const COMPLEX: bool = !Self::IS_REAL_SCALAR;
+    const SINGLE: bool = Self::EPSILON > 1.0e-10;
     fn widen(sum: ExponentialSum<Complex<Real<Self>>>) -> Wide;
 }
 
 macro_rules! impl_sample {
-    ($real:ty, $single:literal) => {
+    ($($real:ty),*) => {$(
         impl Sample for $real {
-            const COMPLEX: bool = false;
-            const SINGLE: bool = $single;
-            fn of(re: f64, _im: f64) -> Self {
-                re as $real
-            }
-            fn real_of(x: f64) -> $real {
-                x as $real
-            }
-            fn to_c64(self) -> C64 {
-                C64::new(f64::from(self), 0.0)
-            }
             fn widen(sum: ExponentialSum<Complex<$real>>) -> Wide {
                 widen(sum)
             }
         }
 
         impl Sample for Complex<$real> {
-            const COMPLEX: bool = true;
-            const SINGLE: bool = $single;
-            fn of(re: f64, im: f64) -> Self {
-                Complex::new(re as $real, im as $real)
-            }
-            fn real_of(x: f64) -> $real {
-                x as $real
-            }
-            fn to_c64(self) -> C64 {
-                C64::new(f64::from(self.re), f64::from(self.im))
-            }
             fn widen(sum: ExponentialSum<Complex<$real>>) -> Wide {
                 widen(sum)
             }
         }
-    };
+    )*};
 }
-impl_sample!(f32, true);
-impl_sample!(f64, false);
+impl_sample!(f32, f64);
 
 fn widen<T: Sample>(sum: ExponentialSum<T>) -> Wide {
     let (exponents, weights) = sum.into_parts();
@@ -120,30 +97,6 @@ fn widen<T: Sample>(sum: ExponentialSum<T>) -> Wide {
         exponents: exponents.into_iter().map(T::to_c64).collect(),
         weights: weights.into_iter().map(T::to_c64).collect(),
     }
-}
-
-/// Instantiates a generic test for the four scalars.
-macro_rules! for_all_scalars {
-    ($($test:ident),* $(,)?) => {$(
-        mod $test {
-            #[test]
-            fn f32() {
-                super::$test::<f32>();
-            }
-            #[test]
-            fn c32() {
-                super::$test::<super::Complex<f32>>();
-            }
-            #[test]
-            fn f64() {
-                super::$test::<f64>();
-            }
-            #[test]
-            fn c64() {
-                super::$test::<super::Complex<f64>>();
-            }
-        }
-    )*};
 }
 
 for_all_scalars!(
@@ -169,29 +122,6 @@ for_all_scalars!(
     a_fit_capped_by_the_maximum_number_of_terms_keeps_the_roots_of_the_signal,
     a_negative_real_root_is_split_by_esprit_and_dropped_by_fast_esprit_for_real_samples,
 );
-
-/// Numbers in `[-1, 1)` from a linear congruential generator.
-struct Random(u64);
-
-impl Random {
-    fn next(&mut self) -> f64 {
-        self.0 = self
-            .0
-            .wrapping_mul(6_364_136_223_846_793_005)
-            .wrapping_add(1_442_695_040_888_963_407);
-        (self.0 >> 11) as f64 / (1u64 << 52) as f64 - 1.0
-    }
-
-    fn vector<T: Sample>(&mut self, len: usize) -> Vec<T> {
-        (0..len)
-            .map(|_| {
-                let re = self.next();
-                let im = self.next();
-                T::of(re, im)
-            })
-            .collect()
-    }
-}
 
 /// The terms `(exponent, weight)` of the sum the recovery tests sample: free
 /// of conjugate pairs for a complex scalar; a real term and a conjugate
@@ -898,7 +828,7 @@ fn a_fit_capped_by_the_maximum_number_of_terms_keeps_the_roots_of_the_signal<T: 
     let samples: Vec<T> = known_samples::<T>()
         .into_iter()
         .map(|x| {
-            let z = x.to_c64() + C64::new(noise.next(), noise.next()) * noise_size;
+            let z = x.to_c64() + C64::new(noise.real(), noise.real()) * noise_size;
             T::of(z.re, z.im)
         })
         .collect();
@@ -984,7 +914,7 @@ fn capped_fits_of_noisy_undamped_modes_keep_the_modes() {
                 let i = i as f64;
                 34.0 + 600.0 * (PI * i / 4.0).cos()
                     + 2.0 * (PI * i / 2.0).cos()
-                    + 3.0 * noise.next()
+                    + 3.0 * noise.real()
             })
             .collect();
 
@@ -1061,7 +991,7 @@ fn capped_fits_of_a_noisy_damped_sum_keep_the_terms_of_the_sum() {
             5.0 * (-0.05 * i).exp()
                 + 2.0 * (-0.01 * i).exp() * (0.7 * i).cos()
                 + 0.5 * (-0.2 * i).exp()
-                + 1.0e-3 * noise.next()
+                + 1.0e-3 * noise.real()
         })
         .collect();
 
