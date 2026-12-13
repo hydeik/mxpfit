@@ -18,6 +18,7 @@ mod error;
 mod exponential_sum;
 #[cfg(test)]
 mod fixtures;
+mod jacobi_svd;
 mod scalar;
 
 pub use error::{Error, Parameter, Stage};

@@ -37,6 +37,9 @@ mod sealed {
     pub trait Field: ComplexField<Real: RealField + Float> + Copy {
         /// The scalar with real part `re` and imaginary part zero.
         fn from_real(re: Self::Real) -> Self;
+        /// The scalar with real part `re` and imaginary part `im`; a real
+        /// scalar drops `im`.
+        fn from_parts(re: Self::Real, im: Self::Real) -> Self;
         /// Real part.
         fn real(self) -> Self::Real;
         /// Imaginary part; zero for a real scalar.
@@ -56,6 +59,9 @@ mod sealed {
         fn is_finite(self) -> bool;
         /// Componentwise product with a real number.
         fn mul_real(self, rhs: Self::Real) -> Self;
+        /// Componentwise quotient by a real number, as the oracle divides a
+        /// `std::complex` number by a real one.
+        fn div_real(self, rhs: Self::Real) -> Self;
         /// Quotient `self / rhs`.
         ///
         /// Every quotient of two scalars in the crate goes through this
@@ -77,6 +83,10 @@ macro_rules! impl_real_scalar {
         impl Field for $real {
             #[inline(always)]
             fn from_real(re: $real) -> Self {
+                re
+            }
+            #[inline(always)]
+            fn from_parts(re: $real, _im: $real) -> Self {
                 re
             }
             #[inline(always)]
@@ -116,6 +126,10 @@ macro_rules! impl_real_scalar {
                 self * rhs
             }
             #[inline(always)]
+            fn div_real(self, rhs: $real) -> Self {
+                self / rhs
+            }
+            #[inline(always)]
             fn div(self, rhs: Self) -> Self {
                 self / rhs
             }
@@ -133,6 +147,10 @@ macro_rules! impl_complex_scalar {
             #[inline(always)]
             fn from_real(re: $real) -> Self {
                 Complex::new(re, 0.0)
+            }
+            #[inline(always)]
+            fn from_parts(re: $real, im: $real) -> Self {
+                Complex::new(re, im)
             }
             #[inline(always)]
             fn real(self) -> $real {
@@ -169,6 +187,10 @@ macro_rules! impl_complex_scalar {
             #[inline(always)]
             fn mul_real(self, rhs: $real) -> Self {
                 Complex::new(self.re * rhs, self.im * rhs)
+            }
+            #[inline(always)]
+            fn div_real(self, rhs: $real) -> Self {
+                Complex::new(self.re / rhs, self.im / rhs)
             }
             #[inline]
             fn div(self, rhs: Self) -> Self {
