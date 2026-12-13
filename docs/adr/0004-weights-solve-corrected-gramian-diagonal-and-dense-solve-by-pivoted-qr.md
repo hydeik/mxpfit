@@ -10,7 +10,7 @@ The weights of a fitted exponential sum are the least-squares solution of a Vand
 
 For the diagonal:
 
-- **Reproduce the formula of the C++ implementation.** Rejected: systems with roots on or next to the unit circle, which Example 2 of the paper consists of, always fall back to the dense solve.
+- **Reproduce the formula of the C++ implementation.** Rejected: a well conditioned system with roots on the unit circle, or within `1e-7` of it in double precision (`1e-5` in single precision), always falls back to the dense solve. Example 2 of the paper, whose exact roots lie on the unit circle, escapes the fallback only because the noise moves the fitted roots about `1e-6` away from it; the quotient is inaccurate there all the same (the error estimate of the iteration is `1e-11` to `4e-9` in double precision, against `4e-15` to `5e-13` with the correction, and single precision needs 1 to 3 iterations where the correction mostly needs none).
 - **Correct the port only and leave the oracle as it is.** Rejected: the port would then take another path than the oracle for these roots, and no fixture could check it.
 
 For the dense solve, measured on 24 systems run through the oracle:
