@@ -14,10 +14,13 @@
 
 #![warn(missing_docs)]
 
+#[cfg(test)]
+mod allocations;
 mod error;
 mod exponential_sum;
 #[cfg(test)]
 mod fixtures;
+mod hankel;
 mod quasi_cauchy_rrd;
 mod scalar;
 
