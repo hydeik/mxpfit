@@ -275,67 +275,7 @@ mod tests {
     use super::*;
     use crate::fixtures;
     use crate::hankel::HankelOperator;
-
-    type C64 = Complex<f64>;
-
-    /// A scalar of the tests: read from a fixture, widened for comparison.
-    trait TestScalar: Scalar {
-        /// Suffix of the fixture files of the scalar.
-        const TAG: &'static str;
-        const EPSILON: f64;
-        fn from_fixture(value: &Value) -> Self;
-        fn from_c64(z: C64) -> Self;
-        fn to_c64(self) -> C64;
-        fn real_from_f64(x: f64) -> Real<Self>;
-        fn real_to_f64(x: Real<Self>) -> f64;
-    }
-
-    macro_rules! impl_test_scalar {
-        ($real:ty, $real_tag:literal, $complex_tag:literal) => {
-            impl TestScalar for $real {
-                const TAG: &'static str = $real_tag;
-                const EPSILON: f64 = <$real>::EPSILON as f64;
-                fn from_fixture(value: &Value) -> Self {
-                    fixtures::real(value).unwrap() as $real
-                }
-                fn from_c64(z: C64) -> Self {
-                    z.re as $real
-                }
-                fn to_c64(self) -> C64 {
-                    Complex::new(self as f64, 0.0)
-                }
-                fn real_from_f64(x: f64) -> $real {
-                    x as $real
-                }
-                fn real_to_f64(x: $real) -> f64 {
-                    x as f64
-                }
-            }
-
-            impl TestScalar for Complex<$real> {
-                const TAG: &'static str = $complex_tag;
-                const EPSILON: f64 = <$real>::EPSILON as f64;
-                fn from_fixture(value: &Value) -> Self {
-                    Self::from_c64(fixtures::complex(value).unwrap())
-                }
-                fn from_c64(z: C64) -> Self {
-                    Complex::new(z.re as $real, z.im as $real)
-                }
-                fn to_c64(self) -> C64 {
-                    Complex::new(self.re as f64, self.im as f64)
-                }
-                fn real_from_f64(x: f64) -> $real {
-                    x as $real
-                }
-                fn real_to_f64(x: $real) -> f64 {
-                    x as f64
-                }
-            }
-        };
-    }
-
-    impl_test_scalar!(f32, "f32", "c32");
-    impl_test_scalar!(f64, "f64", "c64");
+    use crate::test_support::{C64, Random, TestScalar};
 
     /// A matrix in double precision, column-major: what the checks of the
     /// tests are computed on, by plain loops.
@@ -413,38 +353,11 @@ mod tests {
         values.iter().map(|&x| T::real_to_f64(x)).collect()
     }
 
-    /// Numbers in `[-1, 1)` from a linear congruential generator.
-    struct Random(u64);
-
-    impl Random {
-        fn real(&mut self) -> f64 {
-            self.0 = self
-                .0
-                .wrapping_mul(6364136223846793005)
-                .wrapping_add(1442695040888963407);
-            (self.0 >> 11) as f64 / (1u64 << 52) as f64 - 1.0
-        }
-
-        fn scalar<T: TestScalar>(&mut self) -> T {
-            T::from_c64(Complex::new(self.real(), self.real()))
-        }
-
-        fn matrix<T: TestScalar>(&mut self, nrows: usize, ncols: usize) -> Mat<T> {
-            let mut matrix = Mat::from_fn(nrows, ncols, |_, _| T::from_c64(C64::new(0.0, 0.0)));
-            for j in 0..ncols {
-                for i in 0..nrows {
-                    matrix[(i, j)] = self.scalar();
-                }
-            }
-            matrix
-        }
-
-        /// A vector of norm one.
-        fn unit_vector<T: TestScalar>(&mut self, len: usize) -> Vec<T> {
-            let mut vector: Vec<T> = (0..len).map(|_| self.scalar()).collect();
-            normalize(&mut vector);
-            vector
-        }
+    /// A random vector of norm one.
+    fn unit_vector<T: TestScalar>(random: &mut Random, len: usize) -> Vec<T> {
+        let mut vector: Vec<T> = (0..len).map(|_| random.scalar()).collect();
+        normalize(&mut vector);
+        vector
     }
 
     /// The bidiagonalization of `matrix` in new storage, on a stack of
@@ -480,7 +393,7 @@ mod tests {
         for (nrows, ncols, nsteps) in [(40, 30, 30), (30, 40, 12), (25, 25, 25), (9, 7, 1)] {
             let context = format!("{} {nrows} x {ncols}, {nsteps} steps", T::TAG);
             let a = random.matrix::<T>(nrows, ncols);
-            let start_vector = random.unit_vector::<T>(ncols);
+            let start_vector = unit_vector::<T>(&mut random, ncols);
 
             // A tolerance of zero: the bidiagonalization takes every step.
             let lanczos = bidiagonalize(&a, nsteps, 0.0, &start_vector);
@@ -798,7 +711,7 @@ mod tests {
         let coeffs: Vec<T> = (0..nrows + ncols - 1).map(|_| random.scalar()).collect();
         let operator = HankelOperator::new(nrows, ncols, &coeffs);
         let dense = random.matrix::<T>(nrows, ncols);
-        let start_vector = random.unit_vector::<T>(ncols);
+        let start_vector = unit_vector::<T>(&mut random, ncols);
         let first = bidiagonalize(&operator, nsteps, 0.0, &start_vector);
         let mut lanczos = PartialLanczosBidiagonalization::<T>::new(nrows, ncols, nsteps);
         let mut buffer = MemBuffer::new(

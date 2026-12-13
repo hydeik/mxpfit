@@ -20,10 +20,9 @@ use serde_json::Value;
 
 use crate::allocations;
 use crate::fixtures::{self, Fixture};
-use crate::scalar::{Real, Scalar};
+use crate::scalar::Real;
+use crate::test_support::{C64, Random, TestScalar};
 use crate::{Esprit, ExponentialSum, FastEsprit, Grid, WeightsSolve};
-
-type C64 = Complex<f64>;
 
 /// Tier 1: the bound on the fit error of the port, in units of the fit
 /// error of the oracle.
@@ -53,75 +52,50 @@ enum Method {
     FastEsprit,
 }
 
-/// A scalar of the tests: read from a fixture, widened for comparison.
-trait TestScalar: Scalar {
-    const TAG: &'static str;
-    /// The accuracy the tests of the allocations ask of a fit.
-    const EPS: f64;
-    fn from_c64(z: C64) -> Self;
-    fn from_fixture(value: &Value) -> Self;
-    fn real_from_f64(x: f64) -> Real<Self>;
-    fn to_c64(self) -> C64;
+/// What the comparison of the fits needs of a scalar beyond [`TestScalar`]:
+/// generic code cannot name the sum of a fit as a sum of scalars.
+trait FitScalar: TestScalar {
     /// The sum of a fit, widened.
     fn widen(sum: &ExponentialSum<Complex<Real<Self>>>) -> Wide;
-    /// A complex number of a fixture, rounded to the precision of the
-    /// scalar.
-    fn round(z: C64) -> C64;
 }
 
-macro_rules! impl_test_scalar {
-    ($real:ty, $real_tag:literal, $complex_tag:literal, $eps:literal) => {
-        impl TestScalar for $real {
-            const TAG: &'static str = $real_tag;
-            const EPS: f64 = $eps;
-            fn from_c64(z: C64) -> Self {
-                z.re as $real
-            }
-            fn from_fixture(value: &Value) -> Self {
-                fixtures::real(value).unwrap() as $real
-            }
-            fn real_from_f64(x: f64) -> $real {
-                x as $real
-            }
-            fn to_c64(self) -> C64 {
-                Complex::new(self as f64, 0.0)
-            }
+macro_rules! impl_fit_scalar {
+    ($real:ty) => {
+        impl FitScalar for $real {
             fn widen(sum: &ExponentialSum<Complex<$real>>) -> Wide {
                 Wide::of(sum)
-            }
-            fn round(z: C64) -> C64 {
-                Complex::new(z.re as $real as f64, z.im as $real as f64)
             }
         }
 
-        impl TestScalar for Complex<$real> {
-            const TAG: &'static str = $complex_tag;
-            const EPS: f64 = $eps;
-            fn from_c64(z: C64) -> Self {
-                Complex::new(z.re as $real, z.im as $real)
-            }
-            fn from_fixture(value: &Value) -> Self {
-                let z = fixtures::complex(value).unwrap();
-                Complex::new(z.re as $real, z.im as $real)
-            }
-            fn real_from_f64(x: f64) -> $real {
-                x as $real
-            }
-            fn to_c64(self) -> C64 {
-                Complex::new(self.re as f64, self.im as f64)
-            }
+        impl FitScalar for Complex<$real> {
             fn widen(sum: &ExponentialSum<Complex<$real>>) -> Wide {
                 Wide::of(sum)
-            }
-            fn round(z: C64) -> C64 {
-                Complex::new(z.re as $real as f64, z.im as $real as f64)
             }
         }
     };
 }
 
-impl_test_scalar!(f32, "f32", "c32", 1.0e-4);
-impl_test_scalar!(f64, "f64", "c64", 1.0e-10);
+impl_fit_scalar!(f32);
+impl_fit_scalar!(f64);
+
+/// The accuracy the tests of the allocations ask of a fit.
+fn accuracy<T: TestScalar>() -> f64 {
+    if T::EPSILON > 1.0e-10 {
+        1.0e-4
+    } else {
+        1.0e-10
+    }
+}
+
+/// A complex number of a fixture, rounded to the precision of the scalar
+/// `T`.
+fn round<T: TestScalar>(z: C64) -> C64 {
+    if T::EPSILON > 1.0e-10 {
+        Complex::new(z.re as f32 as f64, z.im as f32 as f64)
+    } else {
+        z
+    }
+}
 
 /// An exponential sum in double precision, evaluated by the definition.
 #[derive(Clone, Debug)]
@@ -140,13 +114,13 @@ impl Wide {
     }
 
     /// The sum the oracle stored under `output`, in the precision of `T`.
-    fn of_fixture<T: TestScalar>(output: &Value) -> Self {
+    fn of_fixture<T: FitScalar>(output: &Value) -> Self {
         let read = |key: &str| -> Vec<C64> {
             output[key]
                 .as_array()
                 .unwrap()
                 .iter()
-                .map(|z| T::round(fixtures::complex(z).unwrap()))
+                .map(|z| round::<T>(fixtures::complex(z).unwrap()))
                 .collect()
         };
         let sum = Self {
@@ -203,7 +177,7 @@ struct Comparison {
 }
 
 /// The inputs of the fit of a fixture.
-struct Input<T: TestScalar> {
+struct Input<T: FitScalar> {
     n: usize,
     window_len: usize,
     max_terms: usize,
@@ -214,7 +188,7 @@ struct Input<T: TestScalar> {
     start_vector: Option<Vec<T>>,
 }
 
-impl<T: TestScalar> Input<T> {
+impl<T: FitScalar> Input<T> {
     fn of(fixture: &Fixture) -> Self {
         let input = &fixture.input;
         let vector = |key: &str| -> Option<Vec<T>> {
@@ -292,7 +266,7 @@ impl<T: TestScalar> Input<T> {
 }
 
 /// Runs the fits of the fixture `name` and compares them with the oracle.
-fn compare_fixture<T: TestScalar>(fixture: &Fixture) -> Vec<Comparison> {
+fn compare_fixture<T: FitScalar>(fixture: &Fixture) -> Vec<Comparison> {
     let input = Input::<T>::of(fixture);
     let output = &fixture.output;
     if fixture.case.starts_with("esprit_noisy_") {
@@ -425,19 +399,14 @@ fn the_fits_agree_with_every_end_to_end_fixture_of_the_oracle() {
 
 /// Samples of a sum of three exponentials (see `tests/fit.rs`), with noise
 /// of the given size from a linear congruential generator.
-fn noisy_samples<T: TestScalar>(n: usize, noise: f64) -> Vec<T> {
+fn noisy_samples<T: FitScalar>(n: usize, noise: f64) -> Vec<T> {
     let terms = [
         (C64::new(0.02, 0.4), C64::new(1.0, 0.5)),
         (C64::new(0.07, -1.3), C64::new(-0.7, 0.2)),
         (C64::new(0.004, 2.1), C64::new(0.3, -0.4)),
     ];
-    let mut state = 42u64;
-    let mut random = move || {
-        state = state
-            .wrapping_mul(6_364_136_223_846_793_005)
-            .wrapping_add(1_442_695_040_888_963_407);
-        (state >> 11) as f64 / (1u64 << 52) as f64 - 1.0
-    };
+    let mut generator = Random(42);
+    let mut random = move || generator.real();
     (0..n)
         .map(|k| {
             let mut value = C64::new(noise * random(), noise * random());
@@ -477,13 +446,13 @@ const ALLOCATIONS_OF_A_SUM: usize = 2;
 /// allocations are counted; see [`ALLOCATIONS_OF_A_SUM`].
 const SMALL_FIT: usize = 12;
 
-fn repeated_fits_allocate_nothing_beyond_the_returned_sum<T: TestScalar>() {
+fn repeated_fits_allocate_nothing_beyond_the_returned_sum<T: FitScalar>() {
     let n = 256;
     let grid = Grid {
         x0: T::real_from_f64(0.25),
         delta: T::real_from_f64(0.5),
     };
-    let eps = T::real_from_f64(T::EPS);
+    let eps = T::real_from_f64(accuracy::<T>());
     let clean = noisy_samples::<T>(n, 0.0);
     let noisy = noisy_samples::<T>(n, 1.0e-3);
 

@@ -407,34 +407,7 @@ mod tests {
     use super::*;
     use crate::fixtures;
     use crate::scalar::Field;
-
-    /// A scalar type of the fixtures.
-    trait FixtureScalar: Scalar {
-        /// Suffix of the fixture files of this scalar type.
-        const TAG: &'static str;
-        /// The scalar a fixture stores as `value`, rounded to this type.
-        fn parse(value: &Value) -> Self;
-    }
-
-    macro_rules! impl_fixture_scalar {
-        ($real:ty, $real_tag:literal, $complex_tag:literal) => {
-            impl FixtureScalar for $real {
-                const TAG: &'static str = $real_tag;
-                fn parse(value: &Value) -> Self {
-                    fixtures::real(value).unwrap() as $real
-                }
-            }
-            impl FixtureScalar for Complex<$real> {
-                const TAG: &'static str = $complex_tag;
-                fn parse(value: &Value) -> Self {
-                    let z = fixtures::complex(value).unwrap();
-                    Complex::new(z.re as $real, z.im as $real)
-                }
-            }
-        };
-    }
-    impl_fixture_scalar!(f32, "f32", "c32");
-    impl_fixture_scalar!(f64, "f64", "c64");
+    use crate::test_support::TestScalar;
 
     /// Machine epsilon of the real type of `T`.
     fn epsilon<T: Scalar>() -> f64 {
@@ -446,12 +419,12 @@ mod tests {
     }
 
     /// A matrix of a fixture.
-    fn parse_matrix<T: FixtureScalar>(value: &Value) -> Mat<T> {
+    fn parse_matrix<T: TestScalar>(value: &Value) -> Mat<T> {
         let rows = value["rows"].as_u64().unwrap() as usize;
         let cols = value["cols"].as_u64().unwrap() as usize;
         let data = value["data"].as_array().unwrap();
         assert_eq!(data.len(), rows * cols);
-        Mat::from_fn(rows, cols, |i, j| T::parse(&data[i + j * rows]))
+        Mat::from_fn(rows, cols, |i, j| T::from_fixture(&data[i + j * rows]))
     }
 
     /// The matrix with the given rows, of real entries.
@@ -540,7 +513,7 @@ mod tests {
         }
     }
 
-    fn agrees_with_the_oracle<T: FixtureScalar>(variant: &str) {
+    fn agrees_with_the_oracle<T: TestScalar>(variant: &str) {
         let name = format!("kernel/jacobi_svd_{variant}_{}.json", T::TAG);
         let Some(fixture) = fixtures::load(&name) else {
             return;
@@ -569,7 +542,7 @@ mod tests {
         assert_columns_agree(&got.v, &parse_matrix(&fixture.output["V"]), 100.0, "V");
     }
 
-    fn sweeps_stop_below_the_limit_once_the_columns_are_orthogonal<T: FixtureScalar>() {
+    fn sweeps_stop_below_the_limit_once_the_columns_are_orthogonal<T: TestScalar>() {
         let name = format!("kernel/jacobi_svd_random_{}.json", T::TAG);
         let Some(fixture) = fixtures::load(&name) else {
             return;
@@ -650,7 +623,7 @@ mod tests {
         assert_eq!(got.v, matrix(&[[1.0]]));
     }
 
-    fn the_right_singular_vectors_are_optional<T: FixtureScalar>() {
+    fn the_right_singular_vectors_are_optional<T: TestScalar>() {
         let name = format!("kernel/jacobi_svd_random_{}.json", T::TAG);
         let Some(fixture) = fixtures::load(&name) else {
             return;

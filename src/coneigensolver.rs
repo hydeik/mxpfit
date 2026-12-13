@@ -284,34 +284,7 @@ mod tests {
 
     use super::*;
     use crate::fixtures;
-
-    /// A scalar type of the fixtures.
-    trait FixtureScalar: Scalar {
-        /// Suffix of the fixture files of this scalar type.
-        const TAG: &'static str;
-        /// The scalar a fixture stores as `value`, rounded to this type.
-        fn parse(value: &Value) -> Self;
-    }
-
-    macro_rules! impl_fixture_scalar {
-        ($real:ty, $real_tag:literal, $complex_tag:literal) => {
-            impl FixtureScalar for $real {
-                const TAG: &'static str = $real_tag;
-                fn parse(value: &Value) -> Self {
-                    fixtures::real(value).unwrap() as $real
-                }
-            }
-            impl FixtureScalar for Complex<$real> {
-                const TAG: &'static str = $complex_tag;
-                fn parse(value: &Value) -> Self {
-                    let z = fixtures::complex(value).unwrap();
-                    Complex::new(z.re as $real, z.im as $real)
-                }
-            }
-        };
-    }
-    impl_fixture_scalar!(f32, "f32", "c32");
-    impl_fixture_scalar!(f64, "f64", "c64");
+    use crate::test_support::TestScalar;
 
     /// Machine epsilon of the real type of `T`.
     fn epsilon<T: Scalar>() -> f64 {
@@ -327,12 +300,12 @@ mod tests {
     }
 
     /// A matrix of a fixture.
-    fn parse_matrix<T: FixtureScalar>(value: &Value) -> Mat<T> {
+    fn parse_matrix<T: TestScalar>(value: &Value) -> Mat<T> {
         let rows = value["rows"].as_u64().unwrap() as usize;
         let cols = value["cols"].as_u64().unwrap() as usize;
         let data = value["data"].as_array().unwrap();
         assert_eq!(data.len(), rows * cols);
-        Mat::from_fn(rows, cols, |i, j| T::parse(&data[i + j * rows]))
+        Mat::from_fn(rows, cols, |i, j| T::from_fixture(&data[i + j * rows]))
     }
 
     /// A vector of real numbers of a fixture, rounded to the real type of
@@ -361,7 +334,7 @@ mod tests {
     /// con-eigenvector relative to its norm. The normalization `u^T u = 1`
     /// leaves the sign of a con-eigenvector open and nothing else, so the
     /// sign is aligned, not the phase.
-    fn deviation_from_the_oracle<T: FixtureScalar>(variant: &str) -> Option<Deviation> {
+    fn deviation_from_the_oracle<T: TestScalar>(variant: &str) -> Option<Deviation> {
         let name = format!("kernel/coneigensolver_{variant}_{}.json", T::TAG);
         let fixture = fixtures::load(&name)?;
         let x: Mat<T> = parse_matrix(&fixture.input["X"]);
@@ -417,7 +390,7 @@ mod tests {
     const VALUES_BOUND: f64 = 1.0e3;
     const VECTORS_BOUND: f64 = 7.0e3;
 
-    fn agrees_with_the_oracle<T: FixtureScalar>(variant: &str) {
+    fn agrees_with_the_oracle<T: TestScalar>(variant: &str) {
         let Some(deviation) = deviation_from_the_oracle::<T>(variant) else {
             return;
         };

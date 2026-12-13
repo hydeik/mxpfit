@@ -214,14 +214,6 @@ impl<T: Scalar> GramianLdlt<T> {
         }
     }
 
-    /// Factorizes the Gramian of the matrix with `rows` rows in `roots`.
-    #[cfg(test)]
-    pub(crate) fn new(rows: usize, roots: &[T]) -> Self {
-        let mut factorization = Self::empty();
-        factorization.factorize(rows, roots);
-        factorization
-    }
-
     /// Factorizes the Gramian of the matrix with `rows` rows in `roots`,
     /// in the storage of this value.
     ///
@@ -328,12 +320,6 @@ impl<T: Scalar> GramianLdlt<T> {
         self.ldlt[i + j * self.n]
     }
 
-    /// The entry `j` of `D`.
-    #[cfg(test)]
-    fn d(&self, j: usize) -> T {
-        self.ldlt[j + j * self.n]
-    }
-
     /// `x <- (L D L^H)^{-1} x`.
     ///
     /// Port of `VandermondePreconditioner::_solve_impl`: forward substitution
@@ -360,27 +346,6 @@ impl<T: Scalar> GramianLdlt<T> {
     }
 }
 
-/// The outcome of the conjugate gradient iteration.
-#[cfg(test)]
-#[derive(Clone, Debug)]
-pub(crate) struct Iteration<T: Scalar> {
-    /// The last iterate.
-    pub(crate) weights: Vec<T>,
-    /// Whether the error estimate reached the tolerance.
-    pub(crate) converged: bool,
-}
-
-/// The outcome of the dense solve.
-#[cfg(test)]
-#[derive(Clone, Debug)]
-pub(crate) struct DenseSolution<T> {
-    /// The minimum-norm least-squares solution in the retained singular
-    /// subspace.
-    pub(crate) weights: Vec<T>,
-    /// The number of singular values retained.
-    pub(crate) rank: usize,
-}
-
 /// The path that produced the weights.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum WeightsPath {
@@ -394,16 +359,6 @@ pub(crate) enum WeightsPath {
         /// The number of singular values retained.
         rank: usize,
     },
-}
-
-/// The weights of a fit and the path that produced them.
-#[cfg(test)]
-#[derive(Clone, Debug)]
-pub(crate) struct WeightsSolution<T> {
-    /// The weights, in the order of the roots.
-    pub(crate) weights: Vec<T>,
-    /// The path that produced them.
-    pub(crate) path: WeightsPath,
 }
 
 /// The storage of a weights solve, kept by a solver between its fits.
@@ -434,16 +389,31 @@ struct IterationWork<T> {
 /// The matrices and vectors of the dense solve.
 #[derive(Debug)]
 struct DenseWork<T> {
-    /// The Vandermonde matrix, then its QR factorization; column-major.
+    /// The Vandermonde matrix `V`, then its factorization `V P = Q R`:
+    /// `R` in the upper triangle, the Householder vectors of `Q` below it.
+    /// `m x n`, column-major, as every matrix here.
     qr: Vec<T>,
+    /// The block reflector coefficients of `Q`.
     q_coeff: Vec<T>,
+    /// The column permutation `P`: column `j` of `V P` is column `perm[j]`
+    /// of `V`.
     perm: Vec<usize>,
+    /// Its inverse.
     perm_inv: Vec<usize>,
+    /// `Q^H rhs`, `m` entries: the first `min(m, n)` are the right-hand
+    /// side of the triangular system.
     c: Vec<T>,
+    /// The triangular factor `R`, `min(m, n) x n`, copied out of `qr`.
     r: Vec<T>,
+    /// The singular values of `R = U S W^H`, in decreasing order, real
+    /// numbers stored as scalars.
     s: Vec<T>,
+    /// The left singular vectors `U` of `R`, `min(m, n) x min(m, n)`.
     u: Vec<T>,
+    /// The right singular vectors `W` of `R`, `n x min(m, n)`.
     w: Vec<T>,
+    /// The solution `W_r S_r^{-1} U_r^H c` in the pivoted order of the
+    /// columns, `n` entries.
     y: Vec<T>,
 }
 
@@ -534,7 +504,7 @@ impl<T: Scalar> WeightsWorkspace<T> {
 
     /// The dense solve for the weights, which are left in
     /// [`weights`](Self::weights); returns the number of singular values
-    /// retained. See [`dense_solve`].
+    /// retained. See [`dense_solve_in`].
     pub(crate) fn dense_solve(&mut self, roots: &[T], rhs: &[T]) -> Result<usize, Error> {
         dense_solve_in(
             roots,
@@ -553,41 +523,6 @@ pub(crate) struct IterationOutcome {
     pub(crate) iterations: usize,
     /// Whether the error estimate reached the tolerance.
     pub(crate) converged: bool,
-}
-
-/// Solves the Vandermonde system in `roots` for the weights in the
-/// least-squares sense, in a workspace of its own; see
-/// [`WeightsWorkspace::solve`].
-#[cfg(test)]
-pub(crate) fn solve_weights<T: Scalar>(
-    roots: &[T],
-    rhs: &[T],
-    eps: Real<T>,
-    max_iterations: usize,
-) -> Result<WeightsSolution<T>, Error> {
-    let mut workspace = WeightsWorkspace::new();
-    let path = workspace.solve(roots, rhs, eps, max_iterations)?;
-    Ok(WeightsSolution {
-        weights: workspace.weights,
-        path,
-    })
-}
-
-/// The conjugate gradient iteration for the weights, in a workspace of its
-/// own; see [`WeightsWorkspace::conjugate_gradient`].
-#[cfg(test)]
-pub(crate) fn conjugate_gradient<T: Scalar>(
-    roots: &[T],
-    rhs: &[T],
-    eps: Real<T>,
-    max_iterations: usize,
-) -> Iteration<T> {
-    let mut workspace = WeightsWorkspace::new();
-    let outcome = workspace.conjugate_gradient(roots, rhs, eps, max_iterations);
-    Iteration {
-        weights: workspace.weights,
-        converged: outcome.converged,
-    }
 }
 
 /// The sum of the squared moduli of the entries.
@@ -718,28 +653,18 @@ fn cgls<T: Scalar, A: BiLinOp<T>>(
     }
 }
 
-/// The dense solve for the weights: the column-pivoted QR factorization
-/// `V P = Q R` of the Vandermonde matrix, then the singular value
-/// decomposition of the triangular factor `R`, of which the singular values
-/// below `max(n eps s_max, min)` are dropped (the rule of Eigen's
-/// `SVDBase::rank()`; `min` is the smallest positive normal number).
+/// The dense solve for the weights in the storage `work`: the
+/// column-pivoted QR factorization `V P = Q R` of the Vandermonde matrix,
+/// then the singular value decomposition of the triangular factor `R`, of
+/// which the singular values below `max(n eps s_max, min)` are dropped (the
+/// rule of Eigen's `SVDBase::rank()`; `min` is the smallest positive normal
+/// number). The solution is written to `weights` and the number of singular
+/// values retained is returned.
 ///
 /// The pivoted QR factorization in front is what gives the small singular
 /// values to high relative accuracy; see ADR 0004. Fails with
 /// [`Error::NoConvergence`] at the stage [`Stage::Weights`] when the singular
 /// value decomposition does not converge.
-#[cfg(test)]
-pub(crate) fn dense_solve<T: Scalar>(roots: &[T], rhs: &[T]) -> Result<DenseSolution<T>, Error> {
-    let mut workspace = WeightsWorkspace::new();
-    let rank = workspace.dense_solve(roots, rhs)?;
-    Ok(DenseSolution {
-        weights: workspace.weights,
-        rank,
-    })
-}
-
-/// The dense solve in the storage `work`; the solution is written to
-/// `weights` and the number of singular values retained is returned.
 fn dense_solve_in<T: Scalar>(
     roots: &[T],
     rhs: &[T],
@@ -876,61 +801,105 @@ mod tests {
 
     use super::*;
     use crate::fixtures;
+    use crate::test_support::{C64, Random, TestScalar};
 
-    type C64 = Complex<f64>;
+    impl<T: Scalar> GramianLdlt<T> {
+        /// Factorizes the Gramian of the matrix with `rows` rows in `roots`.
+        fn new(rows: usize, roots: &[T]) -> Self {
+            let mut factorization = Self::empty();
+            factorization.factorize(rows, roots);
+            factorization
+        }
 
-    /// What the tests need to run in the four scalar types.
-    trait TestScalar: Scalar {
-        const NAME: &'static str;
-        /// The machine epsilon of the real type.
-        const EPSILON: f64;
-        /// The scalar nearest to `re + i im`; the imaginary part is dropped
-        /// in a real type.
-        fn from_parts(re: f64, im: f64) -> Self;
-        fn to_c64(self) -> C64;
-        /// Roots of modulus `radius` (two of them in a real type, filled up
-        /// with roots well inside the unit disk).
-        fn roots_of_modulus(radius: f64) -> Vec<Self>;
+        /// The entry `j` of `D`.
+        fn d(&self, j: usize) -> T {
+            self.ldlt[j + j * self.n]
+        }
     }
 
-    macro_rules! impl_test_scalar {
-        ($real:ty, $name:literal, $complex_name:literal) => {
-            impl TestScalar for $real {
-                const NAME: &'static str = $name;
-                const EPSILON: f64 = <$real>::EPSILON as f64;
-                fn from_parts(re: f64, _im: f64) -> Self {
-                    re as $real
-                }
-                fn to_c64(self) -> C64 {
-                    C64::new(self as f64, 0.0)
-                }
-                fn roots_of_modulus(radius: f64) -> Vec<Self> {
-                    vec![radius as $real, -radius as $real, 0.6, -0.35]
-                }
-            }
-
-            impl TestScalar for Complex<$real> {
-                const NAME: &'static str = $complex_name;
-                const EPSILON: f64 = <$real>::EPSILON as f64;
-                fn from_parts(re: f64, im: f64) -> Self {
-                    Complex::new(re as $real, im as $real)
-                }
-                fn to_c64(self) -> C64 {
-                    C64::new(self.re as f64, self.im as f64)
-                }
-                fn roots_of_modulus(radius: f64) -> Vec<Self> {
-                    [0.0, 0.7, 1.9, 2.6, 3.3, 4.1, 4.9, 5.8]
-                        .iter()
-                        .map(|&angle: &f64| {
-                            Self::from_parts(radius * angle.cos(), radius * angle.sin())
-                        })
-                        .collect()
-                }
-            }
-        };
+    /// The outcome of the conjugate gradient iteration.
+    #[derive(Debug)]
+    struct Iteration<T: Scalar> {
+        /// The last iterate.
+        weights: Vec<T>,
+        /// Whether the error estimate reached the tolerance.
+        converged: bool,
     }
-    impl_test_scalar!(f32, "f32", "c32");
-    impl_test_scalar!(f64, "f64", "c64");
+
+    /// The outcome of the dense solve.
+    #[derive(Debug)]
+    struct DenseSolution<T> {
+        /// The minimum-norm least-squares solution in the retained singular
+        /// subspace.
+        weights: Vec<T>,
+        /// The number of singular values retained.
+        rank: usize,
+    }
+
+    /// The weights of a fit and the path that produced them.
+    #[derive(Debug)]
+    struct WeightsSolution<T> {
+        /// The weights, in the order of the roots.
+        weights: Vec<T>,
+        /// The path that produced them.
+        path: WeightsPath,
+    }
+
+    /// [`WeightsWorkspace::solve`] in a workspace of its own.
+    fn solve_weights<T: Scalar>(
+        roots: &[T],
+        rhs: &[T],
+        eps: Real<T>,
+        max_iterations: usize,
+    ) -> Result<WeightsSolution<T>, Error> {
+        let mut workspace = WeightsWorkspace::new();
+        let path = workspace.solve(roots, rhs, eps, max_iterations)?;
+        Ok(WeightsSolution {
+            weights: workspace.weights,
+            path,
+        })
+    }
+
+    /// [`WeightsWorkspace::conjugate_gradient`] in a workspace of its own.
+    fn conjugate_gradient<T: Scalar>(
+        roots: &[T],
+        rhs: &[T],
+        eps: Real<T>,
+        max_iterations: usize,
+    ) -> Iteration<T> {
+        let mut workspace = WeightsWorkspace::new();
+        let outcome = workspace.conjugate_gradient(roots, rhs, eps, max_iterations);
+        Iteration {
+            weights: workspace.weights,
+            converged: outcome.converged,
+        }
+    }
+
+    /// [`WeightsWorkspace::dense_solve`] in a workspace of its own.
+    fn dense_solve<T: Scalar>(roots: &[T], rhs: &[T]) -> Result<DenseSolution<T>, Error> {
+        let mut workspace = WeightsWorkspace::new();
+        let rank = workspace.dense_solve(roots, rhs)?;
+        Ok(DenseSolution {
+            weights: workspace.weights,
+            rank,
+        })
+    }
+
+    /// Roots of modulus `radius`: eight on a circle for a complex scalar,
+    /// two for a real one, filled up with roots well inside the unit disk.
+    fn roots_of_modulus<T: TestScalar>(radius: f64) -> Vec<T> {
+        if T::IS_REAL {
+            [radius, -radius, 0.6, -0.35]
+                .iter()
+                .map(|&root| T::from_parts(root, 0.0))
+                .collect()
+        } else {
+            [0.0, 0.7, 1.9, 2.6, 3.3, 4.1, 4.9, 5.8]
+                .iter()
+                .map(|&angle: &f64| T::from_parts(radius * angle.cos(), radius * angle.sin()))
+                .collect()
+        }
+    }
 
     /// Runs a test in the four scalar types.
     macro_rules! in_all_scalars {
@@ -995,7 +964,7 @@ mod tests {
     }
 
     fn the_operator_applies_the_vandermonde_matrix_and_its_adjoint<T: TestScalar>() {
-        let roots = T::roots_of_modulus(0.9);
+        let roots = roots_of_modulus::<T>(0.9);
         let n = roots.len();
         let rows = 40;
         let x = known_weights::<T>(n);
@@ -1030,13 +999,13 @@ mod tests {
         assert!(
             deviation < bound,
             "{}: V x deviates by {deviation:e}",
-            T::NAME
+            T::TAG
         );
         let deviation = relative_deviation(&to_c64(&vhy), &expected_vhy);
         assert!(
             deviation < bound,
             "{}: V^H y deviates by {deviation:e}",
-            T::NAME
+            T::TAG
         );
     }
 
@@ -1085,7 +1054,7 @@ mod tests {
                 } else {
                     v.transpose_apply(out_mat, rhs, Par::Seq, stack);
                 }
-                assert_eq!(out, expected, "{}: conjugate = {conjugate}", T::NAME);
+                assert_eq!(out, expected, "{}: conjugate = {conjugate}", T::TAG);
             }
         }
     }
@@ -1136,7 +1105,7 @@ mod tests {
 
     fn the_factorization_reproduces_the_gramian_on_and_next_to_the_unit_circle<T: TestScalar>() {
         for modulus in MODULI {
-            let roots = T::roots_of_modulus(modulus);
+            let roots = roots_of_modulus::<T>(modulus);
 
             let factorization = GramianLdlt::new(ROWS, &roots);
 
@@ -1153,7 +1122,7 @@ mod tests {
             assert!(
                 deviation < bound * T::EPSILON,
                 "{}, roots of modulus {modulus}: L D L^H deviates from the Gramian by {deviation:e}",
-                T::NAME
+                T::TAG
             );
         }
     }
@@ -1166,7 +1135,7 @@ mod tests {
     fn on_the_unit_circle_the_first_diagonal_entry_is_the_number_of_rows<T: TestScalar>() {
         // The closed form of the diagonal of the Gramian for a root of
         // modulus one.
-        let roots = T::roots_of_modulus(1.0);
+        let roots = roots_of_modulus::<T>(1.0);
 
         let factorization = GramianLdlt::new(ROWS, &roots);
 
@@ -1174,7 +1143,7 @@ mod tests {
             factorization.d(0).to_c64(),
             C64::new(ROWS as f64, 0.0),
             "{}",
-            T::NAME
+            T::TAG
         );
     }
 
@@ -1200,7 +1169,7 @@ mod tests {
 
     fn the_iteration_recovers_known_weights_on_and_next_to_the_unit_circle<T: TestScalar>() {
         for modulus in MODULI {
-            let roots = T::roots_of_modulus(modulus);
+            let roots = roots_of_modulus::<T>(modulus);
             let expected = known_weights::<T>(roots.len());
             let rhs = samples(ROWS, &roots, &expected);
 
@@ -1209,7 +1178,7 @@ mod tests {
             assert!(
                 matches!(solution.path, WeightsPath::ConjugateGradient { .. }),
                 "{}, roots of modulus {modulus}: the path is {:?}",
-                T::NAME,
+                T::TAG,
                 solution.path
             );
             let deviation = relative_deviation(&to_c64(&solution.weights), &to_c64(&expected));
@@ -1219,7 +1188,7 @@ mod tests {
             assert!(
                 deviation < bound * T::EPSILON,
                 "{}, roots of modulus {modulus}: the weights deviate by {deviation:e}",
-                T::NAME
+                T::TAG
             );
         }
     }
@@ -1230,7 +1199,7 @@ mod tests {
     }
 
     fn the_dense_solve_recovers_known_weights<T: TestScalar>() {
-        let roots = T::roots_of_modulus(0.9);
+        let roots = roots_of_modulus::<T>(0.9);
         let expected = known_weights::<T>(roots.len());
         let rhs = samples(ROWS, &roots, &expected);
 
@@ -1242,13 +1211,13 @@ mod tests {
             solution.path,
             WeightsPath::Dense { rank: roots.len() },
             "{}",
-            T::NAME
+            T::TAG
         );
         let deviation = relative_deviation(&to_c64(&solution.weights), &to_c64(&expected));
         assert!(
             deviation < 50.0 * T::EPSILON,
             "{}: the weights deviate by {deviation:e}",
-            T::NAME
+            T::TAG
         );
     }
 
@@ -1258,7 +1227,7 @@ mod tests {
     }
 
     fn a_repeated_solve_in_one_workspace_allocates_nothing<T: TestScalar>() {
-        let roots = T::roots_of_modulus(0.9);
+        let roots = roots_of_modulus::<T>(0.9);
         let expected = known_weights::<T>(roots.len());
         let rhs = samples(ROWS, &roots, &expected);
         let mut workspace = WeightsWorkspace::<T>::new();
@@ -1273,14 +1242,14 @@ mod tests {
             path = Some(workspace.solve(&roots, &rhs, tolerance::<T>(), 100));
         });
 
-        assert_eq!(allocations, 0, "{}", T::NAME);
+        assert_eq!(allocations, 0, "{}", T::TAG);
         assert_eq!(path.unwrap().unwrap(), first);
         assert_eq!(workspace.weights(), &weights[..]);
         // A smaller system fits in the storage of the larger one.
         let allocations = crate::allocations::count(|| {
             let _ = workspace.solve(&roots[..2], &rhs[..50], tolerance::<T>(), 100);
         });
-        assert_eq!(allocations, 0, "{}", T::NAME);
+        assert_eq!(allocations, 0, "{}", T::TAG);
 
         // The dense solve reuses the storage of the workspace as well, and
         // gives the same weights again. It is not free of allocations: the
@@ -1302,7 +1271,7 @@ mod tests {
     }
 
     fn duplicate_roots_are_solved_densely_at_reduced_rank<T: TestScalar>() {
-        let mut roots = T::roots_of_modulus(0.9);
+        let mut roots = roots_of_modulus::<T>(0.9);
         roots[1] = roots[0];
         let n = roots.len();
         let rhs = samples(ROWS, &roots, &known_weights::<T>(n));
@@ -1314,7 +1283,7 @@ mod tests {
             solution.path,
             WeightsPath::Dense { rank: n - 1 },
             "{}",
-            T::NAME
+            T::TAG
         );
         // The weights of the two equal roots are not unique; the sum is.
         let fitted = fitted_values(ROWS, &to_c64(&roots), &to_c64(&solution.weights));
@@ -1322,11 +1291,11 @@ mod tests {
         assert!(
             deviation < 20.0 * T::EPSILON,
             "{}: the fitted values deviate by {deviation:e}",
-            T::NAME
+            T::TAG
         );
         // The minimum-norm solution shares the weight between the two.
         let shared = (solution.weights[0].to_c64() - solution.weights[1].to_c64()).norm();
-        assert!(shared < 50.0 * T::EPSILON, "{}: {shared:e}", T::NAME);
+        assert!(shared < 50.0 * T::EPSILON, "{}: {shared:e}", T::TAG);
     }
 
     #[test]
@@ -1335,7 +1304,7 @@ mod tests {
     }
 
     fn zero_samples_give_zero_weights_without_an_iteration<T: TestScalar>() {
-        let roots = T::roots_of_modulus(0.9);
+        let roots = roots_of_modulus::<T>(0.9);
         let rhs = vec![T::from_parts(0.0, 0.0); ROWS];
 
         let solution = solve_weights(&roots, &rhs, tolerance::<T>(), 100).unwrap();
@@ -1355,7 +1324,7 @@ mod tests {
     fn a_failure_of_the_singular_value_decomposition_is_reported<T: TestScalar>() {
         // A root that is NaN: the iteration breaks down and the singular
         // value decomposition of the dense solve does not converge.
-        let mut roots = T::roots_of_modulus(0.9);
+        let mut roots = roots_of_modulus::<T>(0.9);
         roots[1] = T::from_parts(f64::NAN, 0.0);
         let rhs = vec![T::from_parts(1.0, 0.0); ROWS];
 
@@ -1367,7 +1336,7 @@ mod tests {
                 stage: Stage::Weights
             },
             "{}",
-            T::NAME
+            T::TAG
         );
     }
 
@@ -1616,14 +1585,8 @@ mod tests {
         if perturbed_trials > 0 {
             // The comparison of the iteration must not depend on the last
             // bit of the right-hand side.
-            let mut state = 0x9e37_79b9_7f4a_7c15_u64;
-            // -1, 0 or 1 from a linear congruential generator.
-            let mut step = || {
-                state = state
-                    .wrapping_mul(6_364_136_223_846_793_005)
-                    .wrapping_add(1_442_695_040_888_963_407);
-                ((state >> 33) % 3) as i64 - 1
-            };
+            let mut random = Random(0x9e37_79b9_7f4a_7c15);
+            let mut step = || random.sign();
             for trial in 0..perturbed_trials {
                 let perturbed: Vec<T> = rhs
                     .iter()

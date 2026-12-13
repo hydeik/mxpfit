@@ -349,6 +349,8 @@ mod prony;
 mod quasi_cauchy_rrd;
 mod scalar;
 mod scratch;
+#[cfg(test)]
+mod test_support;
 mod weights_solve;
 
 pub use balanced_truncation::{BalancedTruncation, TruncationInfo, balanced_truncation};

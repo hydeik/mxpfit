@@ -208,72 +208,14 @@ mod tests {
 
     use super::*;
     use crate::fixtures;
-
-    /// Reading of a scalar of a fixture, and what the comparisons need of it.
-    trait TestScalar: Scalar {
-        /// Scalar tag of the fixture files.
-        const TAG: &'static str;
-        fn from_value(value: &Value) -> Self;
-        fn real_from_f64(value: f64) -> Real<Self>;
-        fn epsilon() -> f64;
-        fn to_c64(self) -> Complex<f64>;
-        /// The scalar `re + i im`; the imaginary part is dropped for a real
-        /// scalar.
-        fn from_parts(re: f64, im: f64) -> Self;
-    }
-
-    macro_rules! impl_test_scalar {
-        ($real:ty, $real_tag:literal, $complex_tag:literal) => {
-            impl TestScalar for $real {
-                const TAG: &'static str = $real_tag;
-                fn from_value(value: &Value) -> Self {
-                    fixtures::real(value).unwrap() as $real
-                }
-                fn real_from_f64(value: f64) -> $real {
-                    value as $real
-                }
-                fn epsilon() -> f64 {
-                    <$real>::EPSILON as f64
-                }
-                fn to_c64(self) -> Complex<f64> {
-                    Complex::new(self as f64, 0.0)
-                }
-                fn from_parts(re: f64, _im: f64) -> Self {
-                    re as $real
-                }
-            }
-
-            impl TestScalar for Complex<$real> {
-                const TAG: &'static str = $complex_tag;
-                fn from_value(value: &Value) -> Self {
-                    let z = fixtures::complex(value).unwrap();
-                    Complex::new(z.re as $real, z.im as $real)
-                }
-                fn real_from_f64(value: f64) -> $real {
-                    value as $real
-                }
-                fn epsilon() -> f64 {
-                    <$real>::EPSILON as f64
-                }
-                fn to_c64(self) -> Complex<f64> {
-                    Complex::new(self.re as f64, self.im as f64)
-                }
-                fn from_parts(re: f64, im: f64) -> Self {
-                    Complex::new(re as $real, im as $real)
-                }
-            }
-        };
-    }
-
-    impl_test_scalar!(f32, "f32", "c32");
-    impl_test_scalar!(f64, "f64", "c64");
+    use crate::test_support::TestScalar;
 
     fn vector<T: TestScalar>(value: &Value) -> Vec<T> {
         value
             .as_array()
             .unwrap()
             .iter()
-            .map(T::from_value)
+            .map(T::from_fixture)
             .collect()
     }
 
@@ -304,7 +246,7 @@ mod tests {
 
         let rrd = self_adjoint_quasi_cauchy_rrd(&a, &x, threshold);
 
-        let tolerance = 100.0 * T::epsilon();
+        let tolerance = 100.0 * T::EPSILON;
         let n = a.len();
         let rank = fixture.output["rank"].as_u64().unwrap() as usize;
         assert_eq!(rrd.rank(), rank, "{name}: rank");
@@ -419,9 +361,9 @@ mod tests {
             for i in 0..n {
                 let error = (reproduced(i) - column(i)).norm() / column(i).norm();
                 assert!(
-                    error <= 16.0 * T::epsilon(),
+                    error <= 16.0 * T::EPSILON,
                     "the entry ({i}, {j}) is reproduced to {error:e} of its modulus, that is {:.1} eps",
-                    error / T::epsilon()
+                    error / T::EPSILON
                 );
             }
         }

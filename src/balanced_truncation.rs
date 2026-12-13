@@ -487,34 +487,7 @@ mod tests {
 
     use super::*;
     use crate::fixtures;
-
-    /// A scalar type of the fixtures.
-    trait FixtureScalar: Scalar {
-        /// Suffix of the fixture files of this scalar type.
-        const TAG: &'static str;
-        /// The scalar a fixture stores as `value`, rounded to this type.
-        fn parse(value: &Value) -> Self;
-    }
-
-    macro_rules! impl_fixture_scalar {
-        ($real:ty, $real_tag:literal, $complex_tag:literal) => {
-            impl FixtureScalar for $real {
-                const TAG: &'static str = $real_tag;
-                fn parse(value: &Value) -> Self {
-                    fixtures::real(value).unwrap() as $real
-                }
-            }
-            impl FixtureScalar for Complex<$real> {
-                const TAG: &'static str = $complex_tag;
-                fn parse(value: &Value) -> Self {
-                    let z = fixtures::complex(value).unwrap();
-                    Complex::new(z.re as $real, z.im as $real)
-                }
-            }
-        };
-    }
-    impl_fixture_scalar!(f32, "f32", "c32");
-    impl_fixture_scalar!(f64, "f64", "c64");
+    use crate::test_support::TestScalar;
 
     fn to_f64<R: ToPrimitive>(x: R) -> f64 {
         x.to_f64().unwrap()
@@ -525,13 +498,13 @@ mod tests {
     }
 
     /// The exponential sum stored in a section of a fixture.
-    fn parse_sum<T: FixtureScalar>(section: &Value) -> ExponentialSum<T> {
+    fn parse_sum<T: TestScalar>(section: &Value) -> ExponentialSum<T> {
         let vector = |key: &str| -> Vec<T> {
             section[key]
                 .as_array()
                 .unwrap()
                 .iter()
-                .map(T::parse)
+                .map(T::from_fixture)
                 .collect()
         };
         let sum = ExponentialSum::new(vector("exponents"), vector("weights")).unwrap();
@@ -575,7 +548,7 @@ mod tests {
         weights: f64,
     }
 
-    fn deviation_from_the_oracle<T: FixtureScalar>() -> Option<Deviation> {
+    fn deviation_from_the_oracle<T: TestScalar>() -> Option<Deviation> {
         let name = format!("end_to_end/balanced_truncation_{}.json", T::TAG);
         let fixture = fixtures::load(&name)?;
         let original = parse_sum::<T>(&fixture.input);
@@ -644,7 +617,7 @@ mod tests {
 
     /// The end-to-end rule as ADR 0001 states it for the truncation
     /// ("Balanced truncation" under the exceptions).
-    fn agrees_with_the_oracle<T: FixtureScalar>() {
+    fn agrees_with_the_oracle<T: TestScalar>() {
         let Some(deviation) = deviation_from_the_oracle::<T>() else {
             return;
         };
@@ -684,7 +657,7 @@ mod tests {
     /// The Gramian is built from the square roots of the weights. Those of
     /// the oracle are the input `a` of the kernel-level case of the
     /// quasi-Cauchy RRD taken from the same sum.
-    fn the_square_roots_of_the_weights_are_those_of_the_oracle<T: FixtureScalar>() {
+    fn the_square_roots_of_the_weights_are_those_of_the_oracle<T: TestScalar>() {
         let end_to_end = format!("end_to_end/balanced_truncation_{}.json", T::TAG);
         let kernel = format!("kernel/quasi_cauchy_rrd_example3_{}.json", T::TAG);
         let (Some(end_to_end), Some(kernel)) =
@@ -697,7 +670,7 @@ mod tests {
             .as_array()
             .unwrap()
             .iter()
-            .map(T::parse)
+            .map(T::from_fixture)
             .collect();
 
         let roots: Vec<T> = sum.as_ref().weights().iter().map(|&w| sqrt(w)).collect();

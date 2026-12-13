@@ -410,51 +410,7 @@ mod tests {
 
     use super::*;
     use crate::fixtures;
-
-    /// A scalar of the tests: read from a fixture, widened for comparison.
-    trait TestScalar: Scalar {
-        /// Suffix of the fixture files of the scalar.
-        const TAG: &'static str;
-        const EPSILON: f64;
-        fn from_fixture(value: &Value) -> Self;
-        fn from_c64(z: Complex<f64>) -> Self;
-        fn to_c64(self) -> Complex<f64>;
-    }
-
-    macro_rules! impl_test_scalar {
-        ($real:ty, $real_tag:literal, $complex_tag:literal) => {
-            impl TestScalar for $real {
-                const TAG: &'static str = $real_tag;
-                const EPSILON: f64 = <$real>::EPSILON as f64;
-                fn from_fixture(value: &Value) -> Self {
-                    fixtures::real(value).unwrap() as $real
-                }
-                fn from_c64(z: Complex<f64>) -> Self {
-                    z.re as $real
-                }
-                fn to_c64(self) -> Complex<f64> {
-                    Complex::new(self as f64, 0.0)
-                }
-            }
-
-            impl TestScalar for Complex<$real> {
-                const TAG: &'static str = $complex_tag;
-                const EPSILON: f64 = <$real>::EPSILON as f64;
-                fn from_fixture(value: &Value) -> Self {
-                    Self::from_c64(fixtures::complex(value).unwrap())
-                }
-                fn from_c64(z: Complex<f64>) -> Self {
-                    Complex::new(z.re as $real, z.im as $real)
-                }
-                fn to_c64(self) -> Complex<f64> {
-                    Complex::new(self.re as f64, self.im as f64)
-                }
-            }
-        };
-    }
-
-    impl_test_scalar!(f32, "f32", "c32");
-    impl_test_scalar!(f64, "f64", "c64");
+    use crate::test_support::{Random, TestScalar};
 
     fn vector<T: TestScalar>(value: &Value) -> Vec<T> {
         value
@@ -602,33 +558,6 @@ mod tests {
             let operator = HankelOperator::new(rows, cols, &coeffs);
 
             assert_eq!(operator.fft_len(), expected, "{rows} x {cols}");
-        }
-    }
-
-    /// Numbers in `[-1, 1)` from a linear congruential generator.
-    struct Random(u64);
-
-    impl Random {
-        fn real(&mut self) -> f64 {
-            self.0 = self
-                .0
-                .wrapping_mul(6364136223846793005)
-                .wrapping_add(1442695040888963407);
-            (self.0 >> 11) as f64 / (1u64 << 52) as f64 - 1.0
-        }
-
-        fn scalar<T: TestScalar>(&mut self) -> T {
-            T::from_c64(Complex::new(self.real(), self.real()))
-        }
-
-        fn matrix<T: TestScalar>(&mut self, nrows: usize, ncols: usize) -> Mat<T> {
-            let mut matrix = Mat::from_fn(nrows, ncols, |_, _| zero::<T>());
-            for j in 0..ncols {
-                for i in 0..nrows {
-                    matrix[(i, j)] = self.scalar();
-                }
-            }
-            matrix
         }
     }
 
