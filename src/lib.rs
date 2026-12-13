@@ -322,6 +322,15 @@
 //!   allowed. [`Esprit`] fits such samples, and so does the fast method with
 //!   another number of them; see the limits of [`FastEsprit`]. The C++
 //!   version behaves alike, for every even number of samples.
+//! - **A Hankel matrix without room for the terms, in the fast method.**
+//!   The dimensions [`FastEsprit::new`] accepts include Hankel matrices
+//!   whose smaller dimension, `window_len` or
+//!   `n_samples - window_len + 1`, does not exceed the number of terms in
+//!   the samples. A fit with them is an `Ok` that misses the samples, or
+//!   [`Error::NumericalBreakdown`]; with `window_len = 1` its exponents do
+//!   not depend on the samples at all. Both dimensions have to exceed the
+//!   number of terms; see the limits of [`FastEsprit`]. The C++ version
+//!   behaves alike.
 //! - **Real scalars in a truncation.** The method takes the square roots of
 //!   the weights: a sum with a real scalar must have non-negative weights. A
 //!   real-valued sum with a negative weight, and any fit, is truncated with

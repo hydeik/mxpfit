@@ -131,6 +131,22 @@ pub struct FitInfo {
 /// The C++ version behaves alike; its FFT has the length $N$ for every even
 /// $N$, where it fails in the same way.
 ///
+/// The Hankel matrix needs room for the terms: both its dimensions,
+/// `window_len` and `n_samples - window_len + 1`, have to exceed the number
+/// of terms in the samples, which [`new`](Self::new) cannot know and does not
+/// require. The right Lanczos vectors span the row space of the matrix only
+/// once the bidiagonalization has stopped by its accuracy, which for samples
+/// of $M$ terms takes $M + 1$ steps, and it cannot take more steps than the
+/// smaller dimension. With a dimension of at most $M$ the basis is not the
+/// signal subspace: the fit is returned as an `Ok` and misses the samples,
+/// or it is [`Error::NumericalBreakdown`]. In the extreme, `window_len = 1`,
+/// the basis is the starting vector and the exponents of the fit do not
+/// depend on the samples. [`FitInfo::lanczos_rank`] then equals the smaller
+/// dimension (as it also does in a correct fit of one term fewer).
+/// [`Esprit`](crate::Esprit) needs no such room in the window: it fits $M$
+/// terms with `window_len = M`, and needs `n_samples - window_len + 1 > M`
+/// only. The C++ version accepts the same dimensions and behaves alike.
+///
 /// # Reference
 ///
 /// D. Potts and M. Tasche, "Fast ESPRIT algorithms based on partial singular

@@ -124,6 +124,7 @@ for_all_scalars!(
     a_negative_real_root_is_split_by_esprit_and_dropped_by_fast_esprit_for_real_samples,
     constant_samples_are_fitted_when_the_fft_is_zero_padded,
     constant_samples_whose_number_is_the_fft_length_are_a_documented_limit,
+    a_hankel_matrix_without_room_for_the_terms_is_a_documented_limit,
 );
 
 /// The terms `(exponent, weight)` of the sum the recovery tests sample: free
@@ -1225,4 +1226,96 @@ fn constant_samples_whose_number_is_the_fft_length_are_a_documented_limit<T: Sam
     // documentation of `FastEsprit` and of the crate, and make this test
     // one that the fits are right.
     assert!(!failed.is_empty(), "the documented limit does not show");
+}
+
+/// `n` samples of the sum of the modes `z^k`, one for every modulus in
+/// `moduli`: real for a real scalar, with distinct arguments for a complex
+/// one.
+fn modes<T: Sample>(moduli: &[f64], n: usize) -> Vec<T> {
+    (0..n)
+        .map(|k| {
+            let mut value = C64::new(0.0, 0.0);
+            for (j, &modulus) in moduli.iter().enumerate() {
+                let argument = if T::COMPLEX { 0.3 + j as f64 } else { 0.0 };
+                value += C64::from_polar(modulus, argument).powi(k as i32);
+            }
+            T::of(value.re, value.im)
+        })
+        .collect()
+}
+
+/// The documented limit of the fast method (`FastEsprit`, "Limits"), which
+/// the oracle shares: the dimensions that `new` accepts include Hankel
+/// matrices without room for the terms of the samples. The right Lanczos
+/// vectors span the row space of the matrix only when the
+/// bidiagonalization stops by its accuracy, one step after the number of
+/// terms; when the smaller dimension of the matrix does not exceed that
+/// number, it takes the steps the shape allows and the fit is wrong, as an
+/// `Ok`. The plain method needs no such room in the window.
+fn a_hankel_matrix_without_room_for_the_terms_is_a_documented_limit<T: Sample>() {
+    let accuracy = T::real_of(eps::<T>());
+    let tolerance = if T::SINGLE { 1.0e-3 } else { 1.0e-9 };
+    let error_of = |sum: ExponentialSum<Complex<Real<T>>>, samples: &[T]| {
+        T::widen(sum).max_error(&widened(samples), 0.0, 1.0)
+    };
+
+    // A window of one row: the Lanczos basis is the starting vector, and
+    // the exponents of the fit do not depend on the samples.
+    let n = 8;
+    let mut fast = FastEsprit::<T>::new(n, 1, 1).unwrap();
+    let mut plain = Esprit::<T>::new(n, 1, 1).unwrap();
+    let mut fitted = Vec::new();
+    for modulus in [0.5, 0.9] {
+        let samples = modes::<T>(&[modulus], n);
+        let sum = plain.fit(&samples, unit_grid::<T>(), accuracy).unwrap();
+        let error = error_of(sum, &samples);
+        assert!(error <= tolerance, "ESPRIT, {modulus}: error {error:e}");
+
+        let sum = fast.fit(&samples, unit_grid::<T>(), accuracy).unwrap();
+        assert_eq!(fast.last_fit().unwrap().lanczos_rank, 1);
+        fitted.push(T::widen(sum.clone()).exponents);
+        let error = error_of(sum, &samples);
+        assert!(error > tolerance, "{modulus}: error {error:e}");
+    }
+    assert_eq!(fitted[0], fitted[1]);
+
+    // Two terms: a window of two rows is too short, one of three is not.
+    let n = 16;
+    let samples = modes::<T>(&[0.5, 0.9], n);
+    let sum = Esprit::<T>::new(n, 2, 2)
+        .unwrap()
+        .fit(&samples, unit_grid::<T>(), accuracy)
+        .unwrap();
+    let error = error_of(sum, &samples);
+    assert!(error <= tolerance, "ESPRIT, two rows: error {error:e}");
+    let mut fast = FastEsprit::<T>::new(n, 2, 2).unwrap();
+    let sum = fast.fit(&samples, unit_grid::<T>(), accuracy).unwrap();
+    assert_eq!(fast.last_fit().unwrap().lanczos_rank, 2);
+    let error = error_of(sum, &samples);
+    assert!(error > tolerance, "two rows: error {error:e}");
+    let mut fast = FastEsprit::<T>::new(n, 3, 3).unwrap();
+    let sum = fast.fit(&samples, unit_grid::<T>(), accuracy).unwrap();
+    assert_eq!(fast.last_fit().unwrap().lanczos_rank, 3);
+    let error = error_of(sum, &samples);
+    assert!(error <= tolerance, "three rows: error {error:e}");
+
+    // The same for the columns: two of them are too few for one term.
+    let samples = modes::<T>(&[0.5], n);
+    let mut fast = FastEsprit::<T>::new(n, n - 1, 2).unwrap();
+    match fast.fit(&samples, unit_grid::<T>(), accuracy) {
+        Ok(sum) => {
+            assert_eq!(fast.last_fit().unwrap().lanczos_rank, 2);
+            let error = error_of(sum, &samples);
+            assert!(error > tolerance, "two columns: error {error:e}");
+        }
+        Err(error) => assert!(
+            matches!(error, Error::NumericalBreakdown { .. }),
+            "two columns: {error:?}"
+        ),
+    }
+    let mut fast = FastEsprit::<T>::new(n, n - 2, 2).unwrap();
+    let sum = fast.fit(&samples, unit_grid::<T>(), accuracy).unwrap();
+    assert_eq!(fast.last_fit().unwrap().lanczos_rank, 2);
+    let error = error_of(sum, &samples);
+    assert!(error <= tolerance, "three columns: error {error:e}");
 }
