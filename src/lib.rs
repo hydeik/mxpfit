@@ -22,6 +22,7 @@ mod exponential_sum;
 mod fixtures;
 mod hankel;
 mod lanczos;
+mod quasi_cauchy_rrd;
 mod scalar;
 
 pub use error::{Error, Parameter, Stage};
