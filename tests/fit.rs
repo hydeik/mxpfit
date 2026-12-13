@@ -160,6 +160,7 @@ for_all_scalars!(
     a_result_that_is_not_finite_is_a_breakdown,
     an_invalid_starting_vector_is_rejected,
     a_starting_vector_of_the_caller_is_used,
+    a_starting_vector_in_the_null_space_of_the_hankel_matrix_gives_the_empty_sum,
     the_solver_stays_usable_after_an_error,
     last_fit_reports_the_last_successful_fit,
     an_accuracy_of_one_or_more_gives_the_empty_sum,
@@ -711,6 +712,34 @@ fn a_starting_vector_of_the_caller_is_used<T: Sample>() {
         let scaled_sum = T::widen(other.fit(&samples, grid::<T>(), accuracy).unwrap());
         assert_recovered::<T>(&scaled_sum, "scaled starting vector");
     }
+}
+
+/// The Lanczos bidiagonalization sees the samples only through the product
+/// of their Hankel matrix with the starting vector. A starting vector of the
+/// caller that the matrix maps to zero therefore gives the empty sum for
+/// samples that are not zero, as in the oracle. The specification is silent
+/// on the case; the test pins what the documentation of `set_start_vector`
+/// says.
+fn a_starting_vector_in_the_null_space_of_the_hankel_matrix_gives_the_empty_sum<T: Sample>() {
+    // The constant function 1: every entry of the Hankel matrix is one, and
+    // the matrix maps a vector whose entries sum to zero to zero. With 64
+    // samples the FFTs of the product have the length 64, a power of two:
+    // the spectrum of the samples is one coefficient, which the vector does
+    // not have, and the product is zero to the last bit.
+    let n = 64;
+    let samples = vec![T::of(1.0, 0.0); n];
+    let mut sums_to_zero = vec![T::of(0.0, 0.0); n - n / 2 + 1];
+    sums_to_zero[0] = T::of(1.0, 0.0);
+    sums_to_zero[1] = T::of(-1.0, 0.0);
+    let mut solver = FastEsprit::<T>::new(n, n / 2, 6).unwrap();
+    solver.set_start_vector(&sums_to_zero).unwrap();
+
+    let sum = solver
+        .fit(&samples, grid::<T>(), T::real_of(eps::<T>()))
+        .unwrap();
+
+    assert_eq!(T::widen(sum).len(), 0);
+    assert!(solver.last_fit().is_some());
 }
 
 fn the_solver_stays_usable_after_an_error<T: Sample>() {

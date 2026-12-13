@@ -230,6 +230,15 @@ impl<T: Scalar> FastEsprit<T> {
     /// same samples. That vector is the same within one version of the
     /// crate; it is not guaranteed to stay the same across versions.
     ///
+    /// The Lanczos bidiagonalization sees the samples only through the
+    /// products of their Hankel matrix with the starting vector and the
+    /// vectors that follow from it. A starting vector that the Hankel matrix
+    /// maps to zero is not rejected: the fit with it is the empty sum,
+    /// whatever the samples, and a vector close to such a one gives a poor
+    /// fit. With the default vector this happens only for samples that are
+    /// all zero. A vector with few nonzero entries, or one built from the
+    /// samples, is a poor choice; a vector without structure is a safe one.
+    ///
     /// # Errors
     ///
     /// - [`Error::LengthMismatch`] when the vector has another length;
@@ -368,8 +377,11 @@ impl<T: Scalar> FastEsprit<T> {
             return Err(prony_breakdown);
         }
         if alpha[0] == Real::<T>::zero() {
-            // The Hankel matrix maps the starting vector to zero: for a
-            // random vector, the samples are all zero.
+            // The Hankel matrix maps the starting vector to zero: for the
+            // default vector, the samples are all zero. A vector of the
+            // caller can lie in the null space of the matrix of samples that
+            // are not zero; the fit is the empty sum then as well, as in the
+            // oracle (see `set_start_vector`).
             self.last_fit = Some(empty(lanczos_rank));
             return Ok(prony::empty_sum::<T>());
         }
