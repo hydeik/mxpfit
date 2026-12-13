@@ -69,6 +69,17 @@ pub(crate) fn manifest() -> Option<Vec<String>> {
     Some(text.lines().map(str::to_owned).collect())
 }
 
+/// The text of the file `name` under `tests/fixtures/` that is not a JSON
+/// fixture (the reference quotients of the complex division), or `None` when
+/// the test has to skip.
+pub(crate) fn read_text(name: &str) -> Option<String> {
+    let path = fixtures_dir()?.join(name);
+    Some(
+        fs::read_to_string(&path)
+            .unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display())),
+    )
+}
+
 /// A real number of a fixture; `None` for `null`, which stands for a value
 /// the oracle left non-finite.
 pub(crate) fn real(value: &Value) -> Option<f64> {

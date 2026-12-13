@@ -1,0 +1,1325 @@
+//! The fits `FastEsprit`, `fast_esprit` and `Esprit`, used as a downstream
+//! crate uses them. Nothing here depends on the oracle: the inputs are
+//! generated in the tests and the results are checked against what is known
+//! about them.
+
+use mxpfit::{
+    Complex, Error, Esprit, ExponentialSum, FastEsprit, FitInfo, Grid, Parameter, Real, Stage,
+    WeightsSolve, fast_esprit,
+};
+
+type C64 = Complex<f64>;
+
+/// The solvers are `Send` for the four scalars; checked when the test is
+/// compiled.
+const _: fn() = || {
+    fn assert_send<T: Send>() {}
+    assert_send::<FastEsprit<f32>>();
+    assert_send::<FastEsprit<Complex<f32>>>();
+    assert_send::<FastEsprit<f64>>();
+    assert_send::<FastEsprit<Complex<f64>>>();
+    assert_send::<Esprit<f32>>();
+    assert_send::<Esprit<Complex<f32>>>();
+    assert_send::<Esprit<f64>>();
+    assert_send::<Esprit<Complex<f64>>>();
+    assert_send::<FitInfo>();
+};
+
+/// An exponential sum in double precision, evaluated by the definition.
+#[derive(Clone, Debug)]
+struct Wide {
+    exponents: Vec<C64>,
+    weights: Vec<C64>,
+}
+
+impl Wide {
+    fn of_terms(terms: &[(C64, C64)]) -> Self {
+        Self {
+            exponents: terms.iter().map(|term| term.0).collect(),
+            weights: terms.iter().map(|term| term.1).collect(),
+        }
+    }
+
+    fn len(&self) -> usize {
+        self.exponents.len()
+    }
+
+    fn at(&self, x: f64) -> C64 {
+        let mut value = C64::new(0.0, 0.0);
+        for (a, w) in self.exponents.iter().zip(&self.weights) {
+            value += w * (-a * x).exp();
+        }
+        value
+    }
+
+    /// The largest modulus of `samples[k] - f(x0 + k delta)`.
+    fn max_error(&self, samples: &[C64], x0: f64, delta: f64) -> f64 {
+        samples
+            .iter()
+            .enumerate()
+            .map(|(k, sample)| (self.at(x0 + k as f64 * delta) - sample).norm())
+            .fold(0.0, f64::max)
+    }
+}
+
+#[macro_use]
+mod common;
+use common::{Literal, Random};
+
+/// What the tests of the fits need of a scalar beyond [`Literal`]: generic
+/// code cannot name the sum of a fit as a sum of scalars.
+trait Sample: Literal {
+    const COMPLEX: bool = !Self::IS_REAL_SCALAR;
+    const SINGLE: bool = Self::EPSILON > 1.0e-10;
+    fn widen(sum: ExponentialSum<Complex<Real<Self>>>) -> Wide;
+}
+
+macro_rules! impl_sample {
+    ($($real:ty),*) => {$(
+        impl Sample for $real {
+            fn widen(sum: ExponentialSum<Complex<$real>>) -> Wide {
+                widen(sum)
+            }
+        }
+
+        impl Sample for Complex<$real> {
+            fn widen(sum: ExponentialSum<Complex<$real>>) -> Wide {
+                widen(sum)
+            }
+        }
+    )*};
+}
+impl_sample!(f32, f64);
+
+fn widen<T: Sample>(sum: ExponentialSum<T>) -> Wide {
+    let (exponents, weights) = sum.into_parts();
+    Wide {
+        exponents: exponents.into_iter().map(T::to_c64).collect(),
+        weights: weights.into_iter().map(T::to_c64).collect(),
+    }
+}
+
+for_all_scalars!(
+    fast_esprit_recovers_known_exponents_and_weights,
+    esprit_recovers_known_exponents_and_weights,
+    the_one_shot_function_is_a_fit_with_half_the_samples_as_window,
+    dimensions_out_of_range_are_rejected,
+    dimensions_whose_storage_cannot_exist_are_rejected,
+    samples_of_another_length_are_rejected,
+    an_invalid_accuracy_or_grid_is_rejected,
+    a_non_finite_sample_is_rejected_with_its_index,
+    fit_unchecked_skips_only_the_scan_of_the_samples,
+    fit_unchecked_ends_in_a_breakdown_on_non_finite_samples,
+    fit_unchecked_ends_in_a_breakdown_on_non_finite_samples_for_an_accuracy_of_one_or_more,
+    a_result_that_is_not_finite_is_a_breakdown,
+    an_invalid_starting_vector_is_rejected,
+    a_starting_vector_of_the_caller_is_used,
+    a_starting_vector_in_the_null_space_of_the_hankel_matrix_gives_the_empty_sum,
+    the_solver_stays_usable_after_an_error,
+    last_fit_reports_the_last_successful_fit,
+    an_accuracy_of_one_or_more_gives_the_empty_sum,
+    zero_samples_give_the_empty_sum,
+    the_default_starting_vector_is_reproducible,
+    a_fit_capped_by_the_maximum_number_of_terms_keeps_the_roots_of_the_signal,
+    a_negative_real_root_is_split_by_esprit_and_dropped_by_fast_esprit_for_real_samples,
+    constant_samples_are_fitted_when_the_fft_is_zero_padded,
+    constant_samples_whose_number_is_the_fft_length_are_a_documented_limit,
+    a_hankel_matrix_without_room_for_the_terms_is_a_documented_limit,
+);
+
+/// The terms `(exponent, weight)` of the sum the recovery tests sample: free
+/// of conjugate pairs for a complex scalar; a real term and a conjugate
+/// pair, which make a real function, for a real one.
+fn known_terms<T: Sample>() -> Vec<(C64, C64)> {
+    if T::COMPLEX {
+        vec![
+            (C64::new(0.02, 0.4), C64::new(1.0, 0.5)),
+            (C64::new(0.07, -1.3), C64::new(-0.7, 0.2)),
+            (C64::new(0.004, 2.1), C64::new(0.3, -0.4)),
+        ]
+    } else {
+        vec![
+            (C64::new(0.1, 0.0), C64::new(2.0, 0.0)),
+            (C64::new(0.03, 0.9), C64::new(0.5, -0.25)),
+            (C64::new(0.03, -0.9), C64::new(0.5, 0.25)),
+        ]
+    }
+}
+
+const N: usize = 200;
+const X0: f64 = 0.5;
+const DELTA: f64 = 0.5;
+
+fn grid<T: Sample>() -> Grid<Real<T>> {
+    Grid {
+        x0: T::real_of(X0),
+        delta: T::real_of(DELTA),
+    }
+}
+
+/// The accuracy the tests ask of a fit.
+fn eps<T: Sample>() -> f64 {
+    if T::SINGLE { 1.0e-4 } else { 1.0e-10 }
+}
+
+/// `N` samples of the sum of [`known_terms`] on the grid of [`grid`].
+fn known_samples<T: Sample>() -> Vec<T> {
+    let sum = Wide::of_terms(&known_terms::<T>());
+    (0..N)
+        .map(|k| {
+            let value = sum.at(X0 + k as f64 * DELTA);
+            T::of(value.re, value.im)
+        })
+        .collect()
+}
+
+fn widened<T: Sample>(samples: &[T]) -> Vec<C64> {
+    samples.iter().map(|x| x.to_c64()).collect()
+}
+
+/// Every known term has a fitted term next to it, and the fitted terms
+/// beyond those have negligible weights.
+fn assert_recovered<T: Sample>(fitted: &Wide, what: &str) {
+    let known = known_terms::<T>();
+    let tolerance = if T::SINGLE { 2.0e-3 } else { 1.0e-8 };
+    assert!(fitted.len() >= known.len(), "{what}: {fitted:?}");
+    let mut matched = vec![false; fitted.len()];
+    for (a, w) in &known {
+        let nearest = (0..fitted.len())
+            .min_by(|&i, &j| {
+                let (di, dj) = (
+                    (fitted.exponents[i] - a).norm(),
+                    (fitted.exponents[j] - a).norm(),
+                );
+                di.partial_cmp(&dj).unwrap()
+            })
+            .unwrap();
+        assert!(!matched[nearest], "{what}: {fitted:?}");
+        matched[nearest] = true;
+        let da = (fitted.exponents[nearest] - a).norm();
+        let dw = (fitted.weights[nearest] - w).norm();
+        assert!(
+            da <= tolerance && dw <= tolerance,
+            "{what}: term {a} {w}: off by {da:e} in the exponent and {dw:e} in the weight"
+        );
+    }
+    for (i, matched) in matched.iter().enumerate() {
+        assert!(
+            *matched || fitted.weights[i].norm() <= tolerance,
+            "{what}: spurious term {} {}",
+            fitted.exponents[i],
+            fitted.weights[i]
+        );
+    }
+}
+
+fn fast_esprit_recovers_known_exponents_and_weights<T: Sample>() {
+    let samples = known_samples::<T>();
+    let mut solver = FastEsprit::<T>::new(N, N / 2, 6).unwrap();
+    assert_eq!(solver.n_samples(), N);
+
+    let sum = solver
+        .fit(&samples, grid::<T>(), T::real_of(eps::<T>()))
+        .unwrap();
+
+    let fitted = T::widen(sum);
+    assert_recovered::<T>(&fitted, "fast ESPRIT");
+    let error = fitted.max_error(&widened(&samples), X0, DELTA);
+    assert!(error <= 20.0 * eps::<T>(), "error {error:e}");
+    let info = solver.last_fit().unwrap();
+    assert!(!info.capped);
+    assert!((3..=6).contains(&info.lanczos_rank), "{info:?}");
+}
+
+fn esprit_recovers_known_exponents_and_weights<T: Sample>() {
+    let samples = known_samples::<T>();
+    let mut solver = Esprit::<T>::new(N, N / 2, 6).unwrap();
+    assert_eq!(solver.n_samples(), N);
+
+    let sum = solver
+        .fit(&samples, grid::<T>(), T::real_of(eps::<T>()))
+        .unwrap();
+
+    let fitted = T::widen(sum);
+    assert_recovered::<T>(&fitted, "ESPRIT");
+    // The singular values of the signal are far above the accuracy and
+    // those of the rounding errors below it.
+    assert_eq!(fitted.len(), 3);
+}
+
+fn the_one_shot_function_is_a_fit_with_half_the_samples_as_window<T: Sample>() {
+    let samples = known_samples::<T>();
+    let accuracy = T::real_of(eps::<T>());
+
+    let sum = fast_esprit(&samples, grid::<T>(), accuracy).unwrap();
+
+    let by_solver = FastEsprit::<T>::new(N, N / 2, N / 2)
+        .unwrap()
+        .fit(&samples, grid::<T>(), accuracy)
+        .unwrap();
+    assert_eq!(sum, by_solver);
+    assert_recovered::<T>(&T::widen(sum), "fast_esprit");
+    // The function is checked like the solver.
+    for len in [0, 1] {
+        assert_eq!(
+            fast_esprit(&samples[..len], grid::<T>(), accuracy).unwrap_err(),
+            Error::InvalidDimensions {
+                n_samples: len,
+                window_len: 0,
+                max_terms: 0
+            }
+        );
+    }
+    let mut bad = samples.clone();
+    bad[7] = T::of(f64::NAN, 0.0);
+    assert_eq!(
+        fast_esprit(&bad, grid::<T>(), accuracy).unwrap_err(),
+        Error::NonFinite { index: 7 }
+    );
+}
+
+fn dimensions_out_of_range_are_rejected<T: Sample>() {
+    // (n_samples, window_len, max_terms)
+    let invalid = [
+        (10, 5, 0),
+        (10, 5, 6),
+        (10, 8, 4),
+        (10, 3, 4),
+        (10, 11, 1),
+        (10, 0, 1),
+        (0, 0, 0),
+        (0, 0, 1),
+        // `n_samples - window_len + 1` is not a `usize`.
+        (usize::MAX, 0, 1),
+        (usize::MAX, 0, 0),
+    ];
+    for (n_samples, window_len, max_terms) in invalid {
+        let expected = Error::InvalidDimensions {
+            n_samples,
+            window_len,
+            max_terms,
+        };
+        assert_eq!(
+            FastEsprit::<T>::new(n_samples, window_len, max_terms).unwrap_err(),
+            expected
+        );
+        assert_eq!(
+            Esprit::<T>::new(n_samples, window_len, max_terms).unwrap_err(),
+            expected
+        );
+        // The message names the inequality, not the storage.
+        assert!(expected.to_string().ends_with("is required"), "{expected}");
+    }
+    for (n_samples, window_len, max_terms) in [(10, 5, 5), (10, 8, 3), (10, 3, 3), (1, 1, 1)] {
+        assert!(FastEsprit::<T>::new(n_samples, window_len, max_terms).is_ok());
+        assert!(Esprit::<T>::new(n_samples, window_len, max_terms).is_ok());
+    }
+}
+
+/// Dimensions that satisfy the inequalities, of a solver whose storage has
+/// more bytes than an allocation can have: an error, not a panic.
+fn dimensions_whose_storage_cannot_exist_are_rejected<T: Sample>() {
+    // (n_samples, window_len, max_terms)
+    let too_large = [
+        (usize::MAX, 1, 1),
+        (usize::MAX, usize::MAX / 2 + 1, 1),
+        (usize::MAX, usize::MAX / 2 + 1, usize::MAX / 2 + 1),
+        (usize::MAX / 2, usize::MAX / 4, 3),
+    ];
+    for (n_samples, window_len, max_terms) in too_large {
+        let expected = Error::InvalidDimensions {
+            n_samples,
+            window_len,
+            max_terms,
+        };
+        assert_eq!(
+            FastEsprit::<T>::new(n_samples, window_len, max_terms).unwrap_err(),
+            expected
+        );
+        assert_eq!(
+            Esprit::<T>::new(n_samples, window_len, max_terms).unwrap_err(),
+            expected
+        );
+    }
+    // The samples would fit in memory; the Hankel matrix of the plain
+    // method, with the square of their number of entries, cannot exist.
+    // (On a 32-bit target these dimensions are small and valid.)
+    #[cfg(target_pointer_width = "64")]
+    let (n_samples, window_len) = (usize::MAX >> 23, usize::MAX >> 24);
+    #[cfg(not(target_pointer_width = "64"))]
+    let (n_samples, window_len) = (usize::MAX >> 1, usize::MAX >> 2);
+    assert_eq!(
+        Esprit::<T>::new(n_samples, window_len, 1).unwrap_err(),
+        Error::InvalidDimensions {
+            n_samples,
+            window_len,
+            max_terms: 1
+        }
+    );
+}
+
+/// Runs `check` on the four entry points of the solvers created for the
+/// samples of [`known_samples`].
+fn on_every_entry_point<T: Sample>(
+    mut check: impl FnMut(&str, &mut dyn FnMut(&[T], Grid<Real<T>>, Real<T>) -> Result<Wide, Error>),
+) {
+    let mut fast = FastEsprit::<T>::new(N, N / 2, 6).unwrap();
+    let mut plain = Esprit::<T>::new(N, N / 2, 6).unwrap();
+    check("FastEsprit::fit", &mut |samples, grid, eps| {
+        fast.fit(samples, grid, eps).map(T::widen)
+    });
+    check("FastEsprit::fit_unchecked", &mut |samples, grid, eps| {
+        fast.fit_unchecked(samples, grid, eps).map(T::widen)
+    });
+    check("Esprit::fit", &mut |samples, grid, eps| {
+        plain.fit(samples, grid, eps).map(T::widen)
+    });
+    check("Esprit::fit_unchecked", &mut |samples, grid, eps| {
+        plain.fit_unchecked(samples, grid, eps).map(T::widen)
+    });
+}
+
+fn samples_of_another_length_are_rejected<T: Sample>() {
+    let samples = known_samples::<T>();
+    let accuracy = T::real_of(eps::<T>());
+    on_every_entry_point::<T>(|entry, fit| {
+        for found in [0, N - 1] {
+            assert_eq!(
+                fit(&samples[..found], grid::<T>(), accuracy).unwrap_err(),
+                Error::LengthMismatch { expected: N, found },
+                "{entry}"
+            );
+        }
+        let mut longer = samples.clone();
+        longer.push(T::of(1.0, 0.0));
+        assert_eq!(
+            fit(&longer, grid::<T>(), accuracy).unwrap_err(),
+            Error::LengthMismatch {
+                expected: N,
+                found: N + 1
+            },
+            "{entry}"
+        );
+    });
+}
+
+fn an_invalid_accuracy_or_grid_is_rejected<T: Sample>() {
+    let samples = known_samples::<T>();
+    let accuracy = T::real_of(eps::<T>());
+    let not_positive_finite = [0.0, -0.0, -1.0e-3, f64::NAN, f64::INFINITY, -f64::INFINITY];
+    on_every_entry_point::<T>(|entry, fit| {
+        for bad in not_positive_finite {
+            assert_eq!(
+                fit(&samples, grid::<T>(), T::real_of(bad)).unwrap_err(),
+                Error::InvalidParameter(Parameter::Eps),
+                "{entry}: eps = {bad}"
+            );
+            let bad_delta = Grid {
+                x0: T::real_of(X0),
+                delta: T::real_of(bad),
+            };
+            assert_eq!(
+                fit(&samples, bad_delta, accuracy).unwrap_err(),
+                Error::InvalidParameter(Parameter::Delta),
+                "{entry}: delta = {bad}"
+            );
+        }
+        for bad in [f64::NAN, f64::INFINITY, -f64::INFINITY] {
+            let bad_x0 = Grid {
+                x0: T::real_of(bad),
+                delta: T::real_of(DELTA),
+            };
+            assert_eq!(
+                fit(&samples, bad_x0, accuracy).unwrap_err(),
+                Error::InvalidParameter(Parameter::X0),
+                "{entry}: x0 = {bad}"
+            );
+        }
+        // A negative first point is a point like any other.
+        let negative_x0 = Grid {
+            x0: T::real_of(-1.0),
+            delta: T::real_of(DELTA),
+        };
+        assert!(fit(&samples, negative_x0, accuracy).is_ok(), "{entry}");
+    });
+}
+
+/// Samples of [`known_samples`] with values that are not finite, and the
+/// index of the first of them.
+fn non_finite_samples<T: Sample>() -> Vec<(Vec<T>, usize)> {
+    let samples = known_samples::<T>();
+    let mut cases = Vec::new();
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        for index in [0, 57, N - 1] {
+            let mut real_part = samples.clone();
+            real_part[index] = T::of(bad, 0.0);
+            cases.push((real_part, index));
+            if T::COMPLEX {
+                let mut imaginary_part = samples.clone();
+                imaginary_part[index] = T::of(1.0, bad);
+                cases.push((imaginary_part, index));
+            }
+        }
+        let mut two = samples.clone();
+        two[150] = T::of(bad, 0.0);
+        two[31] = T::of(bad, 0.0);
+        cases.push((two, 31));
+    }
+    cases
+}
+
+fn a_non_finite_sample_is_rejected_with_its_index<T: Sample>() {
+    let accuracy = T::real_of(eps::<T>());
+    let mut fast = FastEsprit::<T>::new(N, N / 2, 6).unwrap();
+    let mut plain = Esprit::<T>::new(N, N / 2, 6).unwrap();
+    for (samples, index) in non_finite_samples::<T>() {
+        let expected = Error::NonFinite { index };
+
+        assert_eq!(
+            fast.fit(&samples, grid::<T>(), accuracy).unwrap_err(),
+            expected
+        );
+        assert_eq!(
+            plain.fit(&samples, grid::<T>(), accuracy).unwrap_err(),
+            expected
+        );
+    }
+}
+
+fn fit_unchecked_skips_only_the_scan_of_the_samples<T: Sample>() {
+    let samples = known_samples::<T>();
+    let accuracy = T::real_of(eps::<T>());
+    let mut fast = FastEsprit::<T>::new(N, N / 2, 6).unwrap();
+    let mut plain = Esprit::<T>::new(N, N / 2, 6).unwrap();
+
+    // On valid input the two entry points give the same sum, to the bit.
+    assert_eq!(
+        fast.fit_unchecked(&samples, grid::<T>(), accuracy).unwrap(),
+        fast.fit(&samples, grid::<T>(), accuracy).unwrap()
+    );
+    assert_eq!(
+        plain
+            .fit_unchecked(&samples, grid::<T>(), accuracy)
+            .unwrap(),
+        plain.fit(&samples, grid::<T>(), accuracy).unwrap()
+    );
+    // The checks of the length and of the parameters are those of `fit`:
+    // `samples_of_another_length_are_rejected` and
+    // `an_invalid_accuracy_or_grid_is_rejected` run on all entry points.
+}
+
+fn fit_unchecked_ends_in_a_breakdown_on_non_finite_samples<T: Sample>() {
+    let accuracy = T::real_of(eps::<T>());
+    let mut fast = FastEsprit::<T>::new(N, N / 2, 6).unwrap();
+    let mut plain = Esprit::<T>::new(N, N / 2, 6).unwrap();
+    for (samples, index) in non_finite_samples::<T>() {
+        // No panic, the call returns, and what it returns is not a sum.
+        let error = fast
+            .fit_unchecked(&samples, grid::<T>(), accuracy)
+            .unwrap_err();
+        assert!(
+            matches!(error, Error::NumericalBreakdown { .. }),
+            "FastEsprit, index {index}: {error:?}"
+        );
+        assert_eq!(fast.last_fit(), None);
+        let error = plain
+            .fit_unchecked(&samples, grid::<T>(), accuracy)
+            .unwrap_err();
+        assert!(
+            matches!(error, Error::NumericalBreakdown { .. }),
+            "Esprit, index {index}: {error:?}"
+        );
+    }
+    // Samples that are all NaN.
+    let all_nan = vec![T::of(f64::NAN, f64::NAN); N];
+    assert!(matches!(
+        fast.fit_unchecked(&all_nan, grid::<T>(), accuracy),
+        Err(Error::NumericalBreakdown { .. })
+    ));
+    assert!(matches!(
+        plain.fit_unchecked(&all_nan, grid::<T>(), accuracy),
+        Err(Error::NumericalBreakdown { .. })
+    ));
+}
+
+/// With `eps >= 1` the fast method returns the empty sum without computing
+/// anything; samples that are not finite are a breakdown there as well.
+fn fit_unchecked_ends_in_a_breakdown_on_non_finite_samples_for_an_accuracy_of_one_or_more<
+    T: Sample,
+>() {
+    let mut fast = FastEsprit::<T>::new(N, N / 2, 6).unwrap();
+    let mut plain = Esprit::<T>::new(N, N / 2, 6).unwrap();
+    let mut all_bad: Vec<Vec<T>> = non_finite_samples::<T>()
+        .into_iter()
+        .map(|(samples, _)| samples)
+        .collect();
+    all_bad.push(vec![T::of(f64::NAN, f64::NAN); N]);
+    for samples in &all_bad {
+        for accuracy in [1.0, 1.5, 1.0e30] {
+            let accuracy = T::real_of(accuracy);
+            // A fit that succeeded, so that `last_fit` is seen to be reset.
+            fast.fit(&known_samples::<T>(), grid::<T>(), accuracy)
+                .unwrap();
+            assert!(matches!(
+                fast.fit_unchecked(samples, grid::<T>(), accuracy),
+                Err(Error::NumericalBreakdown { .. })
+            ));
+            assert_eq!(fast.last_fit(), None);
+            assert!(matches!(
+                plain.fit_unchecked(samples, grid::<T>(), accuracy),
+                Err(Error::NumericalBreakdown { .. })
+            ));
+        }
+    }
+}
+
+fn a_result_that_is_not_finite_is_a_breakdown<T: Sample>() {
+    let samples = known_samples::<T>();
+    let accuracy = T::real_of(eps::<T>());
+    // The weights are scaled by exp(x0 a): with a first point far to the
+    // right they overflow.
+    let far_right = Grid {
+        x0: T::real_of(1.0e30),
+        delta: T::real_of(DELTA),
+    };
+    on_every_entry_point::<T>(|entry, fit| {
+        assert_eq!(
+            fit(&samples, far_right, accuracy).unwrap_err(),
+            Error::NumericalBreakdown {
+                stage: Stage::Weights
+            },
+            "{entry}"
+        );
+    });
+
+    // A Hankel matrix of one column has the right singular vector (1), for
+    // which the spectral matrix is 0 / 0.
+    let few = &samples[..4];
+    let expected = Error::NumericalBreakdown {
+        stage: Stage::PronyRoots,
+    };
+    let mut fast = FastEsprit::<T>::new(4, 4, 1).unwrap();
+    assert_eq!(fast.fit(few, grid::<T>(), accuracy).unwrap_err(), expected);
+    assert_eq!(fast.last_fit(), None);
+    let mut plain = Esprit::<T>::new(4, 4, 1).unwrap();
+    assert_eq!(plain.fit(few, grid::<T>(), accuracy).unwrap_err(), expected);
+}
+
+fn an_invalid_starting_vector_is_rejected<T: Sample>() {
+    let samples = known_samples::<T>();
+    let accuracy = T::real_of(eps::<T>());
+    let cols = N - N / 2 + 1;
+    let mut solver = FastEsprit::<T>::new(N, N / 2, 6).unwrap();
+    let reference = solver.fit(&samples, grid::<T>(), accuracy).unwrap();
+    let valid: Vec<T> = Random(3).vector(cols);
+
+    for found in [0, cols - 1, cols + 1, N] {
+        let vector = vec![T::of(1.0, 0.0); found];
+        assert_eq!(
+            solver.set_start_vector(&vector).unwrap_err(),
+            Error::LengthMismatch {
+                expected: cols,
+                found
+            }
+        );
+    }
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let mut vector = valid.clone();
+        vector[40] = T::of(bad, 0.0);
+        vector[90] = T::of(bad, 0.0);
+        assert_eq!(
+            solver.set_start_vector(&vector).unwrap_err(),
+            Error::NonFinite { index: 40 }
+        );
+        if T::COMPLEX {
+            let mut vector = valid.clone();
+            vector[5] = T::of(0.5, bad);
+            assert_eq!(
+                solver.set_start_vector(&vector).unwrap_err(),
+                Error::NonFinite { index: 5 }
+            );
+        }
+    }
+    let zero = vec![T::of(0.0, 0.0); cols];
+    assert_eq!(
+        solver.set_start_vector(&zero).unwrap_err(),
+        Error::InvalidParameter(Parameter::StartVector)
+    );
+    let negative_zero = vec![T::of(-0.0, -0.0); cols];
+    assert_eq!(
+        solver.set_start_vector(&negative_zero).unwrap_err(),
+        Error::InvalidParameter(Parameter::StartVector)
+    );
+
+    // A rejected vector leaves the starting vector as it was.
+    assert_eq!(
+        solver.fit(&samples, grid::<T>(), accuracy).unwrap(),
+        reference
+    );
+}
+
+fn a_starting_vector_of_the_caller_is_used<T: Sample>() {
+    let samples = known_samples::<T>();
+    let accuracy = T::real_of(eps::<T>());
+    let cols = N - N / 2 + 1;
+    let vector: Vec<T> = Random(11).vector(cols);
+    let mut solver = FastEsprit::<T>::new(N, N / 2, 6).unwrap();
+    let by_default = solver.fit(&samples, grid::<T>(), accuracy).unwrap();
+
+    solver.set_start_vector(&vector).unwrap();
+    let sum = solver.fit(&samples, grid::<T>(), accuracy).unwrap();
+
+    // Another starting vector, another rounding of the same fit.
+    assert_ne!(sum, by_default);
+    assert_recovered::<T>(&T::widen(sum.clone()), "starting vector of the caller");
+    // Only the direction of the vector counts, whatever its size.
+    for scale in [1.0e-30, 3.0, 1.0e30] {
+        let scaled: Vec<T> = vector
+            .iter()
+            .map(|x| {
+                let z = x.to_c64() * scale;
+                T::of(z.re, z.im)
+            })
+            .collect();
+        let mut other = FastEsprit::<T>::new(N, N / 2, 6).unwrap();
+        other.set_start_vector(&scaled).unwrap();
+        let scaled_sum = T::widen(other.fit(&samples, grid::<T>(), accuracy).unwrap());
+        assert_recovered::<T>(&scaled_sum, "scaled starting vector");
+    }
+}
+
+/// The Lanczos bidiagonalization sees the samples only through the product
+/// of their Hankel matrix with the starting vector. A starting vector of the
+/// caller that the matrix maps to zero therefore gives the empty sum for
+/// samples that are not zero, as in the oracle. The specification is silent
+/// on the case; the test pins what the documentation of `set_start_vector`
+/// says.
+fn a_starting_vector_in_the_null_space_of_the_hankel_matrix_gives_the_empty_sum<T: Sample>() {
+    // The constant function 1: every entry of the Hankel matrix is one, and
+    // the matrix maps a vector whose entries sum to zero to zero. With 64
+    // samples the FFTs of the product have the length 64, a power of two:
+    // the spectrum of the samples is one coefficient, which the vector does
+    // not have, and the product is zero to the last bit.
+    let n = 64;
+    let samples = vec![T::of(1.0, 0.0); n];
+    let mut sums_to_zero = vec![T::of(0.0, 0.0); n - n / 2 + 1];
+    sums_to_zero[0] = T::of(1.0, 0.0);
+    sums_to_zero[1] = T::of(-1.0, 0.0);
+    let mut solver = FastEsprit::<T>::new(n, n / 2, 6).unwrap();
+    solver.set_start_vector(&sums_to_zero).unwrap();
+
+    let sum = solver
+        .fit(&samples, grid::<T>(), T::real_of(eps::<T>()))
+        .unwrap();
+
+    assert_eq!(T::widen(sum).len(), 0);
+    assert!(solver.last_fit().is_some());
+}
+
+fn the_solver_stays_usable_after_an_error<T: Sample>() {
+    let samples = known_samples::<T>();
+    let accuracy = T::real_of(eps::<T>());
+    let mut bad = samples.clone();
+    bad[N / 2] = T::of(f64::NAN, 0.0);
+    let far_right = Grid {
+        x0: T::real_of(1.0e30),
+        delta: T::real_of(DELTA),
+    };
+    let mut fast = FastEsprit::<T>::new(N, N / 2, 6).unwrap();
+    let mut plain = Esprit::<T>::new(N, N / 2, 6).unwrap();
+    let fast_reference = fast.fit(&samples, grid::<T>(), accuracy).unwrap();
+    let plain_reference = plain.fit(&samples, grid::<T>(), accuracy).unwrap();
+
+    // Every kind of failure, then the same fit again.
+    assert!(fast.fit(&bad, grid::<T>(), accuracy).is_err());
+    assert!(fast.fit_unchecked(&bad, grid::<T>(), accuracy).is_err());
+    assert!(fast.fit(&samples[..3], grid::<T>(), accuracy).is_err());
+    assert!(fast.fit(&samples, far_right, accuracy).is_err());
+    assert!(fast.set_start_vector(&[]).is_err());
+    assert_eq!(
+        fast.fit(&samples, grid::<T>(), accuracy).unwrap(),
+        fast_reference
+    );
+
+    assert!(plain.fit(&bad, grid::<T>(), accuracy).is_err());
+    assert!(plain.fit_unchecked(&bad, grid::<T>(), accuracy).is_err());
+    assert!(plain.fit(&samples[..3], grid::<T>(), accuracy).is_err());
+    assert!(plain.fit(&samples, far_right, accuracy).is_err());
+    assert_eq!(
+        plain.fit(&samples, grid::<T>(), accuracy).unwrap(),
+        plain_reference
+    );
+}
+
+fn last_fit_reports_the_last_successful_fit<T: Sample>() {
+    let samples = known_samples::<T>();
+    let accuracy = T::real_of(eps::<T>());
+    let mut solver = FastEsprit::<T>::new(N, N / 2, 6).unwrap();
+    assert_eq!(solver.last_fit(), None);
+
+    let sum = solver.fit(&samples, grid::<T>(), accuracy).unwrap();
+    let info = *solver.last_fit().unwrap();
+    assert!(info.lanczos_rank >= T::widen(sum).len());
+    assert!(!info.capped);
+    match info.weights_solve {
+        WeightsSolve::Iterative { iterations } => assert!(iterations <= 100),
+        WeightsSolve::Dense { rank } => assert!((1..=6).contains(&rank)),
+        other => panic!("unknown weights solve {other:?}"),
+    }
+
+    // `None` after a failed call, whatever the failure.
+    assert!(
+        solver
+            .fit(&samples[..N - 1], grid::<T>(), accuracy)
+            .is_err()
+    );
+    assert_eq!(solver.last_fit(), None);
+    solver.fit(&samples, grid::<T>(), accuracy).unwrap();
+    assert_eq!(solver.last_fit(), Some(&info));
+    let mut bad = samples.clone();
+    bad[0] = T::of(f64::INFINITY, 0.0);
+    assert!(solver.fit(&bad, grid::<T>(), accuracy).is_err());
+    assert_eq!(solver.last_fit(), None);
+    solver
+        .fit_unchecked(&samples, grid::<T>(), accuracy)
+        .unwrap();
+    assert_eq!(solver.last_fit(), Some(&info));
+    assert!(
+        solver
+            .fit_unchecked(&samples, grid::<T>(), T::real_of(0.0))
+            .is_err()
+    );
+    assert_eq!(solver.last_fit(), None);
+}
+
+fn an_accuracy_of_one_or_more_gives_the_empty_sum<T: Sample>() {
+    let samples = known_samples::<T>();
+    let mut solver = FastEsprit::<T>::new(N, N / 2, 6).unwrap();
+    for accuracy in [1.0, 1.5, 1.0e30] {
+        let sum = solver
+            .fit(&samples, grid::<T>(), T::real_of(accuracy))
+            .unwrap();
+
+        assert_eq!(T::widen(sum).len(), 0, "eps = {accuracy}");
+        let info = solver.last_fit().unwrap();
+        assert_eq!((info.lanczos_rank, info.capped), (0, false));
+    }
+    // Below one the bidiagonalization runs.
+    solver.fit(&samples, grid::<T>(), T::real_of(0.9)).unwrap();
+    assert!(solver.last_fit().unwrap().lanczos_rank >= 1);
+}
+
+fn zero_samples_give_the_empty_sum<T: Sample>() {
+    let samples = vec![T::of(0.0, 0.0); N];
+    let accuracy = T::real_of(eps::<T>());
+
+    let fast = FastEsprit::<T>::new(N, N / 2, 6)
+        .unwrap()
+        .fit(&samples, grid::<T>(), accuracy)
+        .unwrap();
+    let plain = Esprit::<T>::new(N, N / 2, 6)
+        .unwrap()
+        .fit(&samples, grid::<T>(), accuracy)
+        .unwrap();
+
+    assert_eq!(T::widen(fast).len(), 0);
+    assert_eq!(T::widen(plain).len(), 0);
+}
+
+fn the_default_starting_vector_is_reproducible<T: Sample>() {
+    let samples = known_samples::<T>();
+    let accuracy = T::real_of(eps::<T>());
+    let mut first = FastEsprit::<T>::new(N, N / 2, 6).unwrap();
+    let mut second = FastEsprit::<T>::new(N, N / 2, 6).unwrap();
+
+    let sum = first.fit(&samples, grid::<T>(), accuracy).unwrap();
+
+    // `PartialEq` of a sum compares its exponents and weights exactly.
+    assert_eq!(second.fit(&samples, grid::<T>(), accuracy).unwrap(), sum);
+    assert_eq!(first.fit(&samples, grid::<T>(), accuracy).unwrap(), sum);
+    assert_eq!(first.last_fit(), second.last_fit());
+    // A fit of other samples in between changes nothing.
+    let other: Vec<T> = Random(5).vector(N);
+    first.fit(&other, grid::<T>(), accuracy).unwrap();
+    assert_eq!(first.fit(&samples, grid::<T>(), accuracy).unwrap(), sum);
+}
+
+/// The solvers of a capped fit: one with the default starting vector and
+/// three with starting vectors of the test.
+fn solvers_with_several_starting_vectors<T: Sample>(
+    n_samples: usize,
+    max_terms: usize,
+) -> Vec<FastEsprit<T>> {
+    let window_len = n_samples / 2;
+    let mut solvers = vec![FastEsprit::<T>::new(n_samples, window_len, max_terms).unwrap()];
+    for seed in [1, 7, 20_181_001] {
+        let mut solver = FastEsprit::<T>::new(n_samples, window_len, max_terms).unwrap();
+        solver
+            .set_start_vector(&Random(seed).vector::<T>(n_samples - window_len + 1))
+            .unwrap();
+        solvers.push(solver);
+    }
+    solvers
+}
+
+/// The known sum plus noise, fitted with as many terms as the sum has: the
+/// Lanczos bidiagonalization does not reach the accuracy within its steps,
+/// the subspace is truncated, and the terms of the signal are the ones
+/// kept, for every starting vector.
+fn a_fit_capped_by_the_maximum_number_of_terms_keeps_the_roots_of_the_signal<T: Sample>() {
+    let noise_size = if T::SINGLE { 1.0e-3 } else { 1.0e-6 };
+    let mut noise = Random(42);
+    let samples: Vec<T> = known_samples::<T>()
+        .into_iter()
+        .map(|x| {
+            let z = x.to_c64() + C64::new(noise.real(), noise.real()) * noise_size;
+            T::of(z.re, z.im)
+        })
+        .collect();
+    let known = known_terms::<T>();
+    let accuracy = T::real_of(noise_size * 1.0e-3);
+
+    for (which, mut solver) in solvers_with_several_starting_vectors::<T>(N, known.len())
+        .into_iter()
+        .enumerate()
+    {
+        let fitted = T::widen(solver.fit(&samples, grid::<T>(), accuracy).unwrap());
+
+        let info = solver.last_fit().unwrap();
+        assert!(
+            info.capped && info.lanczos_rank > known.len(),
+            "{which}: {info:?}"
+        );
+        assert_eq!(fitted.len(), known.len(), "{which}");
+        for (a, w) in &known {
+            let close = fitted.exponents.iter().zip(&fitted.weights).any(|(b, v)| {
+                (a - b).norm() <= 50.0 * noise_size && (w - v).norm() <= 50.0 * noise_size
+            });
+            assert!(close, "{which}: the term {a} {w} is not in {fitted:?}");
+        }
+        let error = fitted.max_error(&widened(&samples), X0, DELTA);
+        assert!(error <= 5.0 * noise_size, "{which}: error {error:e}");
+    }
+}
+
+/// The largest modulus of the imaginary part of the sum on the grid
+/// `k delta`.
+fn max_imaginary_part(sum: &Wide, n: usize, delta: f64) -> f64 {
+    (0..n)
+        .map(|k| sum.at(k as f64 * delta).im.abs())
+        .fold(0.0, f64::max)
+}
+
+/// Fits real samples in double precision with `max_terms` terms and every
+/// starting vector of [`solvers_with_several_starting_vectors`]; returns the
+/// largest error on the grid, after checking that every fit was capped and
+/// is real.
+fn capped_fits(samples: &[f64], delta: f64, max_terms: usize, eps: f64) -> (f64, Vec<Wide>) {
+    let wide: Vec<C64> = widened(samples);
+    let mut largest = 0.0f64;
+    let mut fits = Vec::new();
+    for (which, mut solver) in
+        solvers_with_several_starting_vectors::<f64>(samples.len(), max_terms)
+            .into_iter()
+            .enumerate()
+    {
+        let grid = Grid { x0: 0.0, delta };
+        let fitted = widen(solver.fit(samples, grid, eps).unwrap());
+
+        let info = solver.last_fit().unwrap();
+        assert!(
+            info.capped && info.lanczos_rank > max_terms,
+            "{which}: {info:?}"
+        );
+        assert!(fitted.len() <= max_terms);
+        // Conjugate pairs are kept whole: the fit of real samples is real.
+        let imaginary = max_imaginary_part(&fitted, samples.len(), delta);
+        let scale = wide.iter().map(|x| x.norm()).fold(0.0, f64::max);
+        assert!(
+            imaginary <= 1.0e-9 * scale,
+            "{which}: imaginary part {imaginary:e}"
+        );
+        largest = largest.max(fitted.max_error(&wide, 0.0, delta));
+        fits.push(fitted);
+    }
+    (largest, fits)
+}
+
+/// Example 2 of the paper: three undamped modes in noise of size 3, fitted
+/// with `M = 5`. The Lanczos rank is `M + 5`. The five roots kept are those
+/// of the signal, on the unit circle at the angles `0`, `±π/4`, `±π/2`.
+#[test]
+fn capped_fits_of_noisy_undamped_modes_keep_the_modes() {
+    use std::f64::consts::PI;
+    for n in [256usize, 1024] {
+        let mut noise = Random(2000 + n as u64);
+        let samples: Vec<f64> = (0..n)
+            .map(|i| {
+                let i = i as f64;
+                34.0 + 600.0 * (PI * i / 4.0).cos()
+                    + 2.0 * (PI * i / 2.0).cos()
+                    + 3.0 * noise.real()
+            })
+            .collect();
+
+        let (error, fits) = capped_fits(&samples, 1.0, 5, 1.0e-5);
+
+        // The error of the fit is the noise.
+        assert!(error <= 5.0, "n = {n}: error {error}");
+        for fitted in fits {
+            assert_eq!(fitted.len(), 5);
+            for angle in [0.0, PI / 4.0, -PI / 4.0, PI / 2.0, -PI / 2.0] {
+                let found = fitted
+                    .exponents
+                    .iter()
+                    .any(|a| (a - C64::new(0.0, angle)).norm() <= 2.0e-2);
+                assert!(found, "n = {n}: no mode at {angle} in {fitted:?}");
+            }
+        }
+    }
+}
+
+/// Example 1 of the paper with fewer terms than its accuracy needs: the
+/// truncated subspace gives the error of the best fit with that many terms,
+/// whatever the starting vector. (Keeping the first `M` eigenvalues instead
+/// gives errors up to `2e-1`, and an imaginary part of `7e-2`.)
+#[test]
+fn capped_fits_of_the_sinc_function_are_as_good_as_their_number_of_terms_allows() {
+    let sinc = |n: usize| -> Vec<f64> {
+        (0..n)
+            .map(|i| {
+                let t = i as f64 / 16.0;
+                if i == 0 { 1.0 } else { t.sin() / t }
+            })
+            .collect()
+    };
+    // (n, max_terms, bound on the error)
+    for (n, max_terms, bound) in [(256, 6, 3.0e-4), (256, 10, 2.0e-11), (1024, 10, 1.0e-4)] {
+        let (error, _) = capped_fits(&sinc(n), 1.0, max_terms, 1.0e-12);
+
+        assert!(
+            error <= bound,
+            "n = {n}, max_terms = {max_terms}: error {error:e}"
+        );
+    }
+}
+
+/// A Gaussian with fewer terms than its accuracy needs.
+#[test]
+fn capped_fits_of_a_gaussian_are_as_good_as_their_number_of_terms_allows() {
+    let n = 512;
+    let samples: Vec<f64> = (0..n)
+        .map(|i| {
+            let t = i as f64 * 8.0 / n as f64;
+            (-t * t).exp()
+        })
+        .collect();
+    for (max_terms, bound) in [(4, 2.0e-3), (8, 2.0e-7)] {
+        let (error, _) = capped_fits(&samples, 1.0, max_terms, 1.0e-14);
+
+        assert!(error <= bound, "max_terms = {max_terms}: error {error:e}");
+    }
+}
+
+/// Three damped modes, four terms of them, in noise of size `1e-3`: the
+/// fit keeps the four terms and its error is the noise. (Keeping the first
+/// `M` eigenvalues instead gives an error of `2e-1` with some starting
+/// vectors.)
+#[test]
+fn capped_fits_of_a_noisy_damped_sum_keep_the_terms_of_the_sum() {
+    let n = 512;
+    let mut noise = Random(42);
+    let samples: Vec<f64> = (0..n)
+        .map(|i| {
+            let i = i as f64;
+            5.0 * (-0.05 * i).exp()
+                + 2.0 * (-0.01 * i).exp() * (0.7 * i).cos()
+                + 0.5 * (-0.2 * i).exp()
+                + 1.0e-3 * noise.real()
+        })
+        .collect();
+
+    let (error, fits) = capped_fits(&samples, 1.0, 4, 1.0e-8);
+
+    assert!(error <= 3.0e-3, "error {error:e}");
+    for fitted in fits {
+        for exponent in [
+            C64::new(0.05, 0.0),
+            C64::new(0.01, 0.7),
+            C64::new(0.01, -0.7),
+            C64::new(0.2, 0.0),
+        ] {
+            let found = fitted
+                .exponents
+                .iter()
+                .any(|a| (a - exponent).norm() <= 2.0e-2);
+            assert!(found, "no term at {exponent} in {fitted:?}");
+        }
+    }
+}
+
+/// Samples `2 (-0.9)^k + 0.5^k`: the Prony roots are `-0.9` and `0.5`. The
+/// exponent of the negative root is `-log(0.9) ∓ iπ`, which has no conjugate
+/// partner among the roots.
+fn a_negative_real_root_is_split_by_esprit_and_dropped_by_fast_esprit_for_real_samples<
+    T: Sample,
+>() {
+    use std::f64::consts::{LN_2, PI};
+    let n = 64;
+    let samples: Vec<T> = (0..n)
+        .map(|k| T::of(2.0 * (-0.9f64).powi(k) + 0.5f64.powi(k), 0.0))
+        .collect();
+    let wide = widened(&samples);
+    let unit_grid = Grid {
+        x0: T::real_of(0.0),
+        delta: T::real_of(1.0),
+    };
+    let accuracy = T::real_of(eps::<T>());
+    let tolerance = if T::SINGLE { 1.0e-3 } else { 1.0e-9 };
+    let decay = -(0.9f64.ln());
+    let has = |sum: &Wide, exponent: C64| {
+        sum.exponents
+            .iter()
+            .any(|a| (a - exponent).norm() <= tolerance)
+    };
+
+    let plain = T::widen(
+        Esprit::<T>::new(n as usize, 32, 4)
+            .unwrap()
+            .fit(&samples, unit_grid, accuracy)
+            .unwrap(),
+    );
+    let fast = T::widen(
+        FastEsprit::<T>::new(n as usize, 32, 4)
+            .unwrap()
+            .fit(&samples, unit_grid, accuracy)
+            .unwrap(),
+    );
+
+    assert!(has(&plain, C64::new(LN_2, 0.0)), "{plain:?}");
+    assert!(has(&fast, C64::new(LN_2, 0.0)), "{fast:?}");
+    if T::COMPLEX {
+        // Complex samples: the root is a root like any other, in both
+        // methods. Its exponent has the imaginary part pi or -pi, which
+        // are the same function on the grid.
+        for sum in [&plain, &fast] {
+            assert!(
+                has(sum, C64::new(decay, -PI)) || has(sum, C64::new(decay, PI)),
+                "{sum:?}"
+            );
+            assert!(sum.max_error(&wide, 0.0, 1.0) <= tolerance, "{sum:?}");
+        }
+        assert_eq!(plain.len(), 2);
+    } else {
+        // ESPRIT: two terms with conjugate exponents and half the weight
+        // each, so that the sum is real on the grid.
+        assert_eq!(plain.len(), 3, "{plain:?}");
+        assert!(has(&plain, C64::new(decay, -PI)), "{plain:?}");
+        assert!(has(&plain, C64::new(decay, PI)), "{plain:?}");
+        assert!(plain.max_error(&wide, 0.0, 1.0) <= tolerance, "{plain:?}");
+        for (a, w) in plain.exponents.iter().zip(&plain.weights) {
+            if a.im.abs() > 1.0 {
+                assert!((w - C64::new(1.0, 0.0)).norm() <= tolerance, "{plain:?}");
+            }
+        }
+        // Fast ESPRIT: the root is discarded and not replaced.
+        assert!(fast.exponents.iter().all(|a| a.im.abs() < 1.0), "{fast:?}");
+        assert!(fast.max_error(&wide, 0.0, 1.0) > 1.0, "{fast:?}");
+    }
+}
+
+/// The largest error of `sum`, a fit of `n_samples` samples that are all one
+/// on the grid of [`unit_grid`], on those samples.
+fn constant_fit_error<T: Sample>(sum: ExponentialSum<Complex<Real<T>>>, n_samples: usize) -> f64 {
+    let ones = vec![C64::new(1.0, 0.0); n_samples];
+    T::widen(sum).max_error(&ones, 0.0, 1.0)
+}
+
+fn unit_grid<T: Sample>() -> Grid<Real<T>> {
+    Grid {
+        x0: T::real_of(0.0),
+        delta: T::real_of(1.0),
+    }
+}
+
+/// Samples that are all one are the sum of one term, with the Prony root 1.
+/// Their Hankel matrix has rank one, and the Lanczos rank is two: the
+/// starting vector is not in its row space. These numbers of samples are
+/// not FFT lengths of the solver, so that its FFTs are zero-padded.
+fn constant_samples_are_fitted_when_the_fft_is_zero_padded<T: Sample>() {
+    let accuracy = T::real_of(eps::<T>());
+    let tolerance = if T::SINGLE { 1.0e-3 } else { 1.0e-9 };
+    for n in [63, 65, 100, 200] {
+        let samples = vec![T::of(1.0, 0.0); n];
+        let mut solver = FastEsprit::<T>::new(n, n / 2, 6).unwrap();
+
+        let sum = solver.fit(&samples, unit_grid::<T>(), accuracy).unwrap();
+
+        let info = *solver.last_fit().unwrap();
+        assert_eq!((info.lanczos_rank, info.capped), (2, false), "N = {n}");
+        let fitted = T::widen(sum.clone());
+        assert!(
+            fitted
+                .exponents
+                .iter()
+                .zip(&fitted.weights)
+                .any(|(a, w)| a.norm() <= tolerance && (w - 1.0).norm() <= tolerance),
+            "N = {n}: {fitted:?}"
+        );
+        let error = constant_fit_error::<T>(sum, n);
+        assert!(error <= tolerance, "N = {n}: error {error:e}");
+    }
+}
+
+/// The documented limit of the fast method (`FastEsprit`, "Limits"), which
+/// the oracle shares: when the number of constant samples is the FFT length,
+/// a power of two here, every product with the Hankel matrix is exactly
+/// proportional to one vector, the second left Lanczos vector is the
+/// rounding error of an orthogonalization and exactly parallel to the first,
+/// and the bidiagonalization runs through all the steps it is allowed.
+///
+/// Whether that happens in one fit depends on rounding (not if the rounding
+/// error is exactly zero), so the test pins what holds in every case: a fit
+/// is right with the Lanczos rank two, or it fails and shows it by a Lanczos
+/// rank that is the number of steps allowed, or by a breakdown. The plain
+/// method fits the same samples.
+fn constant_samples_whose_number_is_the_fft_length_are_a_documented_limit<T: Sample>() {
+    let accuracy = T::real_of(eps::<T>());
+    let tolerance = if T::SINGLE { 1.0e-3 } else { 1.0e-9 };
+    let max_terms = 6;
+    let mut failed = Vec::new();
+    for n in [16, 32, 64, 128, 256] {
+        let samples = vec![T::of(1.0, 0.0); n];
+        let steps_allowed = (n / 2).min(max_terms + 5);
+
+        let plain = Esprit::<T>::new(n, n / 2, max_terms)
+            .unwrap()
+            .fit(&samples, unit_grid::<T>(), accuracy)
+            .unwrap();
+        let error = constant_fit_error::<T>(plain, n);
+        assert!(error <= tolerance, "ESPRIT, N = {n}: error {error:e}");
+
+        let mut solver = FastEsprit::<T>::new(n, n / 2, max_terms).unwrap();
+        match solver.fit(&samples, unit_grid::<T>(), accuracy) {
+            Ok(sum) => {
+                let info = *solver.last_fit().unwrap();
+                let error = constant_fit_error::<T>(sum, n);
+                if info.lanczos_rank == 2 {
+                    assert!(error <= tolerance, "N = {n}: error {error:e}");
+                } else {
+                    // A sum is returned, and it misses the samples.
+                    assert_eq!(info.lanczos_rank, steps_allowed, "N = {n}");
+                    assert_eq!(info.capped, steps_allowed > max_terms, "N = {n}");
+                    assert!(error > tolerance, "N = {n}: error {error:e}");
+                    failed.push(n);
+                }
+            }
+            Err(error) => {
+                assert_eq!(
+                    error,
+                    Error::NumericalBreakdown {
+                        stage: Stage::PronyRoots
+                    },
+                    "N = {n}"
+                );
+                failed.push(n);
+            }
+        }
+    }
+    // If no fit fails any more, the limit is gone: remove it from the
+    // documentation of `FastEsprit` and of the crate, and make this test
+    // one that the fits are right.
+    assert!(!failed.is_empty(), "the documented limit does not show");
+}
+
+/// `n` samples of the sum of the modes `z^k`, one for every modulus in
+/// `moduli`: real for a real scalar, with distinct arguments for a complex
+/// one.
+fn modes<T: Sample>(moduli: &[f64], n: usize) -> Vec<T> {
+    (0..n)
+        .map(|k| {
+            let mut value = C64::new(0.0, 0.0);
+            for (j, &modulus) in moduli.iter().enumerate() {
+                let argument = if T::COMPLEX { 0.3 + j as f64 } else { 0.0 };
+                value += C64::from_polar(modulus, argument).powi(k as i32);
+            }
+            T::of(value.re, value.im)
+        })
+        .collect()
+}
+
+/// The documented limit of the fast method (`FastEsprit`, "Limits"), which
+/// the oracle shares: the dimensions that `new` accepts include Hankel
+/// matrices without room for the terms of the samples. The right Lanczos
+/// vectors span the row space of the matrix only when the
+/// bidiagonalization stops by its accuracy, one step after the number of
+/// terms; when the smaller dimension of the matrix does not exceed that
+/// number, it takes the steps the shape allows and the fit is wrong, as an
+/// `Ok`. The plain method needs no such room in the window.
+fn a_hankel_matrix_without_room_for_the_terms_is_a_documented_limit<T: Sample>() {
+    let accuracy = T::real_of(eps::<T>());
+    let tolerance = if T::SINGLE { 1.0e-3 } else { 1.0e-9 };
+    let error_of = |sum: ExponentialSum<Complex<Real<T>>>, samples: &[T]| {
+        T::widen(sum).max_error(&widened(samples), 0.0, 1.0)
+    };
+
+    // A window of one row: the Lanczos basis is the starting vector, and
+    // the exponents of the fit do not depend on the samples.
+    let n = 8;
+    let mut fast = FastEsprit::<T>::new(n, 1, 1).unwrap();
+    let mut plain = Esprit::<T>::new(n, 1, 1).unwrap();
+    let mut fitted = Vec::new();
+    for modulus in [0.5, 0.9] {
+        let samples = modes::<T>(&[modulus], n);
+        let sum = plain.fit(&samples, unit_grid::<T>(), accuracy).unwrap();
+        let error = error_of(sum, &samples);
+        assert!(error <= tolerance, "ESPRIT, {modulus}: error {error:e}");
+
+        let sum = fast.fit(&samples, unit_grid::<T>(), accuracy).unwrap();
+        assert_eq!(fast.last_fit().unwrap().lanczos_rank, 1);
+        fitted.push(T::widen(sum.clone()).exponents);
+        let error = error_of(sum, &samples);
+        assert!(error > tolerance, "{modulus}: error {error:e}");
+    }
+    assert_eq!(fitted[0], fitted[1]);
+
+    // Two terms: a window of two rows is too short, one of three is not.
+    let n = 16;
+    let samples = modes::<T>(&[0.5, 0.9], n);
+    let sum = Esprit::<T>::new(n, 2, 2)
+        .unwrap()
+        .fit(&samples, unit_grid::<T>(), accuracy)
+        .unwrap();
+    let error = error_of(sum, &samples);
+    assert!(error <= tolerance, "ESPRIT, two rows: error {error:e}");
+    let mut fast = FastEsprit::<T>::new(n, 2, 2).unwrap();
+    let sum = fast.fit(&samples, unit_grid::<T>(), accuracy).unwrap();
+    assert_eq!(fast.last_fit().unwrap().lanczos_rank, 2);
+    let error = error_of(sum, &samples);
+    assert!(error > tolerance, "two rows: error {error:e}");
+    let mut fast = FastEsprit::<T>::new(n, 3, 3).unwrap();
+    let sum = fast.fit(&samples, unit_grid::<T>(), accuracy).unwrap();
+    assert_eq!(fast.last_fit().unwrap().lanczos_rank, 3);
+    let error = error_of(sum, &samples);
+    assert!(error <= tolerance, "three rows: error {error:e}");
+
+    // The same for the columns: two of them are too few for one term.
+    let samples = modes::<T>(&[0.5], n);
+    let mut fast = FastEsprit::<T>::new(n, n - 1, 2).unwrap();
+    match fast.fit(&samples, unit_grid::<T>(), accuracy) {
+        Ok(sum) => {
+            assert_eq!(fast.last_fit().unwrap().lanczos_rank, 2);
+            let error = error_of(sum, &samples);
+            assert!(error > tolerance, "two columns: error {error:e}");
+        }
+        Err(error) => assert!(
+            matches!(error, Error::NumericalBreakdown { .. }),
+            "two columns: {error:?}"
+        ),
+    }
+    let mut fast = FastEsprit::<T>::new(n, n - 2, 2).unwrap();
+    let sum = fast.fit(&samples, unit_grid::<T>(), accuracy).unwrap();
+    assert_eq!(fast.last_fit().unwrap().lanczos_rank, 2);
+    let error = error_of(sum, &samples);
+    assert!(error <= tolerance, "three columns: error {error:e}");
+}

@@ -568,7 +568,9 @@ version = "0.1.0"
 dependencies = [
  "criterion",
  "faer",
+ "libm",
  "num-complex",
+ "num-traits",
  "realfft",
  "rustfft",
  "serde_json",
