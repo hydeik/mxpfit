@@ -226,7 +226,9 @@ impl<T: Scalar> FastEsprit<T> {
     ///
     /// [`Error::InvalidDimensions`] unless
     /// `1 <= max_terms <= min(window_len, n_samples - window_len + 1)`, and
-    /// when the storage of a solver of these dimensions cannot be allocated.
+    /// when the storage of a solver of these dimensions cannot be reserved.
+    /// A reservation that succeeds does not promise that the memory exists
+    /// (the operating system may hand out address space before memory).
     pub fn new(n_samples: usize, window_len: usize, max_terms: usize) -> Result<Self, Error> {
         let dimensions = Dimensions::new(n_samples, window_len, max_terms)?;
         let Dimensions { rows, cols, .. } = dimensions;

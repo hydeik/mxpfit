@@ -343,7 +343,11 @@ fn dimensions_whose_storage_cannot_exist_are_rejected<T: Sample>() {
     }
     // The samples would fit in memory; the Hankel matrix of the plain
     // method, with the square of their number of entries, cannot exist.
+    // (On a 32-bit target these dimensions are small and valid.)
+    #[cfg(target_pointer_width = "64")]
     let (n_samples, window_len) = (usize::MAX >> 23, usize::MAX >> 24);
+    #[cfg(not(target_pointer_width = "64"))]
+    let (n_samples, window_len) = (usize::MAX >> 1, usize::MAX >> 2);
     assert_eq!(
         Esprit::<T>::new(n_samples, window_len, 1).unwrap_err(),
         Error::InvalidDimensions {
