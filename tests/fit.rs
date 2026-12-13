@@ -125,8 +125,9 @@ for_all_scalars!(
     constant_samples_are_fitted_when_the_fft_is_zero_padded,
     constant_samples_whose_number_is_the_fft_length_are_a_documented_limit,
     fast_esprit_fits_the_terms_with_the_hankel_matrices_esprit_needs,
+    a_bidiagonalization_that_met_the_rounding_errors_is_not_restarted,
     the_smallest_hankel_matrix_is_fitted_with_an_accuracy_below_the_rounding_errors,
-    a_restart_that_noise_stops_as_well_is_not_kept,
+    samples_with_noise_above_the_accuracy_are_fitted_within_the_noise_by_a_restart,
 );
 
 /// The terms `(exponent, weight)` of the sum the recovery tests sample: free
@@ -1277,11 +1278,6 @@ fn fast_esprit_fits_the_terms_with_the_hankel_matrices_esprit_needs<T: Sample>()
         (&[0.3, 0.6, 0.8, 0.95], 32, 28, 5),
     ];
     for (moduli, n, window_len, max_terms) in cases {
-        if T::SINGLE && n - window_len + 1 == 5 {
-            // Four real modes in five columns are too close for single
-            // precision, in the plain method as well.
-            continue;
-        }
         let case = format!("{moduli:?}, ({n}, {window_len}, {max_terms})");
         let samples = modes::<T>(moduli, n);
         let wide = widened(&samples);
@@ -1313,27 +1309,53 @@ fn fast_esprit_fits_the_terms_with_the_hankel_matrices_esprit_needs<T: Sample>()
 }
 
 /// An accuracy that no bidiagonalization can reach does not undo the
-/// restart: whether its right vectors span the row space is tested to the
-/// rounding errors of the scalar at least.
+/// restart: it is run, and its right vectors are tested, to the rounding
+/// errors of the scalar at least. With four rows the test decides, with
+/// five columns the accuracy of the restart.
 fn the_smallest_hankel_matrix_is_fitted_with_an_accuracy_below_the_rounding_errors<T: Sample>() {
     let tolerance = if T::SINGLE { 1.0e-3 } else { 1.0e-9 };
     let samples = modes::<T>(&[0.3, 0.6, 0.8, 0.95], 32);
-    let mut fast = FastEsprit::<T>::new(32, 4, 4).unwrap();
-    for accuracy in [1.0e-10, 1.0e-16] {
-        let sum = fast
-            .fit(&samples, unit_grid::<T>(), T::real_of(accuracy))
-            .unwrap();
-        let error = T::widen(sum).max_error(&widened(&samples), 0.0, 1.0);
-        assert!(error <= tolerance, "{accuracy:e}: error {error:e}");
+    for (window_len, max_terms) in [(4, 4), (28, 5)] {
+        let mut fast = FastEsprit::<T>::new(32, window_len, max_terms).unwrap();
+        for accuracy in [1.0e-10, 1.0e-16] {
+            let sum = fast
+                .fit(&samples, unit_grid::<T>(), T::real_of(accuracy))
+                .unwrap();
+            assert_eq!(fast.last_fit().unwrap().lanczos_rank, 4);
+            let error = T::widen(sum).max_error(&widened(&samples), 0.0, 1.0);
+            assert!(
+                error <= tolerance,
+                "window {window_len}, {accuracy:e}: error {error:e}"
+            );
+        }
     }
 }
 
+/// A bidiagonalization that went on into rounding errors, for an accuracy
+/// below them, is not restarted: it found the row space at an earlier step,
+/// and the fit is that of the oracle, with all the steps of the window.
+fn a_bidiagonalization_that_met_the_rounding_errors_is_not_restarted<T: Sample>() {
+    let tolerance = if T::SINGLE { 1.0e-2 } else { 1.0e-9 };
+    let samples = modes::<T>(&[0.3, 0.6, 0.8, 0.95], 16);
+    let mut fast = FastEsprit::<T>::new(16, 8, 8).unwrap();
+
+    let sum = fast
+        .fit(&samples, unit_grid::<T>(), T::real_of(1.0e-17))
+        .unwrap();
+
+    // A restart would stop at the four terms.
+    assert_eq!(fast.last_fit().unwrap().lanczos_rank, 8);
+    let error = T::widen(sum).max_error(&widened(&samples), 0.0, 1.0);
+    assert!(error <= tolerance, "error {error:e}");
+}
+
 /// Samples with noise above the accuracy have as many terms as the Hankel
-/// matrix has rows: the restart takes all its steps too and gains nothing.
-/// Its fit, which was the worse one (an error of `5.5e-3` here in double
-/// precision), is not kept; the fit is that of the first bidiagonalization,
-/// within the noise.
-fn a_restart_that_noise_stops_as_well_is_not_kept<T: Sample>() {
+/// matrix has rows, like the samples of as many terms as rows that the
+/// restart is made for: the bidiagonalization is restarted and its right
+/// vectors span the row space of the matrix, as the singular vectors of the
+/// plain method do. The fit is within the noise, as that of the oracle is,
+/// and is not the same fit (ADR 0005).
+fn samples_with_noise_above_the_accuracy_are_fitted_within_the_noise_by_a_restart<T: Sample>() {
     let (n, window_len, noise) = (16, 8, 1.0e-3);
     let clean = modes::<T>(&[0.3, 0.6, 0.8, 0.95], n);
     let samples: Vec<T> = clean

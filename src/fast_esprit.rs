@@ -151,13 +151,14 @@ pub struct FitInfo {
 /// one row and one column more than stated above, and returns a sum that
 /// misses the samples without them.
 ///
-/// The restart is kept only if its vectors span the row space to the
-/// accuracy `eps`, or to the rounding errors of the scalar if `eps` is
-/// below them; otherwise the fit is that of the first bidiagonalization,
-/// as in the C++ version. So it is for samples with noise above `eps`.
-/// With an `eps` below the rounding errors, a Hankel matrix of $M + 1$
-/// columns is not fitted: the restart cannot reach such an accuracy, and
-/// with as many steps as columns its vectors are of no use either.
+/// The restart runs to the accuracy `eps`, or to the rounding errors of the
+/// scalar if `eps` is below them, and a bidiagonalization that met those
+/// errors at an earlier step is not restarted. A restart that takes as many
+/// steps as the matrix has columns is not kept: the fit is then that of the
+/// first bidiagonalization, as in the C++ version. Samples with noise above
+/// `eps` in a window that stops the bidiagonalization are fitted from the
+/// row space of the matrix as well: within the noise, as before, and not
+/// with the same sum.
 ///
 /// # Reference
 ///
@@ -508,12 +509,17 @@ impl<T: Scalar> FastEsprit<T> {
             // A vector that overflowed, or underflowed to zero, leaves the
             // first bidiagonalization in place.
             if restarted {
-                self.lanczos
-                    .compute(&self.hankel, eps, &self.row_space_start, stack);
-                // A restart that the matrix stops as well gained nothing:
-                // the samples have more terms than the matrix holds, to the
-                // accuracy asked for. The fit is then that of the first
-                // bidiagonalization, which is computed again.
+                self.lanczos.compute(
+                    &self.hankel,
+                    restart_accuracy::<T>(eps),
+                    &self.row_space_start,
+                    stack,
+                );
+                // A restart that takes as many steps as the matrix has
+                // columns gained nothing: its right vectors span every
+                // vector. The fit is then that of the first
+                // bidiagonalization, which is computed again. (With as many
+                // steps as rows they span the row space, and pass.)
                 if lanczos_spans_too_little(
                     &mut self.lanczos,
                     &self.hankel,
@@ -732,6 +738,20 @@ fn lanczos_spans_too_little<T: Scalar>(
     if lanczos.rank() < rows.min(cols) {
         return false;
     }
+    // An accuracy below the rounding errors of the products with the matrix
+    // cannot be met. A bidiagonalization that met those errors at an earlier
+    // step found the row space there, and went on into rounding errors.
+    let tolerance = restart_accuracy::<T>(eps);
+    let tol2 = tolerance * tolerance;
+    let (alpha, beta) = (lanczos.alpha(), lanczos.beta());
+    let mut norm2 = alpha[0] * alpha[0];
+    for (&a, &b) in alpha[1..].iter().zip(beta) {
+        let step = a * a + b * b;
+        norm2 += step;
+        if step <= tol2 * norm2 {
+            return false;
+        }
+    }
     if rows >= cols {
         return true;
     }
@@ -741,14 +761,18 @@ fn lanczos_spans_too_little<T: Scalar>(
         .iter()
         .chain(lanczos.beta())
         .fold(next_beta * next_beta, |sum, &x| sum + x * x);
-    // An accuracy below the rounding errors of the products with the
-    // matrix cannot be met: the test is made with $u^{3/4}$ at least, for
-    // the machine epsilon $u$ (errors of up to $2000 u$ were measured).
-    let epsilon = Real::<T>::epsilon();
-    let tolerance = Float::max(eps, Float::sqrt(epsilon * Float::sqrt(epsilon)));
     // A coefficient that is not finite does not span the row space either.
-    let spans_row_space = next_beta * next_beta <= tolerance * tolerance * norm2;
+    let spans_row_space = next_beta * next_beta <= tol2 * norm2;
     !spans_row_space
+}
+
+/// The accuracy of a restarted bidiagonalization and of the tests around
+/// it: `eps`, and at least the rounding errors of the products with the
+/// Hankel matrix, taken as $u^{3/4}$ for the machine epsilon $u$ (errors of
+/// up to $2000 u$ were measured).
+fn restart_accuracy<T: Scalar>(eps: Real<T>) -> Real<T> {
+    let epsilon = Real::<T>::epsilon();
+    Float::max(eps, Float::sqrt(epsilon * Float::sqrt(epsilon)))
 }
 
 /// Scales the finite vector `v` to norm one; `false`, with `v` unchanged,
