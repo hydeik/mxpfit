@@ -40,7 +40,7 @@ A file is named `<case>_<scalar>.json`, where `<scalar>` is one of `f32`, `c32`,
 
 ## Kernel-level cases
 
-All of them exist for the four scalar types.
+All of them exist for the four scalar types, except the variants of the weights solve listed under "Weights solve" below, which exist for the complex types only.
 
 | Case | Input | Output |
 | --- | --- | --- |
@@ -63,7 +63,40 @@ Notes:
 - **Lanczos starting vector.** The oracle draws it at random. `start_vector` is the vector it actually used, already normalized; the kernel under test must take it as an input. The same holds for `lanczos_start_vector` in the end-to-end cases.
 - **Lanczos output.** The oracle computes one more column than it reports when it stops on the tolerance. Only the first `rank` columns and coefficients are stored.
 - **Single precision threshold of the RRD.** `quasi_cauchy_rrd_random` uses `threshold = ε · δ²` with `δ = 1e-10` in double precision, as the C++ tests do, and `δ = 1e-4` in single precision. With `δ = 1e-10` the con-eigenvalues reach `1e-27`, their squares underflow inside the one-sided Jacobi SVD, and the oracle returns con-eigenvalues equal to zero.
-- **Vandermonde least squares.** The conjugate gradient iteration converges at once in every case (see `cgls_iterations`), so the fallback to the dense SVD solve is not exercised.
+- **Vandermonde least squares.** In the variants `random` and `sinc_n256` the conjugate gradient iteration converges at once (see `diagnostics.cgls_iterations`), so neither the iteration proper nor the fallback to the dense SVD solve is exercised. The variants of the next section do that.
+
+### Weights solve
+
+`vandermonde_least_squares_<variant>` for the variants below, in `c32` and `c64` only: the solve always runs in the complex type. Every system has 200 rows. The right-hand side holds the samples of an exponential sum with these roots and random weights, with noise of magnitude `1e-3` unless stated otherwise. `eps` is `1e-12` in double precision and `1e-4` in single precision, `max_iterations` is 100, unless stated otherwise.
+
+| Variant | Roots |
+| --- | --- |
+| `decaying` | 10 real roots `exp(-0.1 · 2^j / 16)`, no noise |
+| `decaying_tight` | the same system with `eps = 4 ε` |
+| `disk` | 20 random roots with radius in `[0.2, 0.95)` |
+| `disk_tight` | the same system with `eps = 4 ε` |
+| `disk_tight_maxit1` | the same system with `eps = 4 ε` and `max_iterations = 1` |
+| `duplicate` | the roots of `disk` with the second equal to the first |
+| `near_duplicate` | the same with the second equal to the first times `1 + 100 ε` |
+| `close_pair` | the same with the second equal to the first times `1 + sqrt(ε)` |
+| `clustered` | 12 real roots `exp(-j · 1e-3)`, `j = 1 … 12`, no noise |
+| `clustered_noisy` | the same roots, with noise |
+| `outside` | 6 random roots of modulus `1.01` |
+| `unit_circle` | 8 random roots of modulus 1 |
+| `unit_circle_exact` | `1`, `-1`, `i`, `-i`, `0.6 + 0.8i`, `-0.8 + 0.6i` |
+| `near_unit_circle_<delta>`, `delta = 1e-9, 1e-7, 1e-5, 1e-3, 1e-2` | 8 random roots of modulus `1 - delta` |
+
+These files record the conjugate gradient iteration and the dense SVD solve apart, both run on every system:
+
+- `output.weights`: the result of the library function, that of the path taken;
+- `output.cgls_converged`, `output.cgls_iterations`: the path taken. When `cgls_converged` is false the library function falls back to the dense solve, and `weights` equals `dense_weights`; otherwise it equals `cgls_weights`;
+- `output.cgls_weights`: the result of the iteration, `null` when it is not finite;
+- `output.dense_rank`, `output.dense_weights`: the rank at which Eigen's Jacobi SVD truncates, and its solution;
+- `diagnostics`: `cgls_error` (the error estimate of the iteration, `null` when not finite), the relative residuals of the three solutions, `dense_singular_values` (in the working precision), `condition_number` (computed in double precision for both precisions, `null` when infinite) and `roots_near_unit_circle` (the number of roots with `|1 - |z|²| < cbrt(ε)`, see "Diagonal of the Gramian factorization" below).
+
+A `null` stands for a value the oracle left non-finite; it appears in these files only.
+
+The Rust port takes a different dense solve than the oracle (ADR 0004), so `dense_weights` is compared by `dense_rank` and the fitted values, not entry by entry.
 
 ## End-to-end cases
 
@@ -112,6 +145,18 @@ These fixtures come from the oracle **after** the correction of the conjugated e
 Fast ESPRIT runs the Lanczos bidiagonalization for up to `M + 5` steps. When the Lanczos rank `k` exceeds `M`, the oracle computes the SVD of the `k × k` bidiagonal matrix, keeps its `M` dominant right singular vectors `V_M`, and forms the spectral matrix from `Q V_M`, so that exactly `M` Prony roots are computed. When `k <= M` nothing changes. Before this correction the oracle computed all `k` eigenvalues and kept the first `M` in the order the eigenvalue solver returned them.
 
 The fixtures with `k > M` are the `fast_esprit` results of the 20 files `esprit_noisy_*` (`k = 10`, `M = 5`) and the two files `fast_esprit_complex_noisy_n1024_*` (`k = 13`, `M = 8`). They come from the oracle **after** the correction; the `esprit_noisy_*` files were regenerated for it, with inputs, starting vectors and `esprit` results unchanged. All other fixtures have `k <= M` and were left as they were.
+
+### Diagonal of the Gramian factorization
+
+The conjugate gradient iteration for the weights is preconditioned with the `L D Lᴴ` factorization of the Gramian of the Vandermonde matrix. For a root with `|1 - |z_k|²| < cbrt(ε)` (`6.1e-6` in double precision, `4.9e-3` in single precision) the oracle computes the diagonal entry as `σ_k² = h_kk - Σ_{j<k} |L(k,j)|² σ_j²`, with `h_kk` the diagonal entry of the Gramian, and by the quotient formula otherwise. Before this correction the sum used an entry that was not yet set, and it was taken only when the denominator of the quotient was exactly zero; see ADR 0004.
+
+The correction changes a fit only when one of its Prony roots, the first excepted, lies within the threshold. The fixtures concerned were regenerated, with inputs, starting vectors and `esprit` results unchanged:
+
+- the `fast_esprit` results of `esprit_noisy_*`, all ten files in `f32` and nine in `f64` (all but `esprit_noisy_n256_trial2_f64`);
+- `fast_esprit_sinc_n<N>_f32` for `N = 512, 1024, 2048, 4096`;
+- `fast_esprit_complex_n256_c32` and `fast_esprit_complex_noisy_n1024_c32`.
+
+The weights solve variants above come from the oracle after the correction. The kernel fixtures `vandermonde_least_squares_random_*` and `vandermonde_least_squares_sinc_n256_*` have no root within the threshold; their weights are unchanged to the last bit and the files were left as they were, as were all other fixtures.
 
 ## Regenerating
 
