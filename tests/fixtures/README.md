@@ -15,6 +15,8 @@ tests/fixtures/
 
 `MANIFEST` is written by the generator, sorted, with the names relative to this directory. A test of the crate checks that every file it lists exists and parses, and that the directory holds no other fixture.
 
+A file is named `<case>_<scalar>.json`, where `<scalar>` is one of `f32`, `c32`, `f64`, `c64` (`c` = complex).
+
 ## How the tests find the fixtures
 
 The loader is `src/fixtures.rs`; it locates this directory from `CARGO_MANIFEST_DIR`.
@@ -22,8 +24,6 @@ The loader is `src/fixtures.rs`; it locates this directory from `CARGO_MANIFEST_
 - This directory is not part of the package published on crates.io. When it is absent altogether, the oracle tests print a notice and skip.
 - With `MXPFIT_REQUIRE_FIXTURES=1` in the environment its absence is an error instead. CI sets the variable, so nothing is skipped silently in the repository.
 - When the directory exists, a fixture that is missing fails the test that asks for it, whatever the environment.
-
-A file is named `<case>_<scalar>.json`, where `<scalar>` is one of `f32`, `c32`, `f64`, `c64` (`c` = complex).
 
 ## Format
 

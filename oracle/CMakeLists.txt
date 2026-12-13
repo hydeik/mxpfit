@@ -27,7 +27,7 @@ get_filename_component(_repository_root "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUT
 add_custom_target(oracle_fixtures
   COMMAND ${CMAKE_COMMAND}
     -DGENERATOR=$<TARGET_FILE:oracle_generate_fixtures>
-    -DSOURCE_DIR=${_repository_root}
+    -DREPOSITORY_ROOT=${_repository_root}
     -P ${CMAKE_CURRENT_SOURCE_DIR}/run_generator.cmake
   DEPENDS oracle_generate_fixtures
   COMMENT "Generating the oracle fixtures in tests/fixtures" VERBATIM
