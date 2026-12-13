@@ -237,9 +237,9 @@
 //!    for samples of about $10^{154}$ and above no sum. [`FastEsprit`]
 //!    multiplies the samples by a power of two that brings the largest to
 //!    the size one, fits them, and multiplies the weights by the inverse
-//!    power. Both products are exact, so that the exponents of a fit do not
-//!    depend on the size of the samples; a fit the C++ version gets right
-//!    is unchanged.
+//!    power. Both products are exact unless a number is subnormal, so that
+//!    the exponents of a fit do not depend on the size of the samples; a
+//!    fit the C++ version gets right is unchanged.
 //! 6. **Validation and errors.** The C++ version checked its input with
 //!    assertions or not at all and reported no failure. The crate validates
 //!    the input and returns an [`Error`], see [Errors](#errors) above; a

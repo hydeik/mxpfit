@@ -132,6 +132,7 @@ for_all_scalars!(
     a_power_of_two_in_the_samples_changes_only_the_weights_and_those_exactly,
     subnormal_samples_are_fitted,
     weights_that_overflow_when_scaled_back_are_a_breakdown,
+    weights_in_the_range_of_the_scalar_are_returned_whatever_the_grid,
 );
 
 /// The terms `(exponent, weight)` of the sum the recovery tests sample: free
@@ -1411,11 +1412,14 @@ fn two_modes<T: Sample>(scale: f64) -> Vec<T> {
 /// returns the empty sum or a sum that misses them for the small ones, and
 /// fails for the large ones.
 fn fast_esprit_fits_samples_of_every_size<T: Sample>() {
-    let (terms, reference) = fit_at_scale::<T>(1.0);
+    let (terms, error_at_scale_one) = fit_at_scale::<T>(1.0);
     // The two terms; for a complex scalar a third one of negligible weight,
     // which a real scalar discards with its root.
     assert_eq!(terms, if T::COMPLEX { 3 } else { 2 });
-    assert!(reference <= 100.0 * T::EPSILON, "error {reference:e}");
+    assert!(
+        error_at_scale_one <= 100.0 * T::EPSILON,
+        "error {error_at_scale_one:e}"
+    );
     let scales: &[f64] = if T::SINGLE {
         &[1.0e-30, 1.0e-22, 1.0e-21, 1.0e30]
     } else {
@@ -1426,8 +1430,8 @@ fn fast_esprit_fits_samples_of_every_size<T: Sample>() {
 
         assert_eq!(scaled_terms, terms, "scale {scale:e}");
         assert!(
-            error <= 16.0 * reference.max(T::EPSILON),
-            "scale {scale:e}: error {error:e}, {reference:e} at scale 1"
+            error <= 16.0 * error_at_scale_one.max(T::EPSILON),
+            "scale {scale:e}: error {error:e}, {error_at_scale_one:e} at scale 1"
         );
     }
 }
@@ -1474,19 +1478,11 @@ fn a_power_of_two_in_the_samples_changes_only_the_weights_and_those_exactly<T: S
 fn subnormal_samples_are_fitted<T: Sample>() {
     // The largest sample is 2^11 times the smallest positive number.
     let scale = 2.0f64.powi(if T::SINGLE { -139 } else { -1064 });
-    let samples = two_modes::<T>(scale);
-    let mut solver = FastEsprit::<T>::new(32, 16, 6).unwrap();
 
-    let sum = solver
-        .fit(&samples, unit_grid::<T>(), T::real_of(eps::<T>()))
-        .unwrap();
+    let (terms, error) = fit_at_scale::<T>(scale);
 
-    let fitted = T::widen(sum);
-    assert!(fitted.len() >= 1);
-    let wide = widened(&samples);
-    let largest = wide.iter().map(|z| z.norm()).fold(0.0, f64::max);
-    let error = fitted.max_error(&wide, 0.0, 1.0) / largest;
-    assert!(error <= 0.1, "error {error:e}: {fitted:?}");
+    assert!(terms >= 1);
+    assert!(error <= 0.1, "error {error:e}");
 }
 
 /// A weight that leaves the range of the scalar when it is scaled back to
@@ -1513,4 +1509,42 @@ fn weights_that_overflow_when_scaled_back_are_a_breakdown<T: Sample>() {
         );
         assert_eq!(solver.last_fit(), None);
     }
+}
+
+/// The weights of the sum are those of the scaled samples times a power of
+/// two and times `exp(x0 a)`. Small samples on a grid that starts far to
+/// the right have weights in the range of the scalar although the weights
+/// times `exp(x0 a)` alone are not: the fit returns them.
+fn weights_in_the_range_of_the_scalar_are_returned_whatever_the_grid<T: Sample>() {
+    // The weight of the mode 0.5^k is 2^(x0 - p) for the samples times
+    // 2^(-p), and 2^x0 overflows.
+    let (p, x0) = if T::SINGLE {
+        (40, 130.0)
+    } else {
+        (300, 1030.0)
+    };
+    let samples = two_modes::<T>(2.0f64.powi(-p));
+    let far_right = Grid {
+        x0: T::real_of(x0),
+        delta: T::real_of(1.0),
+    };
+    // Two terms at most: a third one, of negligible weight and a larger
+    // exponent, that a fit of a complex scalar finds would overflow.
+    let mut solver = FastEsprit::<T>::new(32, 16, 2).unwrap();
+
+    let sum = solver
+        .fit(&samples, far_right, T::real_of(eps::<T>()))
+        .unwrap();
+
+    let fitted = T::widen(sum);
+    let largest_weight = fitted.weights.iter().map(|w| w.norm()).fold(0.0, f64::max);
+    let expected = 2.0f64.powf(x0 - f64::from(p));
+    assert!(
+        (largest_weight / expected - 1.0).abs() <= 10.0 * eps::<T>(),
+        "{fitted:?}"
+    );
+    let wide = widened(&samples);
+    let largest = wide.iter().map(|z| z.norm()).fold(0.0, f64::max);
+    let error = fitted.max_error(&wide, x0, 1.0) / largest;
+    assert!(error <= 10.0 * eps::<T>(), "error {error:e}");
 }

@@ -394,15 +394,16 @@ impl<T: Scalar> FastEsprit<T> {
         self.fit_with_checked_parameters(samples, grid, eps)
     }
 
-    /// [`fit`](Self::fit) without the scan of the samples for values that
+    /// [`fit`](Self::fit) without the check of the samples for values that
     /// are NaN or infinite.
     ///
     /// The length of `samples`, `eps` and `grid` are checked as in `fit`.
     /// With a sample that is not finite the call neither panics nor fails to
-    /// return; it ends with [`Error::NumericalBreakdown`]. A sum that is
-    /// returned has finite exponents and weights.
-    /// With `eps >= 1`, where the fit is the empty sum and nothing is
-    /// computed, the samples are scanned after all, to the same end.
+    /// return; it ends with [`Error::NumericalBreakdown`], and does not say
+    /// which sample it was. A sum that is returned has finite exponents and
+    /// weights. The samples are read once all the same: for their size,
+    /// by which the fit scales them, or with `eps >= 1`, where the fit is
+    /// the empty sum and nothing is computed, for such a value.
     ///
     /// # Errors
     ///
@@ -466,13 +467,13 @@ impl<T: Scalar> FastEsprit<T> {
         // the exponents of the fit do not depend on it. The oracle does not
         // scale.
         //
-        let Some(exponent) = binary_exponent(samples) else {
+        let Some(power) = power_of_two_of_the_largest(samples) else {
             // Samples that are not finite, in `fit_unchecked`.
             return Err(prony_breakdown);
         };
         self.scaled_samples.clear();
         self.scaled_samples
-            .extend(samples.iter().map(|x| x.scalbn(-exponent)));
+            .extend(samples.iter().map(|x| x.scalbn(-power)));
         let samples = &self.scaled_samples[..];
 
         //
@@ -589,8 +590,7 @@ impl<T: Scalar> FastEsprit<T> {
         )?;
 
         // The weights are scaled back to the samples as they were given.
-        let sum =
-            prony::exponential_sum::<T>(roots, self.weights.weights(), exponent, grid, false)?;
+        let sum = prony::exponential_sum::<T>(roots, self.weights.weights(), power, grid, false)?;
         self.last_fit = Some(FitInfo {
             lanczos_rank,
             capped,
@@ -735,11 +735,11 @@ fn default_start_vector<T: Scalar>(len: usize) -> Vec<T> {
         .collect()
 }
 
-/// The binary exponent of the largest sample, by the larger of the moduli
+/// The power of two $p$ of the largest sample, by the larger of the moduli
 /// of its real and imaginary parts, which neither overflows nor underflows:
-/// that part is $m \\, 2^e$ with $1 \\le m < 2$. Zero for samples that are
+/// that part is $m \\, 2^p$ with $1 \\le m < 2$. Zero for samples that are
 /// all zero, `None` when a sample is NaN or infinite.
-fn binary_exponent<T: Scalar>(samples: &[T]) -> Option<i32> {
+fn power_of_two_of_the_largest<T: Scalar>(samples: &[T]) -> Option<i32> {
     let zero = Real::<T>::zero();
     let mut largest = zero;
     for x in samples {

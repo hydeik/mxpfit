@@ -85,9 +85,9 @@ mod sealed {
         /// Componentwise quotient by a real number, as the oracle divides a
         /// `std::complex` number by a real one.
         fn div_real(self, rhs: Self::Real) -> Self;
-        /// The binary exponent of the larger of the moduli of the real and
-        /// the imaginary part, as `ilogb` of C gives it: that part is
-        /// $m \\, 2^e$ with $1 \\le m < 2$, also when it is subnormal. For
+        /// The power of two of the larger of the moduli of the real and the
+        /// imaginary part, as `ilogb` of C gives it: that part is
+        /// $m \\, 2^p$ with $1 \\le m < 2$, also when it is subnormal. For
         /// a finite scalar that is not zero.
         fn ilogb(self) -> i32;
         /// Componentwise product with $2^n$, as `scalbn` of C: exact unless

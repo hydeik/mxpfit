@@ -374,9 +374,11 @@ impl<T: Scalar> PronyRoots<T> {
 /// `weights` of their powers, on the sampling grid `grid`: the exponents
 /// $a_j = -\log z_j / \delta$ and the weights $w_j e^{x_0 a_j}$, since the
 /// sample $k$ is $\sum_j (w_j e^{-a_j x_0}) \, z_j^k$. The weights are
-/// multiplied by $2^s$ for `weight_exponent` $s$ in the end, exactly unless
-/// they overflow or become subnormal: for a fit of samples that were scaled
-/// by $2^{-s}$.
+/// multiplied by $2^s$ as well, for `weight_power` $s$: for a fit of samples
+/// that were scaled by $2^{-s}$. That product is exact unless a weight
+/// overflows or becomes subnormal, and it is taken first where it is exact,
+/// so that the sum is the one of the samples before they were scaled, bit
+/// for bit.
 ///
 /// The oracle scales the weights by $e^{-x_0 a_j}$ instead, which is a
 /// defect: its sum misses the samples unless $x_0 = 0$, the only case its
@@ -396,7 +398,7 @@ impl<T: Scalar> PronyRoots<T> {
 pub(crate) fn exponential_sum<T: Scalar>(
     roots: &[ComplexOf<T>],
     weights: &[ComplexOf<T>],
-    weight_exponent: i32,
+    weight_power: i32,
     grid: Grid<Real<T>>,
     split_negative_real_roots: bool,
 ) -> Result<ExponentialSum<Complex<Real<T>>>, Error> {
@@ -408,6 +410,35 @@ pub(crate) fn exponential_sum<T: Scalar>(
     // `w exp(x0 a)`
     let shifted =
         |w: Complex<Real<T>>, a: Complex<Real<T>>| w * Complex::new(x0 * a.re, x0 * a.im).exp();
+    // `2^s w`
+    let scaled = |w: Complex<Real<T>>| {
+        Complex::new(
+            Field::scalbn(w.re, weight_power),
+            Field::scalbn(w.im, weight_power),
+        )
+    };
+    // `2^s w exp(x0 a)`, with the power of two on the factor it leaves in
+    // the normal numbers: where the weight of the samples as they were
+    // given is one, this is the product the fit of those samples takes. A
+    // weight in the range of the scalar must not be lost to a factor that
+    // is not, so a product that left the normal numbers is taken once more
+    // with the exponential function in two halves around the power of two.
+    let normal = |w: Complex<Real<T>>| Float::max(Float::abs(w.re), Float::abs(w.im)).is_normal();
+    let scaled_and_shifted = |w: Complex<Real<T>>, a: Complex<Real<T>>| {
+        let first = scaled(w);
+        let direct = if normal(first) {
+            shifted(first, a)
+        } else {
+            scaled(shifted(w, a))
+        };
+        if normal(direct) {
+            return direct;
+        }
+        let half = real_of::<T>(0.5) * x0;
+        let half_shift = Complex::new(half * a.re, half * a.im).exp();
+        let by_halves = scaled(w * half_shift) * half_shift;
+        if normal(by_halves) { by_halves } else { direct }
+    };
 
     let n_terms = roots.len()
         + if split {
@@ -423,7 +454,7 @@ pub(crate) fn exponential_sum<T: Scalar>(
             let pi = <Real<T> as Float>::atan(Real::<T>::one()) * real_of::<T>(4.0);
             let a = Complex::new(-Float::ln(-z.real()) / delta, -pi / delta);
             let half = real_of::<T>(0.5);
-            let w = shifted(Complex::new(half * w.re, half * w.im), a);
+            let w = scaled_and_shifted(Complex::new(half * w.re, half * w.im), a);
             exponents.extend([a, a.conj()]);
             sum_weights.extend([w, w.conj()]);
         } else {
@@ -433,17 +464,10 @@ pub(crate) fn exponential_sum<T: Scalar>(
             // The oracle leaves the weights as they are for `x0 = 0`, unless
             // it splits a root.
             sum_weights.push(if x0 == zero && !split {
-                w
+                scaled(w)
             } else {
-                shifted(w, a)
+                scaled_and_shifted(w, a)
             });
-        }
-    }
-
-    if weight_exponent != 0 {
-        let scaled = |x: Real<T>| Field::scalbn(x, weight_exponent);
-        for w in &mut sum_weights {
-            *w = Complex::new(scaled(w.re), scaled(w.im));
         }
     }
 
