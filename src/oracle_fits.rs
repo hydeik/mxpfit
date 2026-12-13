@@ -3,14 +3,15 @@
 //!
 //! The comparison follows the end-to-end rule of ADR 0001, in two tiers:
 //!
-//! 1. every fixture: the fit error of the port against the stored samples
-//!    (the largest modulus of a residual) is at most [`FIT_ERROR_FACTOR`]
-//!    times the fit error of the sum of the oracle, computed here from the
-//!    same fixture; in the fits of [`is_analytic`] the fit error of the
-//!    oracle counts as at least [`FIT_ERROR_FLOOR`] times `eps`;
+//! 1. every fixture: the port has the number of terms of the oracle, and
+//!    its fit error against the stored samples (the largest modulus of a
+//!    residual) is at most [`FIT_ERROR_FACTOR`] times the fit error of the
+//!    sum of the oracle, computed here from the same fixture; in the fits of
+//!    [`is_analytic`] the fit error of the oracle counts as at least
+//!    [`FIT_ERROR_FLOOR`] times `eps`;
 //! 2. the fixtures in which the oracle is reproducible: in addition the
-//!    port has the number of terms of the oracle, and the values of the two
-//!    sums on the sampling grid differ by at most `0.1 eps`.
+//!    values of the two sums on the sampling grid differ by at most
+//!    `0.1 eps`.
 //!
 //! Which fixture is held to the second tier is decided by [`tier`].
 
@@ -39,9 +40,9 @@ const VALUE_FACTOR: f64 = 0.1;
 /// The tier a fit is held to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Tier {
-    /// The fit error only.
+    /// The number of terms and the fit error.
     FitError,
-    /// The fit error, the number of terms and the values on the grid.
+    /// The number of terms, the fit error and the values on the grid.
     Values,
 }
 
@@ -392,6 +393,7 @@ fn the_fits_agree_with_every_end_to_end_fixture_of_the_oracle() {
         }
 
         // Tier 1
+        assert_eq!(c.n_terms, c.oracle_n_terms, "{what}: number of terms");
         let ratio = c.fit_error / c.reference_fit_error;
         worst_ratio = worst_ratio.max(ratio);
         assert!(
@@ -404,7 +406,6 @@ fn the_fits_agree_with_every_end_to_end_fixture_of_the_oracle() {
         // Tier 2
         if c.tier == Tier::Values {
             second_tier += 1;
-            assert_eq!(c.n_terms, c.oracle_n_terms, "{what}: number of terms");
             let difference = c.value_difference / c.eps;
             worst_difference = worst_difference.max(difference);
             assert!(

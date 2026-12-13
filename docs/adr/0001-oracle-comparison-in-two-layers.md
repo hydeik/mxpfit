@@ -4,8 +4,8 @@ The Rust port is accepted when it agrees with the C++ oracle "to rounding level"
 
 - **Kernel-level cases** (quasi-Cauchy RRD, con-eigensolver, one-sided Jacobi SVD, partial Lanczos bidiagonalization, Hankel product, Vandermonde least squares) are ported preserving the order of operations, so their outputs must agree with the oracle to a small multiple of machine epsilon on identical stored inputs: componentwise relative error for scalar quantities, and error relative to the column norm, after aligning the phase of each column, for vector quantities.
 - **End-to-end cases** are held to a rule in two tiers, because the oracle itself is not reproducible everywhere: two runs of it differ by up to `29·eps` on Example 1 (`f64`), `101·eps` on the Gaussian (`f64`) and `0.3` in absolute value in fast ESPRIT on Example 2 (`f32`), with `eps` the requested accuracy.
-  1. *Every end-to-end case:* the fit error against the stored samples (the largest absolute residual) is at most a constant times the fit error of the oracle's sum, computed from the same fixture. Where the fit error of the oracle is itself an accident of rounding, it counts as at least a fixed multiple of `eps`.
-  2. *Cases in which the oracle is reproducible:* in addition, the same number of terms as the oracle, and values on the sampling grid within `0.1·eps` of the oracle's sum.
+  1. *Every end-to-end case:* the same number of terms as the oracle, and a fit error against the stored samples (the largest absolute residual) of at most a constant times the fit error of the oracle's sum, computed from the same fixture. Where the fit error of the oracle is itself an accident of rounding, it counts as at least a fixed multiple of `eps`.
+  2. *Cases in which the oracle is reproducible:* in addition, values on the sampling grid within `0.1·eps` of the oracle's sum.
 
   Individual exponents and weights are not compared. The constant and the cases of each tier are listed for the fits under "End-to-end rule" below; the measure of the second tier for `BalancedTruncation`, whose accuracy is relative, under "Balanced truncation".
 
@@ -81,7 +81,9 @@ The end-to-end cases `balanced_truncation_*` cannot be held to "values within `0
 
 ### Fits (`FastEsprit`, `Esprit`)
 
-Measured on arm64 macOS with faer 0.24.4, over the 60 fits of the 40 fixtures `fast_esprit_*` and `esprit_*` (the `esprit_noisy_*` fixtures hold a result of either method). Fast ESPRIT fixtures inject the starting vector of the oracle through `set_start_vector`. The number of terms equals that of the oracle in all 60 fits.
+Measured on arm64 macOS with faer 0.24.4, over the 60 fits of the 40 fixtures `fast_esprit_*` and `esprit_*` (the `esprit_noisy_*` fixtures hold a result of either method). Fast ESPRIT fixtures inject the starting vector of the oracle through `set_start_vector`.
+
+**Number of terms.** It equals that of the oracle in all 60 fits, and the first tier holds every fit to it, in single precision and in the analytic fits as well. It does not depend on the rounding there: with the samples moved by one unit in the last place it stayed that of the oracle in every trial (20 trials a fit, 300 a fit for the 16 fixtures `fast_esprit_*`).
 
 **First tier.** The constant is **10**, and in fast ESPRIT on the samples of an analytic function (`fast_esprit_sinc_*`, `fast_esprit_gaussian`) the fit error of the oracle counts as at least **`100·eps`**. The expectation had been a plain constant of 2; the measurement does not support it:
 
