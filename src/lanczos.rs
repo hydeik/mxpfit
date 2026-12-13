@@ -59,8 +59,6 @@ pub(crate) struct PartialLanczosBidiagonalization<T: Scalar> {
     workspace: Vec<T>,
     rank: usize,
     error: Real<T>,
-    /// The tolerance was met before the storage was full.
-    converged: bool,
 }
 
 impl<T: Scalar> PartialLanczosBidiagonalization<T> {
@@ -86,7 +84,6 @@ impl<T: Scalar> PartialLanczosBidiagonalization<T> {
             workspace: vec![zero; nsteps],
             rank: 0,
             error: Real::<T>::zero(),
-            converged: false,
         }
     }
 
@@ -136,7 +133,6 @@ impl<T: Scalar> PartialLanczosBidiagonalization<T> {
         // Estimate of the squared Frobenius norm of A.
         let mut fnorm_a = a1 * a1;
         self.error = Real::<T>::zero();
-        self.converged = false;
         let mut irank = 1;
 
         while irank < nsteps {
@@ -184,8 +180,7 @@ impl<T: Scalar> PartialLanczosBidiagonalization<T> {
             fnorm_a += t;
             self.error = t / fnorm_a;
             if self.error <= tol2 {
-                self.converged = true;
-                break;
+                break; // converged
             }
             irank += 1;
         }
@@ -200,10 +195,43 @@ impl<T: Scalar> PartialLanczosBidiagonalization<T> {
         self.rank
     }
 
-    /// Whether the last [`compute`](Self::compute) stopped because the
-    /// tolerance was met, and not because the storage was full.
-    pub(crate) fn converged(&self) -> bool {
-        self.converged
+    /// The coefficient $\\beta_k$ of the step after the last of
+    /// [`compute`](Self::compute): the norm of
+    /// $A^{\\ast} p_k - \\alpha_k q_k$, orthogonalized against $Q_k$. It is
+    /// zero, up to rounding, when the right Lanczos vectors span the row
+    /// space of the operator. `work` holds one entry per column of the
+    /// operator and `stack` must satisfy
+    /// [`compute_scratch`](Self::compute_scratch).
+    ///
+    /// This is no part of the oracle (ADR 0005).
+    ///
+    /// # Panics
+    ///
+    /// Before the first computation.
+    pub(crate) fn next_beta(
+        &mut self,
+        matrix: &(impl BiLinOp<T> + ?Sized),
+        work: &mut [T],
+        stack: &mut MemStack,
+    ) -> Real<T> {
+        let (m, n, k) = (self.nrows, self.ncols, self.rank);
+        assert!(k >= 1 && work.len() == n);
+        matrix.adjoint_apply(
+            ColMut::from_slice_mut(work).as_mat_mut(),
+            ColRef::from_slice(&self.p[(k - 1) * m..k * m]).as_mat(),
+            Par::Seq,
+            stack,
+        );
+        subtract_scaled(work, self.alpha[k - 1], &self.q[(k - 1) * n..k * n]);
+        reorthogonalize(
+            work,
+            MatRef::from_column_major_slice(&self.q[..k * n], n, k),
+            &mut self.workspace[..k],
+        );
+        Float::sqrt(
+            work.iter()
+                .fold(Real::<T>::zero(), |sum, &x| sum + x.abs2()),
+        )
     }
 
     /// The estimate of `||A - P B Q^H||_F^2 / ||A||_F^2` of the last step
@@ -214,7 +242,6 @@ impl<T: Scalar> PartialLanczosBidiagonalization<T> {
     }
 
     /// The left Lanczos vectors: the `nrows x rank` matrix `P`.
-    #[cfg(test)]
     pub(crate) fn p(&self) -> MatRef<'_, T> {
         MatRef::from_column_major_slice(&self.p[..self.nrows * self.rank], self.nrows, self.rank)
     }

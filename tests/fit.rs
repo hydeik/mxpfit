@@ -1184,8 +1184,8 @@ fn constant_samples_are_fitted_when_the_fft_is_zero_padded<T: Sample>() {
 /// a Lanczos rank that is the number of steps allowed, or by a breakdown.
 /// The plain method fits the same samples. With 16 samples the window
 /// allows fewer steps than `max_terms + 5`: the bidiagonalization is then
-/// repeated from the row space of the matrix and the fit is right, with the
-/// Lanczos rank one (ADR 0005).
+/// restarted from the row space of the matrix and the fit is right
+/// (ADR 0005).
 fn constant_samples_whose_number_is_the_fft_length_are_a_documented_limit<T: Sample>() {
     let accuracy = T::real_of(eps::<T>());
     let tolerance = if T::SINGLE { 1.0e-3 } else { 1.0e-9 };
@@ -1254,28 +1254,26 @@ fn modes<T: Sample>(moduli: &[f64], n: usize) -> Vec<T> {
 /// The fast method fits `M` terms with the Hankel matrices the plain method
 /// needs: `window_len >= M` rows and `M + 1` columns or more. The Lanczos
 /// bidiagonalization, stopped by a dimension of the matrix before it
-/// reached its accuracy, is repeated from a starting vector in the row
+/// reached its accuracy, is restarted from a starting vector in the row
 /// space, so that its right vectors span that space after `M` steps
 /// (ADR 0005). The oracle, which starts from a vector outside the row space
-/// only, needs one step, and so one row and one column, more.
+/// only, needs one step, and so one row and one column, more. A fit it gets
+/// right, of one term fewer than the window has rows, is not restarted.
 fn fast_esprit_fits_the_terms_with_the_hankel_matrices_esprit_needs<T: Sample>() {
     // Below the smallest singular value of the Hankel matrices, also in
     // single precision.
     let accuracy = T::real_of(if T::SINGLE { 1.0e-6 } else { 1.0e-10 });
     let tolerance = if T::SINGLE { 1.0e-3 } else { 1.0e-9 };
-    let cases: [(&[f64], usize, usize, usize); 6] = [
+    let cases: [(&[f64], usize, usize, usize); 7] = [
         (&[0.5], 8, 1, 1),
         (&[0.9], 8, 1, 1),
         (&[0.5, 0.9], 16, 2, 2),
         (&[0.2, 0.6, 0.95], 24, 3, 3),
         (&[0.3, 0.6, 0.8, 0.95], 32, 4, 4),
         (&[0.5], 16, 15, 2),
+        (&[0.3, 0.6, 0.8, 0.95], 32, 5, 5),
     ];
     for (moduli, n, window_len, max_terms) in cases {
-        if T::SINGLE && moduli.len() > 3 {
-            // Four real modes are too close for single precision.
-            continue;
-        }
         let case = format!("{moduli:?}, ({n}, {window_len}, {max_terms})");
         let samples = modes::<T>(moduli, n);
         let wide = widened(&samples);
@@ -1295,9 +1293,9 @@ fn fast_esprit_fits_the_terms_with_the_hankel_matrices_esprit_needs<T: Sample>()
             }
             let sum = fast.fit(&samples, unit_grid::<T>(), accuracy).unwrap();
             let info = *fast.last_fit().unwrap();
-            // Fewer steps where a term is below the accuracy of the scalar.
+            // The number of terms, or all the steps the window allows.
             assert!(
-                info.lanczos_rank <= moduli.len() && !info.capped,
+                [moduli.len(), window_len].contains(&info.lanczos_rank) && !info.capped,
                 "{case}, {seed:?}: {info:?}"
             );
             let error = T::widen(sum).max_error(&wide, 0.0, 1.0);

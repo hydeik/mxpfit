@@ -7,6 +7,7 @@
 use std::fmt;
 
 use faer::diag::DiagMut;
+use faer::dyn_stack::MemStack;
 use faer::linalg::matmul::matmul;
 use faer::linalg::svd::{self, ComputeSvdVectors};
 use faer::matrix_free::{BiLinOp, LinOp};
@@ -59,7 +60,7 @@ pub struct FitInfo {
     /// The Lanczos rank: the number of steps after which the partial Lanczos
     /// bidiagonalization of the Hankel matrix reached the accuracy `eps`, or
     /// the number of steps it is allowed. For a bidiagonalization that was
-    /// repeated from the row space of the matrix, that of the repetition. Zero when the fit returned the
+    /// restarted from the row space of the matrix, that of the restart. Zero when the fit returned the
     /// empty sum without running it.
     pub lanczos_rank: usize,
     /// `true` when the maximum number of terms cut the fit: the Lanczos rank
@@ -125,9 +126,9 @@ pub struct FitInfo {
 ///
 /// A fit that failed in this way has a [`FitInfo::lanczos_rank`] equal to
 /// the number of steps allowed, `max_terms + 5`, where a fit of one term
-/// has the Lanczos rank 2. With a Hankel matrix of fewer rows or columns
-/// than that the bidiagonalization is repeated from the row space, as
-/// described below, and the samples are fitted, with the Lanczos rank 1. [`Esprit`](crate::Esprit) fits such samples. So
+/// has the Lanczos rank 2. With a Hankel matrix of at most that many rows
+/// or columns the bidiagonalization is restarted from the row space, as
+/// described below, and the samples are fitted. [`Esprit`](crate::Esprit) fits such samples. So
 /// does the fast method with a number of samples that is not an FFT length
 /// (63, 65 or 100 in place of 64), and for samples that hold anything
 /// besides the mode: a second term of relative size $10^{-12}$ is enough.
@@ -144,16 +145,11 @@ pub struct FitInfo {
 /// From the starting vector of the solver the right Lanczos vectors span
 /// the row space of the matrix one step after the number of terms, and the
 /// bidiagonalization cannot take more steps than the smaller dimension.
-/// When that dimension stops it before it reached the accuracy, the solver
-/// repeats it from the projection of the starting vector onto the row
-/// space, from which the vectors span that space at the number of terms.
-/// The C++ version does not: it needs one row and one column more than
-/// stated above, and returns a sum that misses the samples without them.
-/// The projection weights the singular vectors of the matrix by the squares
-/// of its singular values, so a repeated fit loses the terms whose singular
-/// values are below the square root of the working precision, relative to
-/// the largest, where `Esprit` keeps them: four real terms in a window of
-/// four rows are fitted in double precision and not in single precision.
+/// When that dimension stops it before the vectors span the row space, the
+/// solver restarts it from a vector in the row space, from which they span
+/// that space at the number of terms. The C++ version does not: it needs
+/// one row and one column more than stated above, and returns a sum that
+/// misses the samples without them.
 ///
 /// # Reference
 ///
@@ -188,11 +184,13 @@ pub struct FastEsprit<T: Scalar> {
     lanczos: PartialLanczosBidiagonalization<T>,
     /// The starting vector of the solver, of norm one.
     start_vector: Vec<T>,
-    /// Its projection onto the row space of the Hankel matrix of a fit, of
-    /// norm one: the starting vector of the Lanczos bidiagonalization.
+    /// The starting vector of a restarted bidiagonalization, in the row
+    /// space of the Hankel matrix of the fit and of norm one; before the
+    /// restart, the work space of the test whether to restart.
     row_space_start: Vec<T>,
-    /// The product of the Hankel matrix with the starting vector.
-    column_space_start: Vec<T>,
+    /// The sum of the left Lanczos vectors, of norm one: the product of the
+    /// adjoint of the Hankel matrix with it is `row_space_start`.
+    left_start: Vec<T>,
     truncation: SubspaceTruncation<T>,
     prony_roots: PronyRoots<T>,
     /// The samples in the complex type.
@@ -264,7 +262,7 @@ impl<T: Scalar> FastEsprit<T> {
             lanczos: PartialLanczosBidiagonalization::new(rows, cols, nsteps),
             start_vector,
             row_space_start: vec![zero; cols],
-            column_space_start: vec![zero; rows],
+            left_start: vec![zero; rows],
             truncation: SubspaceTruncation {
                 bidiagonal: Vec::new(),
                 singular_values: Vec::new(),
@@ -295,9 +293,9 @@ impl<T: Scalar> FastEsprit<T> {
     /// crate; it is not guaranteed to stay the same across versions.
     ///
     /// A bidiagonalization that a dimension of the Hankel matrix stops
-    /// before it reached the accuracy is repeated from the projection of
-    /// the starting vector onto the row space of the matrix (see the limits
-    /// of the solver).
+    /// before its right vectors span the row space of the matrix is
+    /// restarted from a vector in the row space, which follows from the
+    /// starting vector (see the limits of the solver).
     ///
     /// The Lanczos bidiagonalization sees the samples only through the
     /// products of their Hankel matrix with the starting vector and the
@@ -414,10 +412,7 @@ impl<T: Scalar> FastEsprit<T> {
         eps: Real<T>,
     ) -> Result<ExponentialSum<Complex<Real<T>>>, Error> {
         let Dimensions {
-            rows,
-            cols,
-            max_terms,
-            ..
+            cols, max_terms, ..
         } = self.dimensions;
         let prony_breakdown = Error::NumericalBreakdown {
             stage: Stage::PronyRoots,
@@ -467,38 +462,44 @@ impl<T: Scalar> FastEsprit<T> {
         }
 
         //
-        // A bidiagonalization that a dimension of the Hankel matrix stopped
-        // before it reached the accuracy is repeated from a starting vector
-        // in the row space of the matrix (ADR 0005). From the vector `v` of
-        // the solver, which has a part outside that space, the right Lanczos
-        // vectors span the row space one step after the number of terms of
-        // the samples, a step this matrix has no room for. From `H^H (H v)`
-        // they stay in the row space and span it at that number.
+        // A bidiagonalization that took as many steps as the Hankel matrix
+        // has rows or columns was stopped by the matrix (it stops one step
+        // short of its limit when it reaches the accuracy). From the vector
+        // `v` of the solver, which has a part outside the row space of the
+        // matrix, the right Lanczos vectors span that space one step after
+        // the number of terms of the samples, a step such a matrix may have
+        // no room for. The bidiagonalization is then restarted from a vector
+        // in the row space, from which the right vectors stay in it and
+        // span it at the number of terms (ADR 0005).
         //
-        if !self.lanczos.converged() && self.lanczos.rank() == rows.min(cols) {
-            let par = Par::Seq;
-            // Both products are scaled to norm one, so that the size of the
-            // samples is not squared.
-            self.hankel.apply(
-                ColMut::from_slice_mut(&mut self.column_space_start).as_mat_mut(),
-                ColRef::from_slice(&self.start_vector).as_mat(),
-                par,
-                stack,
-            );
-            let mut in_row_space = normalize(&mut self.column_space_start);
-            if in_row_space {
-                self.hankel.adjoint_apply(
-                    ColMut::from_slice_mut(&mut self.row_space_start).as_mat_mut(),
-                    ColRef::from_slice(&self.column_space_start).as_mat(),
-                    par,
-                    stack,
-                );
-                in_row_space = self.row_space_start.iter().all(|x| x.is_finite())
-                    && normalize(&mut self.row_space_start);
+        if lanczos_spans_too_little(
+            &mut self.lanczos,
+            &self.hankel,
+            eps,
+            &mut self.row_space_start,
+            stack,
+        ) {
+            // `H^H u`, where `u` is the sum of the left Lanczos vectors: a
+            // vector with a part along every direction they found.
+            let p = self.lanczos.p();
+            for (i, u) in self.left_start.iter_mut().enumerate() {
+                *u = (0..p.ncols()).fold(T::zero_impl(), |sum, j| sum + p[(i, j)]);
             }
-            // A projection lost to underflow leaves the first
-            // bidiagonalization in place.
-            if in_row_space {
+            let restarted = self.left_start.iter().all(|x| x.is_finite())
+                && normalize(&mut self.left_start)
+                && {
+                    self.hankel.adjoint_apply(
+                        ColMut::from_slice_mut(&mut self.row_space_start).as_mat_mut(),
+                        ColRef::from_slice(&self.left_start).as_mat(),
+                        Par::Seq,
+                        stack,
+                    );
+                    self.row_space_start.iter().all(|x| x.is_finite())
+                        && normalize(&mut self.row_space_start)
+                };
+            // A vector that overflowed, or underflowed to zero, leaves the
+            // first bidiagonalization in place.
+            if restarted {
                 self.lanczos
                     .compute(&self.hankel, eps, &self.row_space_start, stack);
             }
@@ -685,6 +686,41 @@ fn default_start_vector<T: Scalar>(len: usize) -> Vec<T> {
             T::from_re_im(re, im)
         })
         .collect()
+}
+
+/// Whether the right vectors of a finished bidiagonalization of `hankel`
+/// may not span the row space of the matrix, although the bidiagonalization
+/// took all the steps the matrix allows: as many as it has rows or columns.
+///
+/// With as many steps as columns the right vectors span every vector, the
+/// row space and a part outside it, and are of no use to the Prony roots.
+/// With as many steps as rows, and more columns, they span the row space
+/// when the step that would follow has a coefficient $\\beta$ within the
+/// accuracy `eps`, by the stopping test of the bidiagonalization. `work`
+/// holds one entry per column.
+fn lanczos_spans_too_little<T: Scalar>(
+    lanczos: &mut PartialLanczosBidiagonalization<T>,
+    hankel: &HankelOperator<T>,
+    eps: Real<T>,
+    work: &mut [T],
+    stack: &mut MemStack,
+) -> bool {
+    let (rows, cols) = (hankel.nrows(), hankel.ncols());
+    if lanczos.rank() < rows.min(cols) {
+        return false;
+    }
+    if rows >= cols {
+        return true;
+    }
+    let next_beta = lanczos.next_beta(hankel, work, stack);
+    let norm2 = lanczos
+        .alpha()
+        .iter()
+        .chain(lanczos.beta())
+        .fold(next_beta * next_beta, |sum, &x| sum + x * x);
+    // A coefficient that is not finite does not span the row space either.
+    let spans_row_space = next_beta * next_beta <= eps * eps * norm2;
+    !spans_row_space
 }
 
 /// Scales the finite vector `v` to norm one; `false`, with `v` unchanged,

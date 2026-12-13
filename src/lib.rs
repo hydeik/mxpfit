@@ -226,7 +226,7 @@
 //!    the Lanczos bidiagonalization of the C++ version ran out of steps
 //!    before its right vectors spanned the row space of the matrix, and
 //!    the fit missed the samples without a sign of it. [`FastEsprit`]
-//!    repeats such a bidiagonalization from a starting vector in the row
+//!    restarts such a bidiagonalization from a starting vector in the row
 //!    space and fits the samples, as [`Esprit`] does (ADR 0005). Every
 //!    other fit takes the path of the C++ version.
 //! 5. **Validation and errors.** The C++ version checked its input with
@@ -336,9 +336,7 @@
 //!   with fewer than $M$ rows (`window_len`) or fewer than $M + 1$ columns
 //!   (`n_samples - window_len + 1`) for samples of $M$ terms. A fit with
 //!   them is an `Ok` that misses the samples, or
-//!   [`Error::NumericalBreakdown`]. With exactly that many rows or columns
-//!   the fast method fits fewer terms than the plain one when their
-//!   singular values are far apart; see the limits of [`FastEsprit`].
+//!   [`Error::NumericalBreakdown`]; see the limits of [`FastEsprit`].
 //! - **Real scalars in a truncation.** The method takes the square roots of
 //!   the weights: a sum with a real scalar must have non-negative weights. A
 //!   real-valued sum with a negative weight, and any fit, is truncated with

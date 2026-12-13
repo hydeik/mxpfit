@@ -496,24 +496,27 @@ fn repeated_fits_allocate_nothing_beyond_the_returned_sum<T: FitScalar>() {
     }
 }
 
-/// The same for a fit whose bidiagonalization is repeated from a starting
-/// vector in the row space of the Hankel matrix (ADR 0005): a window of
-/// fewer rows than the samples have terms stops the first one.
+/// The same for a fit whose bidiagonalization is restarted from the row
+/// space of the Hankel matrix (ADR 0005): two modes in a window of two
+/// rows, which only a restarted fit gets right.
 fn a_fit_restarted_in_the_row_space_allocates_nothing_beyond_the_returned_sum<T: FitScalar>() {
-    let n = 256;
-    let window_len = 2;
+    let (n, window_len) = (64, 2);
     let grid = Grid {
-        x0: T::real_from_f64(0.25),
-        delta: T::real_from_f64(0.5),
+        x0: T::real_from_f64(0.0),
+        delta: T::real_from_f64(1.0),
     };
     let eps = T::real_from_f64(accuracy::<T>());
-    let samples = noisy_samples::<T>(n, 0.0);
-    let mut solver = FastEsprit::<T>::new(n, window_len, window_len).unwrap();
+    let wide: Vec<C64> = (0..n)
+        .map(|k| C64::new(0.5f64.powi(k) + 0.9f64.powi(k), 0.0))
+        .collect();
+    let samples: Vec<T> = wide.iter().map(|&x| T::from_c64(x)).collect();
+    let mut solver = FastEsprit::<T>::new(n as usize, window_len, window_len).unwrap();
     let first = solver.fit(&samples, grid, eps).unwrap();
-    // The premises of the count: the window stopped the bidiagonalization,
-    // and the weights come from the iteration.
+    // The premises of the count: the fit was restarted, and its weights
+    // come from the iteration.
+    let error = max_difference(&T::widen(&first).on_grid(n as usize, 0.0, 1.0), &wide);
+    assert!(error <= 100.0 * accuracy::<T>(), "{}: {error:e}", T::TAG);
     let info = *solver.last_fit().unwrap();
-    assert_eq!(info.lanczos_rank, window_len, "{}", T::TAG);
     assert!(
         matches!(info.weights_solve, WeightsSolve::Iterative { .. }),
         "{}: {info:?}",
@@ -529,10 +532,22 @@ fn a_fit_restarted_in_the_row_space_allocates_nothing_beyond_the_returned_sum<T:
 }
 
 #[test]
-fn a_fit_restarted_in_the_row_space_allocates_nothing_beyond_the_returned_sum_in_all_scalars() {
+fn a_fit_restarted_in_the_row_space_allocates_nothing_beyond_the_returned_sum_f32() {
     a_fit_restarted_in_the_row_space_allocates_nothing_beyond_the_returned_sum::<f32>();
+}
+
+#[test]
+fn a_fit_restarted_in_the_row_space_allocates_nothing_beyond_the_returned_sum_c32() {
     a_fit_restarted_in_the_row_space_allocates_nothing_beyond_the_returned_sum::<Complex<f32>>();
+}
+
+#[test]
+fn a_fit_restarted_in_the_row_space_allocates_nothing_beyond_the_returned_sum_f64() {
     a_fit_restarted_in_the_row_space_allocates_nothing_beyond_the_returned_sum::<f64>();
+}
+
+#[test]
+fn a_fit_restarted_in_the_row_space_allocates_nothing_beyond_the_returned_sum_c64() {
     a_fit_restarted_in_the_row_space_allocates_nothing_beyond_the_returned_sum::<Complex<f64>>();
 }
 
