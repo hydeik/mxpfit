@@ -26,8 +26,6 @@
 //!
 //! The first column of $Q$, the starting vector, is an input (ADR 0001): the
 //! oracle draws it at random.
-// The kernel has no user in the crate until fast ESPRIT is ported.
-#![cfg_attr(not(test), allow(dead_code))]
 
 use faer::dyn_stack::{MemStack, StackReq};
 use faer::linalg::matmul::matmul;
@@ -199,11 +197,13 @@ impl<T: Scalar> PartialLanczosBidiagonalization<T> {
 
     /// The estimate of `||A - P B Q^H||_F^2 / ||A||_F^2` of the last step
     /// taken; zero if none was taken beyond the first.
+    #[cfg(test)]
     pub(crate) fn error(&self) -> Real<T> {
         self.error
     }
 
     /// The left Lanczos vectors: the `nrows x rank` matrix `P`.
+    #[cfg(test)]
     pub(crate) fn p(&self) -> MatRef<'_, T> {
         MatRef::from_column_major_slice(&self.p[..self.nrows * self.rank], self.nrows, self.rank)
     }
@@ -274,12 +274,12 @@ mod tests {
 
     use super::*;
     use crate::fixtures;
-    use crate::hankel::{FftScalar, HankelOperator};
+    use crate::hankel::HankelOperator;
 
     type C64 = Complex<f64>;
 
     /// A scalar of the tests: read from a fixture, widened for comparison.
-    trait TestScalar: FftScalar {
+    trait TestScalar: Scalar {
         /// Suffix of the fixture files of the scalar.
         const TAG: &'static str;
         const EPSILON: f64;

@@ -23,11 +23,8 @@
 //! also for real samples, so a fit calls it in the complex type, with the
 //! samples cast.
 
-// The fits that call the kernel are not ported yet.
-#![allow(dead_code)]
-
 use faer::diag::DiagMut;
-use faer::dyn_stack::{MemBuffer, MemStack, StackReq};
+use faer::dyn_stack::{MemStack, StackReq};
 use faer::linalg::householder::{
     apply_block_householder_sequence_transpose_on_the_left_in_place_scratch,
     apply_block_householder_sequence_transpose_on_the_left_in_place_with_conj,
@@ -36,11 +33,12 @@ use faer::linalg::qr::col_pivoting::factor as col_piv_qr;
 use faer::linalg::qr::no_pivoting::factor as householder;
 use faer::linalg::svd::{self, ComputeSvdVectors};
 use faer::matrix_free::{BiLinOp, LinOp};
-use faer::{ColMut, ColRef, Conj, Mat, MatMut, MatRef, Par};
+use faer::{ColMut, ColRef, Conj, MatMut, MatRef, Par};
 use num_traits::{Float, NumCast};
 
 use crate::error::{Error, Stage};
 use crate::scalar::{Field, Real, Scalar};
+use crate::scratch::{Scratch, refill};
 
 /// The real number `value` in the real type of the scalar `T`.
 fn real_of<T: Scalar>(value: usize) -> Real<T> {
@@ -169,16 +167,41 @@ impl<T: Scalar> BiLinOp<T> for Vandermonde<'_, T> {
 /// The factorization $V^H V = L D L^H$ of the Gramian of a Vandermonde
 /// matrix, with $L$ unit lower triangular and $D$ diagonal: the
 /// preconditioner of the conjugate gradient iteration.
+///
+/// The value owns its storage and the work vectors of the factorization;
+/// [`factorize`](Self::factorize) reuses them.
+#[derive(Debug)]
 pub(crate) struct GramianLdlt<T> {
     n: usize,
     /// Column-major; the diagonal holds `D`, the strict lower triangle `L`.
     ldlt: Vec<T>,
     /// The inverses of the diagonal entries; one for an entry that is zero.
     inverse_diagonal: Vec<T>,
+    /// The generators of the displacement of the Gramian.
+    generators: [Vec<T>; 4],
 }
 
 impl<T: Scalar> GramianLdlt<T> {
+    /// The factorization of the empty matrix; nothing is allocated.
+    pub(crate) fn empty() -> Self {
+        Self {
+            n: 0,
+            ldlt: Vec::new(),
+            inverse_diagonal: Vec::new(),
+            generators: [Vec::new(), Vec::new(), Vec::new(), Vec::new()],
+        }
+    }
+
     /// Factorizes the Gramian of the matrix with `rows` rows in `roots`.
+    #[cfg(test)]
+    pub(crate) fn new(rows: usize, roots: &[T]) -> Self {
+        let mut factorization = Self::empty();
+        factorization.factorize(rows, roots);
+        factorization
+    }
+
+    /// Factorizes the Gramian of the matrix with `rows` rows in `roots`,
+    /// in the storage of this value.
     ///
     /// Port of `cholesky_vandermonde_gramian` and of
     /// `VandermondePreconditioner::factorize`: Algorithm C of Demeure (1989),
@@ -190,7 +213,7 @@ impl<T: Scalar> GramianLdlt<T> {
     /// $\sigma_k^2 = h_{kk} - \sum_{j<k} |L_{kj}|^2 \sigma_j^2$, with
     /// $h_{kk}$ the diagonal entry of the Gramian: the quotient the algorithm
     /// takes otherwise is rounding noise on and next to the unit circle.
-    pub(crate) fn new(rows: usize, roots: &[T]) -> Self {
+    pub(crate) fn factorize(&mut self, rows: usize, roots: &[T]) {
         let z = roots;
         let (m, n) = (rows, z.len());
         let one = T::one_impl();
@@ -207,14 +230,17 @@ impl<T: Scalar> GramianLdlt<T> {
             }
         };
 
-        let mut ldlt = vec![T::zero_impl(); n * n];
-        let mut inverse_diagonal = vec![one; n];
+        self.n = n;
+        let Self {
+            ldlt,
+            inverse_diagonal,
+            generators: [y1, y2, x1, x2],
+            ..
+        } = self;
+        refill(ldlt, n * n, T::zero_impl());
+        refill(inverse_diagonal, n, one);
         if n == 0 {
-            return Self {
-                n,
-                ldlt,
-                inverse_diagonal,
-            };
+            return;
         }
         let at = |i: usize, j: usize| i + j * n;
 
@@ -224,14 +250,15 @@ impl<T: Scalar> GramianLdlt<T> {
         for (j, b) in ldlt[..n].iter_mut().enumerate().skip(1) {
             *b = div(gramian(j, 0), sigma2);
         }
-        let mut y1: Vec<T> = ldlt[..n].iter().map(|&b| one - b).collect();
-        let mut y2: Vec<T> = z.iter().map(|x| x.conj().powf(m_real)).collect();
-        let mut x1: Vec<T> = z.iter().map(|x| div(one, x.conj())).collect();
-        let mut x2: Vec<T> = z
-            .iter()
-            .map(|x| -x.conj().powf(m_real - real_one))
-            .collect();
-        for v in [&mut y2, &mut x1, &mut x2] {
+        y1.clear();
+        y1.extend(ldlt[..n].iter().map(|&b| one - b));
+        y2.clear();
+        y2.extend(z.iter().map(|x| x.conj().powf(m_real)));
+        x1.clear();
+        x1.extend(z.iter().map(|x| div(one, x.conj())));
+        x2.clear();
+        x2.extend(z.iter().map(|x| -x.conj().powf(m_real - real_one)));
+        for v in [&mut *y2, &mut *x1, &mut *x2] {
             let head = v[0];
             for (value, &b) in v.iter_mut().zip(&ldlt[..n]) {
                 *value -= head * b;
@@ -272,11 +299,6 @@ impl<T: Scalar> GramianLdlt<T> {
                 *inverse = div(one, d);
             }
         }
-        Self {
-            n,
-            ldlt,
-            inverse_diagonal,
-        }
     }
 
     /// The entry `(i, j)`, `i > j`, of `L`.
@@ -285,6 +307,7 @@ impl<T: Scalar> GramianLdlt<T> {
     }
 
     /// The entry `j` of `D`.
+    #[cfg(test)]
     fn d(&self, j: usize) -> T {
         self.ldlt[j + j * self.n]
     }
@@ -316,6 +339,7 @@ impl<T: Scalar> GramianLdlt<T> {
 }
 
 /// The outcome of the conjugate gradient iteration.
+#[cfg(test)]
 #[derive(Clone, Debug)]
 pub(crate) struct Iteration<T: Scalar> {
     /// The last iterate.
@@ -323,15 +347,12 @@ pub(crate) struct Iteration<T: Scalar> {
     /// The number of completed iterations; zero when the first step, a solve
     /// of the normal equations with the preconditioner, was accepted.
     pub(crate) iterations: usize,
-    /// The error estimate: the norm of the residual of the normal equations
-    /// relative to that of their right-hand side. NaN when the iteration
-    /// broke down.
-    pub(crate) error: Real<T>,
     /// Whether the error estimate reached the tolerance.
     pub(crate) converged: bool,
 }
 
 /// The outcome of the dense solve.
+#[cfg(test)]
 #[derive(Clone, Debug)]
 pub(crate) struct DenseSolution<T> {
     /// The minimum-norm least-squares solution in the retained singular
@@ -357,6 +378,7 @@ pub(crate) enum WeightsPath {
 }
 
 /// The weights of a fit and the path that produced them.
+#[cfg(test)]
 #[derive(Clone, Debug)]
 pub(crate) struct WeightsSolution<T> {
     /// The weights, in the order of the roots.
@@ -365,53 +387,189 @@ pub(crate) struct WeightsSolution<T> {
     pub(crate) path: WeightsPath,
 }
 
-/// Solves the Vandermonde system in `roots` for the weights in the
-/// least-squares sense: the conjugate gradient iteration with tolerance `eps`
-/// and at most `max_iterations` iterations, and the dense solve when it does
-/// not converge.
+/// The storage of a weights solve, kept by a solver between its fits.
 ///
-/// Port of `solve_overdetermined_vandermonde`. Fails with
-/// [`Error::NoConvergence`] at the stage [`Stage::Weights`] when the singular
-/// value decomposition of the dense solve does not converge.
+/// Every buffer grows to the size the largest solve so far needed and is
+/// kept, so that a solve of a size seen before allocates nothing. The dense
+/// solve has buffers of its own, which stay empty until it is first taken.
+#[derive(Debug)]
+pub(crate) struct WeightsWorkspace<T: Scalar> {
+    /// The weights of the last solve.
+    weights: Vec<T>,
+    gramian: GramianLdlt<T>,
+    iteration: IterationWork<T>,
+    dense: DenseWork<T>,
+    scratch: Scratch,
+}
+
+/// The vectors of the conjugate gradient iteration.
+#[derive(Debug)]
+struct IterationWork<T> {
+    residual: Vec<T>,
+    normal_residual: Vec<T>,
+    p: Vec<T>,
+    z: Vec<T>,
+    tmp: Vec<T>,
+}
+
+/// The matrices and vectors of the dense solve.
+#[derive(Debug)]
+struct DenseWork<T> {
+    /// The Vandermonde matrix, then its QR factorization; column-major.
+    qr: Vec<T>,
+    q_coeff: Vec<T>,
+    perm: Vec<usize>,
+    perm_inv: Vec<usize>,
+    c: Vec<T>,
+    r: Vec<T>,
+    s: Vec<T>,
+    u: Vec<T>,
+    w: Vec<T>,
+    y: Vec<T>,
+}
+
+impl<T: Scalar> WeightsWorkspace<T> {
+    /// An empty workspace; nothing is allocated.
+    pub(crate) fn new() -> Self {
+        Self {
+            weights: Vec::new(),
+            gramian: GramianLdlt::empty(),
+            iteration: IterationWork {
+                residual: Vec::new(),
+                normal_residual: Vec::new(),
+                p: Vec::new(),
+                z: Vec::new(),
+                tmp: Vec::new(),
+            },
+            dense: DenseWork {
+                qr: Vec::new(),
+                q_coeff: Vec::new(),
+                perm: Vec::new(),
+                perm_inv: Vec::new(),
+                c: Vec::new(),
+                r: Vec::new(),
+                s: Vec::new(),
+                u: Vec::new(),
+                w: Vec::new(),
+                y: Vec::new(),
+            },
+            scratch: Scratch::new(),
+        }
+    }
+
+    /// The weights of the last solve, in the order of its roots.
+    pub(crate) fn weights(&self) -> &[T] {
+        &self.weights
+    }
+
+    /// Solves the Vandermonde system in `roots` for the weights in the
+    /// least-squares sense: the conjugate gradient iteration with tolerance
+    /// `eps` and at most `max_iterations` iterations, and the dense solve
+    /// when it does not converge. The weights are left in
+    /// [`weights`](Self::weights).
+    ///
+    /// Port of `solve_overdetermined_vandermonde`. Fails with
+    /// [`Error::NoConvergence`] at the stage [`Stage::Weights`] when the
+    /// singular value decomposition of the dense solve does not converge.
+    pub(crate) fn solve(
+        &mut self,
+        roots: &[T],
+        rhs: &[T],
+        eps: Real<T>,
+        max_iterations: usize,
+    ) -> Result<WeightsPath, Error> {
+        let iteration = self.conjugate_gradient(roots, rhs, eps, max_iterations);
+        if iteration.converged {
+            return Ok(WeightsPath::ConjugateGradient {
+                iterations: iteration.iterations,
+            });
+        }
+        let rank = self.dense_solve(roots, rhs)?;
+        Ok(WeightsPath::Dense { rank })
+    }
+
+    /// The conjugate gradient iteration for the weights, preconditioned with
+    /// the factorization of the Gramian. The last iterate is left in
+    /// [`weights`](Self::weights).
+    pub(crate) fn conjugate_gradient(
+        &mut self,
+        roots: &[T],
+        rhs: &[T],
+        eps: Real<T>,
+        max_iterations: usize,
+    ) -> IterationOutcome {
+        let vandermonde = Vandermonde::new(rhs.len(), roots);
+        self.gramian.factorize(rhs.len(), roots);
+        let preconditioner = &self.gramian;
+        cgls(
+            &vandermonde,
+            |x| preconditioner.solve_in_place(x),
+            rhs,
+            eps,
+            max_iterations,
+            &mut self.weights,
+            &mut self.iteration,
+            &mut self.scratch,
+        )
+    }
+
+    /// The dense solve for the weights, which are left in
+    /// [`weights`](Self::weights); returns the number of singular values
+    /// retained. See [`dense_solve`].
+    pub(crate) fn dense_solve(&mut self, roots: &[T], rhs: &[T]) -> Result<usize, Error> {
+        dense_solve_in(
+            roots,
+            rhs,
+            &mut self.weights,
+            &mut self.dense,
+            &mut self.scratch,
+        )
+    }
+}
+
+/// How the conjugate gradient iteration ended.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct IterationOutcome {
+    /// The number of completed iterations.
+    pub(crate) iterations: usize,
+    /// Whether the error estimate reached the tolerance.
+    pub(crate) converged: bool,
+}
+
+/// Solves the Vandermonde system in `roots` for the weights in the
+/// least-squares sense, in a workspace of its own; see
+/// [`WeightsWorkspace::solve`].
+#[cfg(test)]
 pub(crate) fn solve_weights<T: Scalar>(
     roots: &[T],
     rhs: &[T],
     eps: Real<T>,
     max_iterations: usize,
 ) -> Result<WeightsSolution<T>, Error> {
-    let iteration = conjugate_gradient(roots, rhs, eps, max_iterations);
-    if iteration.converged {
-        return Ok(WeightsSolution {
-            weights: iteration.weights,
-            path: WeightsPath::ConjugateGradient {
-                iterations: iteration.iterations,
-            },
-        });
-    }
-    let dense = dense_solve(roots, rhs)?;
+    let mut workspace = WeightsWorkspace::new();
+    let path = workspace.solve(roots, rhs, eps, max_iterations)?;
     Ok(WeightsSolution {
-        weights: dense.weights,
-        path: WeightsPath::Dense { rank: dense.rank },
+        weights: workspace.weights,
+        path,
     })
 }
 
-/// The conjugate gradient iteration for the weights, preconditioned with the
-/// factorization of the Gramian.
+/// The conjugate gradient iteration for the weights, in a workspace of its
+/// own; see [`WeightsWorkspace::conjugate_gradient`].
+#[cfg(test)]
 pub(crate) fn conjugate_gradient<T: Scalar>(
     roots: &[T],
     rhs: &[T],
     eps: Real<T>,
     max_iterations: usize,
 ) -> Iteration<T> {
-    let vandermonde = Vandermonde::new(rhs.len(), roots);
-    let preconditioner = GramianLdlt::new(rhs.len(), roots);
-    cgls(
-        &vandermonde,
-        |x| preconditioner.solve_in_place(x),
-        rhs,
-        eps,
-        max_iterations,
-    )
+    let mut workspace = WeightsWorkspace::new();
+    let outcome = workspace.conjugate_gradient(roots, rhs, eps, max_iterations);
+    Iteration {
+        weights: workspace.weights,
+        iterations: outcome.iterations,
+        converged: outcome.converged,
+    }
 }
 
 /// The sum of the squared moduli of the entries.
@@ -434,55 +592,65 @@ fn real_dot<T: Scalar>(a: &[T], b: &[T]) -> Real<T> {
 
 /// The conjugate gradient iteration on the normal equations
 /// `A^H A x = A^H rhs` from a zero initial guess, with the preconditioner
-/// `precondition` (`x <- M^{-1} x` for `M` close to `A^H A`).
+/// `precondition` (`x <- M^{-1} x` for `M` close to `A^H A`). The iterate is
+/// `x`.
 ///
 /// Port of Eigen's `least_square_conjugate_gradient` and of the verdict of
 /// `LeastSquaresConjugateGradient`: converged when the error estimate is at
 /// most `tolerance`, so that an estimate that is NaN counts as a failure.
+#[allow(clippy::too_many_arguments)]
 fn cgls<T: Scalar, A: BiLinOp<T>>(
     a: &A,
     precondition: impl Fn(&mut [T]),
     rhs: &[T],
     tolerance: Real<T>,
     max_iterations: usize,
-) -> Iteration<T> {
+    x: &mut Vec<T>,
+    work: &mut IterationWork<T>,
+    scratch: &mut Scratch,
+) -> IterationOutcome {
     let (m, n) = (a.nrows(), a.ncols());
     let par = Par::Seq;
-    let mut buffer = MemBuffer::new(
+    let stack = scratch.stack(
         a.apply_scratch(1, par)
             .or(a.transpose_apply_scratch(1, par)),
     );
-    let mut apply = |x: &[T], out: &mut [T]| {
+    let apply = |x: &[T], out: &mut [T], stack: &mut MemStack| {
         a.apply(
             ColMut::from_slice_mut(out).as_mat_mut(),
             ColRef::from_slice(x).as_mat(),
             par,
-            MemStack::new(&mut buffer),
+            stack,
         );
     };
-    let mut adjoint_buffer = MemBuffer::new(a.transpose_apply_scratch(1, par));
-    let mut apply_adjoint = |x: &[T], out: &mut [T]| {
+    let apply_adjoint = |x: &[T], out: &mut [T], stack: &mut MemStack| {
         a.adjoint_apply(
             ColMut::from_slice_mut(out).as_mat_mut(),
             ColRef::from_slice(x).as_mat(),
             par,
-            MemStack::new(&mut adjoint_buffer),
+            stack,
         );
     };
     let zero = <Real<T> as num_traits::Zero>::zero();
+    let IterationWork {
+        residual,
+        normal_residual,
+        p,
+        z,
+        tmp,
+    } = work;
 
     // With the zero initial guess the residual is the right-hand side.
-    let mut x = vec![T::zero_impl(); n];
-    let mut residual = rhs.to_vec();
-    let mut normal_residual = vec![T::zero_impl(); n];
-    apply_adjoint(&residual, &mut normal_residual);
+    refill(x, n, T::zero_impl());
+    residual.clear();
+    residual.extend_from_slice(rhs);
+    refill(normal_residual, n, T::zero_impl());
+    apply_adjoint(residual, normal_residual, stack);
 
-    let rhs_norm2 = squared_norm(&normal_residual);
+    let rhs_norm2 = squared_norm(normal_residual);
     if rhs_norm2 == zero {
-        return Iteration {
-            weights: x,
+        return IterationOutcome {
             iterations: 0,
-            error: zero,
             converged: true,
         };
     }
@@ -490,45 +658,44 @@ fn cgls<T: Scalar, A: BiLinOp<T>>(
     let mut residual_norm2 = rhs_norm2;
     let mut iterations = 0;
     if residual_norm2 >= threshold {
-        let mut p = normal_residual.clone();
-        precondition(&mut p);
-        let mut z = vec![T::zero_impl(); n];
-        let mut tmp = vec![T::zero_impl(); m];
-        let mut abs_new = real_dot(&normal_residual, &p);
+        p.clear();
+        p.extend_from_slice(normal_residual);
+        precondition(p);
+        refill(z, n, T::zero_impl());
+        refill(tmp, m, T::zero_impl());
+        let mut abs_new = real_dot(normal_residual, p);
         while iterations < max_iterations {
-            apply(&p, &mut tmp);
+            apply(p, tmp, stack);
             // A scalar of type `T` in the oracle, so the products below are
             // products of two scalars.
-            let alpha = T::from_real(abs_new / squared_norm(&tmp));
-            for (xj, &pj) in x.iter_mut().zip(&p) {
+            let alpha = T::from_real(abs_new / squared_norm(tmp));
+            for (xj, &pj) in x.iter_mut().zip(p.iter()) {
                 *xj += alpha * pj;
             }
-            for (rj, &tj) in residual.iter_mut().zip(&tmp) {
+            for (rj, &tj) in residual.iter_mut().zip(tmp.iter()) {
                 *rj -= alpha * tj;
             }
-            apply_adjoint(&residual, &mut normal_residual);
+            apply_adjoint(residual, normal_residual, stack);
 
-            residual_norm2 = squared_norm(&normal_residual);
+            residual_norm2 = squared_norm(normal_residual);
             if residual_norm2 < threshold {
                 break;
             }
 
-            z.copy_from_slice(&normal_residual);
-            precondition(&mut z);
+            z.copy_from_slice(normal_residual);
+            precondition(z);
             let abs_old = abs_new;
-            abs_new = real_dot(&normal_residual, &z);
+            abs_new = real_dot(normal_residual, z);
             let beta = abs_new / abs_old;
-            for (pj, &zj) in p.iter_mut().zip(&z) {
+            for (pj, &zj) in p.iter_mut().zip(z.iter()) {
                 *pj = zj + pj.mul_real(beta);
             }
             iterations += 1;
         }
     }
     let error = Float::sqrt(residual_norm2 / rhs_norm2);
-    Iteration {
-        weights: x,
+    IterationOutcome {
         iterations,
-        error,
         converged: error <= tolerance,
     }
 }
@@ -543,35 +710,64 @@ fn cgls<T: Scalar, A: BiLinOp<T>>(
 /// values to high relative accuracy; see ADR 0004. Fails with
 /// [`Error::NoConvergence`] at the stage [`Stage::Weights`] when the singular
 /// value decomposition does not converge.
+#[cfg(test)]
 pub(crate) fn dense_solve<T: Scalar>(roots: &[T], rhs: &[T]) -> Result<DenseSolution<T>, Error> {
+    let mut workspace = WeightsWorkspace::new();
+    let rank = workspace.dense_solve(roots, rhs)?;
+    Ok(DenseSolution {
+        weights: workspace.weights,
+        rank,
+    })
+}
+
+/// The dense solve in the storage `work`; the solution is written to
+/// `weights` and the number of singular values retained is returned.
+fn dense_solve_in<T: Scalar>(
+    roots: &[T],
+    rhs: &[T],
+    weights: &mut Vec<T>,
+    work: &mut DenseWork<T>,
+    scratch: &mut Scratch,
+) -> Result<usize, Error> {
     let (m, n) = (rhs.len(), roots.len());
     let size = m.min(n);
     let par = Par::Seq;
+    let zero = T::zero_impl();
+    refill(weights, n, zero);
     if size == 0 {
-        return Ok(DenseSolution {
-            weights: vec![T::zero_impl(); n],
-            rank: 0,
-        });
+        return Ok(0);
     }
+    let DenseWork {
+        qr,
+        q_coeff,
+        perm,
+        perm_inv,
+        c,
+        r,
+        s,
+        u,
+        w,
+        y,
+    } = work;
 
     // The matrix, by running powers as `VandermondeMatrix::toDenseMatrix`.
-    let mut qr = Mat::<T>::zeros(m, n);
-    for (j, &z) in roots.iter().enumerate() {
+    refill(qr, m * n, zero);
+    for (column, &z) in qr.chunks_exact_mut(m).zip(roots) {
         let mut power = T::one_impl();
-        qr[(0, j)] = power;
-        for i in 1..m {
+        column[0] = power;
+        for entry in &mut column[1..] {
             power *= z;
-            qr[(i, j)] = power;
+            *entry = power;
         }
     }
 
     // V P = Q R
     let block_size = householder::recommended_block_size::<T>(m, n);
-    let mut q_coeff = Mat::<T>::zeros(block_size, size);
-    let mut perm = vec![0usize; n];
-    let mut perm_inv = vec![0usize; n];
+    refill(q_coeff, block_size * size, zero);
+    refill(perm, n, 0);
+    refill(perm_inv, n, 0);
     let svd_vectors = ComputeSvdVectors::Thin;
-    let mut buffer = MemBuffer::new(StackReq::any_of(&[
+    let stack = scratch.stack(StackReq::any_of(&[
         col_piv_qr::qr_in_place_scratch::<usize, T>(m, n, block_size, par, Default::default()),
         apply_block_householder_sequence_transpose_on_the_left_in_place_scratch::<T>(
             m, block_size, 1,
@@ -579,45 +775,45 @@ pub(crate) fn dense_solve<T: Scalar>(roots: &[T], rhs: &[T]) -> Result<DenseSolu
         svd::svd_scratch::<T>(size, n, svd_vectors, svd_vectors, par, Default::default()),
     ]));
     col_piv_qr::qr_in_place(
-        qr.as_mut(),
-        q_coeff.as_mut(),
-        &mut perm,
-        &mut perm_inv,
+        MatMut::from_column_major_slice_mut(qr, m, n),
+        MatMut::from_column_major_slice_mut(q_coeff, block_size, size),
+        perm,
+        perm_inv,
         par,
-        MemStack::new(&mut buffer),
+        stack,
         Default::default(),
     );
 
     // c <- Q^H rhs; its first `size` entries are the right-hand side of the
     // triangular system.
-    let mut c = rhs.to_vec();
+    c.clear();
+    c.extend_from_slice(rhs);
     apply_block_householder_sequence_transpose_on_the_left_in_place_with_conj(
-        qr.as_ref().get(.., ..size),
-        q_coeff.as_ref(),
+        MatRef::from_column_major_slice(&qr[..m * size], m, size),
+        MatRef::from_column_major_slice(q_coeff, block_size, size),
         Conj::Yes,
-        ColMut::from_slice_mut(&mut c).as_mat_mut(),
+        ColMut::from_slice_mut(c).as_mat_mut(),
         par,
-        MemStack::new(&mut buffer),
+        stack,
     );
 
     // R = U S W^H
-    let r = Mat::<T>::from_fn(
-        size,
-        n,
-        |i, j| {
-            if i <= j { qr[(i, j)] } else { T::zero_impl() }
-        },
-    );
-    let mut s = vec![T::zero_impl(); size];
-    let mut u = Mat::<T>::zeros(size, size);
-    let mut w = Mat::<T>::zeros(n, size);
+    refill(r, size * n, zero);
+    for j in 0..n {
+        for i in 0..size.min(j + 1) {
+            r[i + j * size] = qr[i + j * m];
+        }
+    }
+    refill(s, size, zero);
+    refill(u, size * size, zero);
+    refill(w, n * size, zero);
     svd::svd(
-        r.as_ref(),
-        DiagMut::from_slice_mut(&mut s),
-        Some(u.as_mut()),
-        Some(w.as_mut()),
+        MatRef::from_column_major_slice(r, size, n),
+        DiagMut::from_slice_mut(s),
+        Some(MatMut::from_column_major_slice_mut(u, size, size)),
+        Some(MatMut::from_column_major_slice_mut(w, n, size)),
         par,
-        MemStack::new(&mut buffer),
+        stack,
         Default::default(),
     )
     .map_err(|_| Error::NoConvergence {
@@ -638,26 +834,26 @@ pub(crate) fn dense_solve<T: Scalar>(roots: &[T], rhs: &[T]) -> Result<DenseSolu
 
     // y = W_r S_r^{-1} U_r^H c, then the columns back in their order:
     // column j of `V P` is column `perm[j]` of `V`.
-    let mut y = vec![T::zero_impl(); n];
+    refill(y, n, zero);
     for k in 0..rank {
-        let mut t = T::zero_impl();
+        let mut t = zero;
         for i in 0..size {
-            t += u[(i, k)].conj() * c[i];
+            t += u[i + k * size].conj() * c[i];
         }
         let t = t.mul_real(<Real<T> as num_traits::One>::one() / singular_value(k));
         for (j, yj) in y.iter_mut().enumerate() {
-            *yj += w[(j, k)] * t;
+            *yj += w[j + k * n] * t;
         }
     }
-    let mut weights = vec![T::zero_impl(); n];
     for (j, &yj) in y.iter().enumerate() {
         weights[perm[j]] = yj;
     }
-    Ok(DenseSolution { weights, rank })
+    Ok(rank)
 }
 
 #[cfg(test)]
 mod tests {
+    use faer::dyn_stack::MemBuffer;
     use num_complex::Complex;
 
     use super::*;
@@ -991,6 +1187,50 @@ mod tests {
     #[test]
     fn the_dense_solve_recovers_known_weights_in_all_scalars() {
         in_all_scalars!(the_dense_solve_recovers_known_weights);
+    }
+
+    fn a_repeated_solve_in_one_workspace_allocates_nothing<T: TestScalar>() {
+        let roots = T::roots_of_modulus(0.9);
+        let expected = known_weights::<T>(roots.len());
+        let rhs = samples(ROWS, &roots, &expected);
+        let mut workspace = WeightsWorkspace::<T>::new();
+        let first = workspace
+            .solve(&roots, &rhs, tolerance::<T>(), 100)
+            .unwrap();
+        let weights = workspace.weights().to_vec();
+        assert!(matches!(first, WeightsPath::ConjugateGradient { .. }));
+
+        let mut path = None;
+        let allocations = crate::allocations::count(|| {
+            path = Some(workspace.solve(&roots, &rhs, tolerance::<T>(), 100));
+        });
+
+        assert_eq!(allocations, 0, "{}", T::NAME);
+        assert_eq!(path.unwrap().unwrap(), first);
+        assert_eq!(workspace.weights(), &weights[..]);
+        // A smaller system fits in the storage of the larger one.
+        let allocations = crate::allocations::count(|| {
+            let _ = workspace.solve(&roots[..2], &rhs[..50], tolerance::<T>(), 100);
+        });
+        assert_eq!(allocations, 0, "{}", T::NAME);
+
+        // The dense solve reuses the storage of the workspace as well, and
+        // gives the same weights again. It is not free of allocations: the
+        // matrix products inside the QR factorization and the singular value
+        // decomposition of faer allocate packing buffers of their own.
+        let dense = workspace.solve(&roots, &rhs, tolerance::<T>(), 0).unwrap();
+        let weights = workspace.weights().to_vec();
+        assert_eq!(dense, WeightsPath::Dense { rank: roots.len() });
+        assert_eq!(
+            workspace.solve(&roots, &rhs, tolerance::<T>(), 0).unwrap(),
+            dense
+        );
+        assert_eq!(workspace.weights(), &weights[..]);
+    }
+
+    #[test]
+    fn a_repeated_solve_in_one_workspace_allocates_nothing_in_all_scalars() {
+        in_all_scalars!(a_repeated_solve_in_one_workspace_allocates_nothing);
     }
 
     fn duplicate_roots_are_solved_densely_at_reduced_rank<T: TestScalar>() {

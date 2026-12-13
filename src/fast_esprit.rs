@@ -1,0 +1,625 @@
+//! The fast ESPRIT method: a fit of samples on a uniform grid by an
+//! exponential sum, through the partial Lanczos bidiagonalization of their
+//! Hankel matrix.
+//!
+//! Port of `fast_esprit.hpp`.
+
+use std::fmt;
+
+use faer::diag::DiagMut;
+use faer::linalg::matmul::matmul;
+use faer::linalg::svd::{self, ComputeSvdVectors};
+use faer::reborrow::ReborrowMut;
+use faer::{Accum, MatMut, MatRef, Par};
+use num_complex::Complex;
+use num_traits::{Float, NumCast, One, Zero};
+
+use crate::error::{Error, Parameter, Stage};
+use crate::exponential_sum::ExponentialSum;
+use crate::hankel::HankelOperator;
+use crate::lanczos::PartialLanczosBidiagonalization;
+use crate::prony::{
+    self, ComplexOf, Dimensions, Grid, PronyRoots, check_finite, check_parameters, to_complex,
+};
+use crate::scalar::{Real, Scalar};
+use crate::scratch::{Scratch, refill};
+use crate::weights_solve::{WeightsPath, WeightsWorkspace};
+
+/// The Lanczos bidiagonalization runs for at most this many steps more than
+/// the maximum number of terms (ADR 0003).
+const EXTRA_LANCZOS_STEPS: usize = 5;
+
+/// The seed of the default starting vector of the Lanczos bidiagonalization.
+const START_VECTOR_SEED: u64 = 0x6d78_7066_6974_5f31;
+
+/// How the weights of a fit were obtained.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum WeightsSolve {
+    /// The preconditioned conjugate gradient iteration converged.
+    Iterative {
+        /// The number of completed iterations; zero when the first step, a
+        /// solve with the preconditioner, was accepted.
+        iterations: usize,
+    },
+    /// The iteration did not converge and the weights come from the dense
+    /// solve: a column-pivoted QR factorization and a truncated singular
+    /// value decomposition.
+    Dense {
+        /// The number of singular values retained.
+        rank: usize,
+    },
+}
+
+/// What the last fit of a [`FastEsprit`] did; see [`FastEsprit::last_fit`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct FitInfo {
+    /// The Lanczos rank: the number of steps after which the partial Lanczos
+    /// bidiagonalization of the Hankel matrix reached the accuracy `eps`, or
+    /// the number of steps it is allowed. Zero when the fit returned the
+    /// empty sum without running it.
+    pub lanczos_rank: usize,
+    /// `true` when the maximum number of terms cut the fit: the Lanczos rank
+    /// exceeds it, and the Lanczos subspace was truncated to its dominant
+    /// directions. The fit then does not reach the accuracy `eps` in
+    /// general.
+    pub capped: bool,
+    /// How the weights were obtained.
+    pub weights_solve: WeightsSolve,
+}
+
+/// The fast ESPRIT method for a fixed number of samples.
+///
+/// The solver fits samples $f_k = f(x_0 + k \\, \delta)$, $k = 0, \dots, N - 1$,
+/// by an exponential sum
+///
+/// $$ f(x) \approx \sum_{j=1}^{M} w_j \\, e^{-a_j x} $$
+///
+/// with at most `max_terms` terms. The Prony roots $z_j = e^{-a_j \delta}$
+/// are the eigenvalues of a matrix built from the right Lanczos vectors of
+/// the $L \times (N - L + 1)$ Hankel matrix of the samples, where $L$ is
+/// `window_len`; roots outside the unit disk, and negative real roots for
+/// real samples, are discarded. The weights are the least-squares solution
+/// of the Vandermonde system in the roots.
+///
+/// [`new`](Self::new) plans the FFTs of the products with the Hankel matrix
+/// and allocates the storage of the Lanczos bidiagonalization. The remaining
+/// work buffers grow to the size the fits need and are kept, so that a fit
+/// repeated on samples of the same kind allocates nothing in the solver but
+/// the sum it returns. In a fit with more than a few dozen terms the
+/// decompositions of the linear algebra library (the eigenvalue solve for the
+/// Prony roots, the dense solve for the weights) still allocate temporary
+/// buffers of their own.
+///
+/// # Differences from the paper
+///
+/// The eigenvalues of the spectral matrix of equations (6) and (13) of Potts
+/// and Tasche (2015) are the complex conjugates of the Prony roots; for
+/// complex samples the solver conjugates them. When the Lanczos rank exceeds
+/// `max_terms`, the Lanczos subspace is truncated to its `max_terms` dominant
+/// directions before the roots are computed.
+///
+/// # Reference
+///
+/// D. Potts and M. Tasche, "Fast ESPRIT algorithms based on partial singular
+/// value decompositions", Appl. Numer. Math. **88** (2015) 31-45.
+///
+/// # Example
+///
+/// ```
+/// use mxpfit::{FastEsprit, Grid};
+///
+/// // 64 samples of 2 exp(-x) + exp(-3 x) on the grid x_k = 0.1 k.
+/// let samples: Vec<f64> = (0..64)
+///     .map(|k| {
+///         let x = 0.1 * k as f64;
+///         2.0 * (-x).exp() + (-3.0 * x).exp()
+///     })
+///     .collect();
+///
+/// let mut solver = FastEsprit::new(64, 32, 8)?;
+/// let grid = Grid { x0: 0.0, delta: 0.1 };
+/// let sum = solver.fit(&samples, grid, 1e-10)?;
+///
+/// let value = sum.as_ref().eval(0.55);
+/// let exact = 2.0 * (-0.55f64).exp() + (-1.65f64).exp();
+/// assert!((value.re - exact).abs() < 1e-8 && value.im.abs() < 1e-8);
+/// # Ok::<(), mxpfit::Error>(())
+/// ```
+pub struct FastEsprit<T: Scalar> {
+    dimensions: Dimensions,
+    hankel: HankelOperator<T>,
+    lanczos: PartialLanczosBidiagonalization<T>,
+    /// The starting vector of the Lanczos bidiagonalization, of norm one.
+    start_vector: Vec<T>,
+    truncation: SubspaceTruncation<T>,
+    prony_roots: PronyRoots<T>,
+    /// The samples in the complex type.
+    complex_samples: Vec<ComplexOf<T>>,
+    weights: WeightsWorkspace<ComplexOf<T>>,
+    scratch: Scratch,
+    last_fit: Option<FitInfo>,
+}
+
+/// The storage of the truncation of the Lanczos subspace.
+#[derive(Debug)]
+struct SubspaceTruncation<T: Scalar> {
+    /// The bidiagonal matrix, dense and column-major.
+    bidiagonal: Vec<Real<T>>,
+    singular_values: Vec<Real<T>>,
+    /// Its right singular vectors.
+    v: Vec<Real<T>>,
+    /// The dominant ones in the type of the samples.
+    v_dominant: Vec<T>,
+    /// The basis of the truncated subspace.
+    basis: Vec<T>,
+}
+
+impl<T: Scalar> fmt::Debug for FastEsprit<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FastEsprit")
+            .field("n_samples", &self.dimensions.n_samples)
+            .field("window_len", &self.dimensions.rows)
+            .field("max_terms", &self.dimensions.max_terms)
+            .field("last_fit", &self.last_fit)
+            .finish_non_exhaustive()
+    }
+}
+
+impl<T: Scalar> FastEsprit<T> {
+    /// Creates the solver for `n_samples` samples, with a Hankel matrix of
+    /// `window_len` rows and at most `max_terms` terms in a fit.
+    ///
+    /// `window_len = n_samples / 2` is the usual choice. The cost of a fit
+    /// grows with `max_terms`: the Lanczos bidiagonalization takes up to
+    /// `max_terms + 5` steps.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidDimensions`] unless
+    /// `1 <= max_terms <= min(window_len, n_samples - window_len + 1)`.
+    pub fn new(n_samples: usize, window_len: usize, max_terms: usize) -> Result<Self, Error> {
+        let dimensions = Dimensions::new(n_samples, window_len, max_terms)?;
+        let Dimensions { rows, cols, .. } = dimensions;
+        let zero = T::from_real(Real::<T>::zero());
+        let nsteps = rows.min(cols).min(max_terms + EXTRA_LANCZOS_STEPS);
+        let mut start_vector = default_start_vector::<T>(cols);
+        let normalized = normalize(&mut start_vector);
+        debug_assert!(normalized, "the default starting vector is not zero");
+        Ok(Self {
+            dimensions,
+            hankel: HankelOperator::new(rows, cols, &vec![zero; n_samples]),
+            lanczos: PartialLanczosBidiagonalization::new(rows, cols, nsteps),
+            start_vector,
+            truncation: SubspaceTruncation {
+                bidiagonal: Vec::new(),
+                singular_values: Vec::new(),
+                v: Vec::new(),
+                v_dominant: Vec::new(),
+                basis: Vec::new(),
+            },
+            prony_roots: PronyRoots::new(),
+            complex_samples: Vec::new(),
+            weights: WeightsWorkspace::new(),
+            scratch: Scratch::new(),
+            last_fit: None,
+        })
+    }
+
+    /// The number of samples the solver fits.
+    pub fn n_samples(&self) -> usize {
+        self.dimensions.n_samples
+    }
+
+    /// Replaces the starting vector of the Lanczos bidiagonalization by
+    /// `start_vector`, scaled to norm one. Its length is the number of
+    /// columns of the Hankel matrix, `n_samples - window_len + 1`.
+    ///
+    /// By default the solver uses a pseudo-random vector drawn inside the
+    /// crate from a fixed seed, so that two solvers give the same fit of the
+    /// same samples. That vector is the same within one version of the
+    /// crate; it is not guaranteed to stay the same across versions.
+    ///
+    /// # Errors
+    ///
+    /// - [`Error::LengthMismatch`] when the vector has another length;
+    /// - [`Error::NonFinite`] when an entry is NaN or infinite, with the
+    ///   index of the first;
+    /// - [`Error::InvalidParameter`] with [`Parameter::StartVector`] when
+    ///   every entry is zero.
+    ///
+    /// The starting vector of the solver is unchanged after an error.
+    pub fn set_start_vector(&mut self, start_vector: &[T]) -> Result<(), Error> {
+        let expected = self.dimensions.cols;
+        if start_vector.len() != expected {
+            return Err(Error::LengthMismatch {
+                expected,
+                found: start_vector.len(),
+            });
+        }
+        check_finite(start_vector)?;
+        if start_vector.iter().all(|&x| x == T::zero_impl()) {
+            return Err(Error::InvalidParameter(Parameter::StartVector));
+        }
+        self.start_vector.copy_from_slice(start_vector);
+        let normalized = normalize(&mut self.start_vector);
+        debug_assert!(normalized, "a finite nonzero vector can be normalized");
+        Ok(())
+    }
+
+    /// Fits `samples`, taken on `grid`, by an exponential sum to the
+    /// accuracy `eps`.
+    ///
+    /// `eps` is relative to the size of the samples: the Lanczos
+    /// bidiagonalization stops when it has captured the Hankel matrix up to
+    /// `eps` times its Frobenius norm. With `eps >= 1` the fit is the empty
+    /// sum, as it is for samples that are all zero. The sum has fewer terms
+    /// than the Lanczos rank when Prony roots are discarded.
+    ///
+    /// The exponents and weights of the sum are complex also for real
+    /// samples; the terms then come in conjugate pairs or are real.
+    ///
+    /// # Errors
+    ///
+    /// - [`Error::LengthMismatch`] when `samples` does not have the length
+    ///   the solver was created for;
+    /// - [`Error::InvalidParameter`] when `eps` or `grid.delta` is not
+    ///   positive and finite, or `grid.x0` is not finite;
+    /// - [`Error::NonFinite`] when a sample is NaN or infinite, with the
+    ///   index of the first;
+    /// - [`Error::NoConvergence`] when the eigenvalue solve for the Prony
+    ///   roots, or a singular value decomposition, does not converge;
+    /// - [`Error::NumericalBreakdown`] when an exponent or a weight of the
+    ///   result is not finite.
+    ///
+    /// The solver stays usable after an error.
+    pub fn fit(
+        &mut self,
+        samples: &[T],
+        grid: Grid<Real<T>>,
+        eps: Real<T>,
+    ) -> Result<ExponentialSum<Complex<Real<T>>>, Error> {
+        self.last_fit = None;
+        check_parameters(self.dimensions.n_samples, samples.len(), grid, eps)?;
+        check_finite(samples)?;
+        self.fit_checked(samples, grid, eps)
+    }
+
+    /// [`fit`](Self::fit) without the scan of the samples for values that
+    /// are NaN or infinite.
+    ///
+    /// The length of `samples`, `eps` and `grid` are checked as in `fit`.
+    /// With a sample that is not finite the call neither panics nor fails to
+    /// return; it ends with [`Error::NumericalBreakdown`]. A sum that is
+    /// returned has finite exponents and weights.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`fit`](Self::fit), except [`Error::NonFinite`].
+    pub fn fit_unchecked(
+        &mut self,
+        samples: &[T],
+        grid: Grid<Real<T>>,
+        eps: Real<T>,
+    ) -> Result<ExponentialSum<Complex<Real<T>>>, Error> {
+        self.last_fit = None;
+        check_parameters(self.dimensions.n_samples, samples.len(), grid, eps)?;
+        self.fit_checked(samples, grid, eps)
+    }
+
+    /// What the last call of [`fit`](Self::fit) or
+    /// [`fit_unchecked`](Self::fit_unchecked) did; `None` before the first
+    /// call and after a call that failed.
+    pub fn last_fit(&self) -> Option<&FitInfo> {
+        self.last_fit.as_ref()
+    }
+
+    /// The fit proper, on input that passed the checks.
+    fn fit_checked(
+        &mut self,
+        samples: &[T],
+        grid: Grid<Real<T>>,
+        eps: Real<T>,
+    ) -> Result<ExponentialSum<Complex<Real<T>>>, Error> {
+        let Dimensions {
+            cols, max_terms, ..
+        } = self.dimensions;
+        let prony_breakdown = Error::NumericalBreakdown {
+            stage: Stage::PronyRoots,
+        };
+        let empty = |lanczos_rank: usize| FitInfo {
+            lanczos_rank,
+            capped: false,
+            weights_solve: WeightsSolve::Iterative { iterations: 0 },
+        };
+        if eps >= Real::<T>::one() {
+            // The zero function is within `eps` of the samples, relative to
+            // their size.
+            self.last_fit = Some(empty(0));
+            return Ok(prony::empty_sum::<T>());
+        }
+
+        //
+        // Partial Lanczos bidiagonalization of the Hankel matrix, H = P B Q^H.
+        //
+        let stack = self.scratch.stack(self.hankel.set_coeffs_scratch());
+        self.hankel.set_coeffs(samples, stack);
+        let stack = self
+            .scratch
+            .stack(PartialLanczosBidiagonalization::<T>::compute_scratch(
+                &self.hankel,
+            ));
+        self.lanczos
+            .compute(&self.hankel, eps, &self.start_vector, stack);
+        let lanczos_rank = self.lanczos.rank();
+        let (alpha, beta) = (self.lanczos.alpha(), self.lanczos.beta());
+        if !alpha.iter().chain(beta).all(|x| Float::is_finite(*x)) {
+            // Samples that are not finite, in `fit_unchecked`.
+            return Err(prony_breakdown);
+        }
+        if alpha[0] == Real::<T>::zero() {
+            // The Hankel matrix maps the starting vector to zero: for a
+            // random vector, the samples are all zero.
+            self.last_fit = Some(empty(lanczos_rank));
+            return Ok(prony::empty_sum::<T>());
+        }
+
+        //
+        // The Prony roots, from the basis Q of the Lanczos subspace. If the
+        // Lanczos rank exceeds the maximum number of terms the subspace is
+        // truncated to its dominant directions first: with the SVD of the
+        // bidiagonal matrix, B = U S V^T, the Hankel matrix is
+        // H = (P U) S (Q V)^H, and the first `max_terms` columns of Q V are
+        // its approximate dominant right singular vectors (ADR 0003).
+        //
+        let capped = lanczos_rank > max_terms;
+        let basis = if capped {
+            self.truncation
+                .compute(self.lanczos.q(), alpha, beta, max_terms, &mut self.scratch)?
+        } else {
+            self.lanczos.q()
+        };
+        self.prony_roots.compute(basis, &mut self.scratch)?;
+        self.prony_roots.retain_unit_disk(Float::sqrt(eps));
+        let roots = self.prony_roots.roots();
+        debug_assert!(roots.len() <= max_terms && cols >= roots.len());
+
+        //
+        // The weights: the least-squares solution of the Vandermonde system.
+        //
+        self.complex_samples.clear();
+        self.complex_samples
+            .extend(samples.iter().map(|&x| to_complex(x)));
+        let path = self.weights.solve(
+            roots,
+            &self.complex_samples,
+            eps,
+            (5 * roots.len()).max(100),
+        )?;
+
+        let sum = prony::exponential_sum::<T>(roots, self.weights.weights(), grid, false)?;
+        self.last_fit = Some(FitInfo {
+            lanczos_rank,
+            capped,
+            weights_solve: match path {
+                WeightsPath::ConjugateGradient { iterations } => {
+                    WeightsSolve::Iterative { iterations }
+                }
+                WeightsPath::Dense { rank } => WeightsSolve::Dense { rank },
+            },
+        });
+        Ok(sum)
+    }
+}
+
+impl<T: Scalar> SubspaceTruncation<T> {
+    /// The basis `Q V_M` of the truncated Lanczos subspace: `q` holds the
+    /// right Lanczos vectors, `alpha` and `beta` the bidiagonal matrix, and
+    /// `V_M` its `max_terms` dominant right singular vectors.
+    fn compute(
+        &mut self,
+        q: MatRef<'_, T>,
+        alpha: &[Real<T>],
+        beta: &[Real<T>],
+        max_terms: usize,
+        scratch: &mut Scratch,
+    ) -> Result<MatRef<'_, T>, Error> {
+        let k = alpha.len();
+        let zero = Real::<T>::zero();
+        let par = Par::Seq;
+
+        refill(&mut self.bidiagonal, k * k, zero);
+        for (i, &a) in alpha.iter().enumerate() {
+            self.bidiagonal[i + i * k] = a;
+        }
+        for (i, &b) in beta.iter().enumerate() {
+            self.bidiagonal[i + (i + 1) * k] = b;
+        }
+        refill(&mut self.singular_values, k, zero);
+        refill(&mut self.v, k * k, zero);
+        let (no, full) = (ComputeSvdVectors::No, ComputeSvdVectors::Full);
+        svd::svd(
+            MatRef::from_column_major_slice(&self.bidiagonal, k, k),
+            DiagMut::from_slice_mut(&mut self.singular_values),
+            None,
+            Some(MatMut::from_column_major_slice_mut(&mut self.v, k, k)),
+            par,
+            scratch.stack(svd::svd_scratch::<Real<T>>(
+                k,
+                k,
+                no,
+                full,
+                par,
+                Default::default(),
+            )),
+            Default::default(),
+        )
+        .map_err(|_| Error::NoConvergence {
+            stage: Stage::PronyRoots,
+        })?;
+
+        self.v_dominant.clear();
+        self.v_dominant
+            .extend(self.v[..k * max_terms].iter().map(|&x| T::from_real(x)));
+        refill(&mut self.basis, q.nrows() * max_terms, T::zero_impl());
+        // Column by column: see `PronyRoots::compute`.
+        let v_dominant = MatRef::from_column_major_slice(&self.v_dominant, k, max_terms);
+        let mut basis = MatMut::from_column_major_slice_mut(&mut self.basis, q.nrows(), max_terms);
+        for j in 0..max_terms {
+            matmul(
+                basis.rb_mut().get_mut(.., j..j + 1),
+                Accum::Replace,
+                q,
+                v_dominant.get(.., j..j + 1),
+                T::one_impl(),
+                par,
+            );
+        }
+        Ok(MatRef::from_column_major_slice(
+            &self.basis,
+            q.nrows(),
+            max_terms,
+        ))
+    }
+}
+
+/// Fits `samples`, taken on `grid`, by an exponential sum to the accuracy
+/// `eps` with the fast ESPRIT method.
+///
+/// This is [`FastEsprit::fit`] on a solver created for the call, with
+/// `window_len = samples.len() / 2`, `max_terms = window_len` and the default
+/// starting vector. Use [`FastEsprit`] to choose them, or to fit several
+/// sets of samples of one length.
+///
+/// # Errors
+///
+/// [`Error::InvalidDimensions`] for fewer than two samples, and the errors
+/// of [`FastEsprit::fit`].
+pub fn fast_esprit<T: Scalar>(
+    samples: &[T],
+    grid: Grid<Real<T>>,
+    eps: Real<T>,
+) -> Result<ExponentialSum<Complex<Real<T>>>, Error> {
+    let window_len = samples.len() / 2;
+    FastEsprit::new(samples.len(), window_len, window_len)?.fit(samples, grid, eps)
+}
+
+/// The generator SplitMix64 (Steele, Lea and Flood 2014).
+struct SplitMix64(u64);
+
+impl SplitMix64 {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        z ^ (z >> 31)
+    }
+
+    /// A number uniform in `[-1, 1)`, from the 24 high bits of one draw, so
+    /// that it is exact in single precision as well.
+    fn uniform<R: Float>(&mut self) -> R {
+        let k = (self.next() >> 40) as f64;
+        <R as NumCast>::from(k / 8_388_608.0 - 1.0).expect("a number in [-1, 1) converts")
+    }
+}
+
+/// The default starting vector, before it is normalized: every component,
+/// the real and the imaginary part of a complex one apart, uniform in
+/// `[-1, 1)`.
+fn default_start_vector<T: Scalar>(len: usize) -> Vec<T> {
+    let mut generator = SplitMix64(START_VECTOR_SEED);
+    (0..len)
+        .map(|_| {
+            let re = generator.uniform();
+            let im = if T::IS_REAL {
+                Real::<T>::zero()
+            } else {
+                generator.uniform()
+            };
+            T::from_re_im(re, im)
+        })
+        .collect()
+}
+
+/// Scales the finite vector `v` to norm one; `false`, with `v` unchanged,
+/// when it is zero.
+fn normalize<T: Scalar>(v: &mut [T]) -> bool {
+    let zero = Real::<T>::zero();
+    // Scaled by the largest component first: the sum of squares of a finite
+    // vector can overflow or underflow.
+    let largest = v.iter().fold(zero, |largest, x| {
+        Float::max(
+            largest,
+            Float::max(Float::abs(x.real()), Float::abs(x.imag())),
+        )
+    });
+    if largest == zero {
+        return false;
+    }
+    let mut norm2 = zero;
+    for x in v.iter_mut() {
+        *x = x.div_real(largest);
+        norm2 += x.abs2();
+    }
+    let scale = Real::<T>::one() / Float::sqrt(norm2);
+    for x in v.iter_mut() {
+        *x = x.mul_real(scale);
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn the_default_starting_vector_is_uniform_and_fixed<T: Scalar>() {
+        let n = 4096;
+        let vector = default_start_vector::<T>(n);
+
+        assert_eq!(vector, default_start_vector::<T>(n));
+        // A shorter vector is the head of a longer one.
+        assert_eq!(default_start_vector::<T>(10), vector[..10]);
+        let one = Real::<T>::one();
+        let components: Vec<Real<T>> = if T::IS_REAL {
+            vector.iter().map(|x| x.real()).collect()
+        } else {
+            vector.iter().flat_map(|x| [x.real(), x.imag()]).collect()
+        };
+        assert!(components.iter().all(|&x| -one <= x && x < one));
+        // Mean about 0, mean square about 1/3: within five standard errors.
+        let count = components.len() as f64;
+        let widen = |x: Real<T>| <f64 as NumCast>::from(x).unwrap();
+        let mean = components.iter().map(|&x| widen(x)).sum::<f64>() / count;
+        let mean_square = components.iter().map(|&x| widen(x).powi(2)).sum::<f64>() / count;
+        assert!(mean.abs() < 5.0 * (1.0 / 3.0 / count).sqrt(), "{mean}");
+        assert!(
+            (mean_square - 1.0 / 3.0).abs() < 5.0 * (4.0 / 45.0 / count).sqrt(),
+            "{mean_square}"
+        );
+        if !T::IS_REAL {
+            // The real and the imaginary parts are drawn apart.
+            assert!(vector.iter().all(|x| x.real() != x.imag()));
+        }
+    }
+
+    #[test]
+    fn the_default_starting_vector_is_uniform_and_fixed_in_all_scalars() {
+        the_default_starting_vector_is_uniform_and_fixed::<f32>();
+        the_default_starting_vector_is_uniform_and_fixed::<Complex<f32>>();
+        the_default_starting_vector_is_uniform_and_fixed::<f64>();
+        the_default_starting_vector_is_uniform_and_fixed::<Complex<f64>>();
+    }
+
+    /// The generator is SplitMix64: the first outputs for the seed 0 are
+    /// those of the reference implementation.
+    #[test]
+    fn the_generator_is_splitmix64() {
+        let mut generator = SplitMix64(0);
+
+        assert_eq!(generator.next(), 0xe220_a839_7b1d_cdaf);
+        assert_eq!(generator.next(), 0x6e78_9e6a_a1b9_65f4);
+        assert_eq!(generator.next(), 0x06c4_5d18_8009_454f);
+    }
+}

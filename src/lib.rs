@@ -9,25 +9,35 @@
 //! This crate is the Rust rewrite of the C++ library of the same name. The
 //! rewrite is in progress: so far the crate has the exponential sum itself
 //! ([`ExponentialSum`], [`ExponentialSumRef`]), the scalar types it is generic
-//! over ([`Scalar`]) and the error type ([`Error`]). The fits and the truncation
-//! are still to come.
+//! over ([`Scalar`]), the error type ([`Error`]) and the fits of samples on a
+//! uniform grid ([`FastEsprit`], [`fast_esprit`] and the plain [`Esprit`]).
+//! The truncation is still to come.
 
 #![warn(missing_docs)]
 
 #[cfg(test)]
 mod allocations;
 mod error;
+mod esprit;
 mod exponential_sum;
+mod fast_esprit;
 #[cfg(test)]
 mod fixtures;
 mod hankel;
 mod jacobi_svd;
 mod lanczos;
+#[cfg(test)]
+mod oracle_fits;
+mod prony;
 mod quasi_cauchy_rrd;
 mod scalar;
+mod scratch;
 mod weights_solve;
 
 pub use error::{Error, Parameter, Stage};
+pub use esprit::Esprit;
 pub use exponential_sum::{ExponentialSum, ExponentialSumRef};
+pub use fast_esprit::{FastEsprit, FitInfo, WeightsSolve, fast_esprit};
 pub use num_complex::Complex;
+pub use prony::Grid;
 pub use scalar::{Real, Scalar};

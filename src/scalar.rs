@@ -2,6 +2,9 @@
 
 use std::fmt::Debug;
 
+use faer::MatRef;
+use faer::dyn_stack::{MemStack, StackReq};
+use faer::linalg::evd::EvdError;
 use num_complex::Complex;
 
 /// A scalar type of the crate: `f32`, `f64`, [`Complex<f32>`] or
@@ -24,7 +27,11 @@ pub type Real<T> = <T as Scalar>::Real;
 pub(crate) use sealed::Field;
 
 mod sealed {
+    use faer::MatRef;
+    use faer::dyn_stack::{MemStack, StackReq};
+    use faer::linalg::evd::EvdError;
     use faer::traits::{ComplexField, RealField};
+    use num_complex::Complex;
     use num_traits::Float;
 
     /// What the kernels see of a scalar: a field of faer, whose real type has
@@ -35,6 +42,22 @@ mod sealed {
     /// [`Scalar`](super::Scalar) and keeps faer out of the public API
     /// (ADR 0002).
     pub trait Field: ComplexField<Real: RealField + Float> + Copy {
+        /// The complex scalar over the same real type: the type of the Prony
+        /// roots and of the weights of a fit of samples of this scalar.
+        type Complex: super::Scalar<Real = <Self as ComplexField>::Real>;
+        /// The FFT pair the products with a Hankel matrix of this scalar run
+        /// on.
+        type Fft: crate::hankel::FftPair<Self>;
+        /// The stack [`eigenvalues`](Self::eigenvalues) needs for a matrix
+        /// of order `dim`.
+        fn eigenvalues_scratch(dim: usize) -> StackReq;
+        /// The eigenvalues of the square `matrix`, by the solver of faer for
+        /// real or for complex matrices.
+        fn eigenvalues(
+            matrix: MatRef<'_, Self>,
+            eigenvalues: &mut [Complex<Self::Real>],
+            stack: &mut MemStack,
+        ) -> Result<(), EvdError>;
         /// The scalar with real part `re` and imaginary part zero.
         fn from_real(re: Self::Real) -> Self;
         /// The scalar with real part `re` and imaginary part `im`; a real
@@ -86,6 +109,19 @@ macro_rules! impl_real_scalar {
         }
 
         impl Field for $real {
+            type Complex = Complex<$real>;
+            type Fft = crate::hankel::RealFftPair<$real>;
+
+            fn eigenvalues_scratch(dim: usize) -> StackReq {
+                crate::prony::real_eigenvalues_scratch::<$real>(dim)
+            }
+            fn eigenvalues(
+                matrix: MatRef<'_, Self>,
+                eigenvalues: &mut [Complex<$real>],
+                stack: &mut MemStack,
+            ) -> Result<(), EvdError> {
+                crate::prony::real_eigenvalues(matrix, eigenvalues, stack)
+            }
             #[inline(always)]
             fn from_real(re: $real) -> Self {
                 re
@@ -153,6 +189,19 @@ macro_rules! impl_complex_scalar {
         }
 
         impl Field for Complex<$real> {
+            type Complex = Complex<$real>;
+            type Fft = crate::hankel::ComplexFftPair<$real>;
+
+            fn eigenvalues_scratch(dim: usize) -> StackReq {
+                crate::prony::complex_eigenvalues_scratch::<$real>(dim)
+            }
+            fn eigenvalues(
+                matrix: MatRef<'_, Self>,
+                eigenvalues: &mut [Complex<$real>],
+                stack: &mut MemStack,
+            ) -> Result<(), EvdError> {
+                crate::prony::complex_eigenvalues(matrix, eigenvalues, stack)
+            }
             #[inline(always)]
             fn from_real(re: $real) -> Self {
                 Complex::new(re, 0.0)

@@ -6,9 +6,7 @@
 //! so a product with it is a cyclic convolution: three FFTs of length $N$,
 //! one of which (the spectrum of the coefficients) is computed once.
 //!
-//! [`HankelOperator`] implements faer's `LinOp` / `BiLinOp`; the tests below
-//! are its only users until the Lanczos bidiagonalization is ported.
-#![cfg_attr(not(test), allow(dead_code))]
+//! [`HankelOperator`] implements faer's `LinOp` / `BiLinOp`.
 
 use std::fmt;
 use std::sync::Arc;
@@ -22,19 +20,19 @@ use num_traits::{NumCast, One, Zero};
 use realfft::{ComplexToReal, FftError, RealFftPlanner, RealToComplex};
 use rustfft::{Fft, FftPlanner};
 
-use crate::scalar::{Real, Scalar};
+use crate::scalar::{Field, Real, Scalar};
 
-/// A scalar with the FFT pair its Hankel products run on: `realfft` for the
-/// real scalars, `rustfft` for the complex ones.
-pub(crate) trait FftScalar: Scalar {
-    /// The transform pair of the scalar.
-    type Fft: FftPair<Self>;
-}
+/// The real type of a scalar, named through the sealed side of the scalar
+/// trait: the FFT pair is an associated type of that side.
+type FieldReal<T> = <T as faer::traits::ComplexField>::Real;
 
 /// A forward and a backward transform of one length, unnormalized, with the
 /// sign convention of FFTW (forward: $e^{-2 \pi i jk / N}$). The plans are
 /// created once, by [`FftPair::new`].
-pub(crate) trait FftPair<T: Scalar>: Sized + Send + Sync {
+///
+/// The pair of a scalar is the associated type `Fft` of its sealed side:
+/// `realfft` for the real scalars, `rustfft` for the complex ones.
+pub trait FftPair<T: Field>: Sized + Send + Sync {
     /// Plans both transforms of length `n`.
     fn new(n: usize) -> Self;
     /// Length of the spectrum of a signal of length `n`.
@@ -45,40 +43,32 @@ pub(crate) trait FftPair<T: Scalar>: Sized + Send + Sync {
     fn forward(
         &self,
         signal: &mut [T],
-        spectrum: &mut [Complex<Real<T>>],
-        scratch: &mut [Complex<Real<T>>],
+        spectrum: &mut [Complex<FieldReal<T>>],
+        scratch: &mut [Complex<FieldReal<T>>],
     );
     /// `signal <- IFFT[spectrum]`, unnormalized; `spectrum` is overwritten.
     fn backward(
         &self,
-        spectrum: &mut [Complex<Real<T>>],
+        spectrum: &mut [Complex<FieldReal<T>>],
         signal: &mut [T],
-        scratch: &mut [Complex<Real<T>>],
+        scratch: &mut [Complex<FieldReal<T>>],
     );
 }
 
 /// R2C and C2R transforms of `realfft`; the spectrum has `n / 2 + 1` entries.
-pub(crate) struct RealFftPair<R> {
+pub struct RealFftPair<R> {
     r2c: Arc<dyn RealToComplex<R>>,
     c2r: Arc<dyn ComplexToReal<R>>,
 }
 
 /// C2C transforms of `rustfft`.
-pub(crate) struct ComplexFftPair<R> {
+pub struct ComplexFftPair<R> {
     forward: Arc<dyn Fft<R>>,
     backward: Arc<dyn Fft<R>>,
 }
 
 macro_rules! impl_fft_scalar {
     ($real:ty) => {
-        impl FftScalar for $real {
-            type Fft = RealFftPair<$real>;
-        }
-
-        impl FftScalar for Complex<$real> {
-            type Fft = ComplexFftPair<$real>;
-        }
-
         impl FftPair<$real> for RealFftPair<$real> {
             fn new(n: usize) -> Self {
                 let mut planner = RealFftPlanner::<$real>::new();
@@ -211,7 +201,7 @@ fn zero<T: Scalar>() -> T {
 /// The operator holds the FFT plans and the spectrum of the coefficients, not
 /// the coefficients. The plans are created by [`HankelOperator::new`] and
 /// kept by [`HankelOperator::set_coeffs`].
-pub(crate) struct HankelOperator<T: FftScalar> {
+pub(crate) struct HankelOperator<T: Scalar> {
     rows: usize,
     cols: usize,
     /// FFT length.
@@ -223,7 +213,7 @@ pub(crate) struct HankelOperator<T: FftScalar> {
     spectrum: Vec<Complex<Real<T>>>,
 }
 
-impl<T: FftScalar> fmt::Debug for HankelOperator<T> {
+impl<T: Scalar> fmt::Debug for HankelOperator<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("HankelOperator")
             .field("rows", &self.rows)
@@ -233,7 +223,7 @@ impl<T: FftScalar> fmt::Debug for HankelOperator<T> {
     }
 }
 
-impl<T: FftScalar> HankelOperator<T> {
+impl<T: Scalar> HankelOperator<T> {
     /// The `rows x cols` Hankel matrix of `coeffs`.
     ///
     /// # Panics
@@ -242,14 +232,14 @@ impl<T: FftScalar> HankelOperator<T> {
     pub(crate) fn new(rows: usize, cols: usize, coeffs: &[T]) -> Self {
         assert!(rows > 0 && cols > 0, "a Hankel matrix has no empty side");
         let n = fft_len(rows, cols);
-        let fft = T::Fft::new(n);
+        let fft = <T::Fft as FftPair<T>>::new(n);
         let mut operator = Self {
             rows,
             cols,
             n,
             fft_scratch_len: fft.scratch_len(),
             fft,
-            spectrum: vec![complex_zero::<T>(); T::Fft::spectrum_len(n)],
+            spectrum: vec![complex_zero::<T>(); <T::Fft as FftPair<T>>::spectrum_len(n)],
         };
         let mut buffer = MemBuffer::new(operator.set_coeffs_scratch());
         operator.set_coeffs(coeffs, MemStack::new(&mut buffer));
@@ -257,6 +247,7 @@ impl<T: FftScalar> HankelOperator<T> {
     }
 
     /// Length of the FFTs of a product.
+    #[cfg(test)]
     pub(crate) fn fft_len(&self) -> usize {
         self.n
     }
@@ -364,7 +355,7 @@ impl<T: FftScalar> HankelOperator<T> {
     }
 }
 
-impl<T: FftScalar> LinOp<T> for HankelOperator<T> {
+impl<T: Scalar> LinOp<T> for HankelOperator<T> {
     fn apply_scratch(&self, _rhs_ncols: usize, _par: Par) -> StackReq {
         self.product_scratch()
     }
@@ -386,7 +377,7 @@ impl<T: FftScalar> LinOp<T> for HankelOperator<T> {
     }
 }
 
-impl<T: FftScalar> BiLinOp<T> for HankelOperator<T> {
+impl<T: Scalar> BiLinOp<T> for HankelOperator<T> {
     fn transpose_apply_scratch(&self, _rhs_ncols: usize, _par: Par) -> StackReq {
         self.product_scratch()
     }
@@ -421,7 +412,7 @@ mod tests {
     use crate::fixtures;
 
     /// A scalar of the tests: read from a fixture, widened for comparison.
-    trait TestScalar: FftScalar {
+    trait TestScalar: Scalar {
         /// Suffix of the fixture files of the scalar.
         const TAG: &'static str;
         const EPSILON: f64;

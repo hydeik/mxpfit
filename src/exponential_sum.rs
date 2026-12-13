@@ -55,6 +55,18 @@ fn check<T: Scalar>(exponents: &[T], weights: &[T]) -> Result<(), Error> {
     }
 }
 
+impl<T> ExponentialSum<T> {
+    /// The sum with the given exponents and weights, which the caller has
+    /// checked: there are as many exponents as weights and all are finite.
+    ///
+    /// The fits build their result with it: the scalar of their sums is
+    /// `Complex<Real<T>>`, which generic code cannot name as a `Scalar`.
+    pub(crate) fn from_finite_parts(exponents: Vec<T>, weights: Vec<T>) -> Self {
+        debug_assert_eq!(exponents.len(), weights.len());
+        Self { exponents, weights }
+    }
+}
+
 impl<T: Scalar> ExponentialSum<T> {
     /// Creates the sum with the given exponents and weights.
     ///
