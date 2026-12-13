@@ -137,12 +137,14 @@ The crate is tested against the results of the C++ implementation, stored as fix
 
 ## The C++ library
 
-The C++ library is kept under [`cpp/`](cpp/) until the Rust crate has replaced it. It is header-only and needs a C++14 compiler, [Eigen](https://eigen.tuxfamily.org/) 3.3 or 3.4, [FFTW3](https://www.fftw.org/), Boost and [CMake](https://cmake.org/); its examples are built with
+The C++ library of the paper, which the crate replaces, is no longer part of the tree. Its last state is the tag [`cpp-final`](https://github.com/hydeik/mxpfit/tree/cpp-final), with the sources under `cpp/`: a header-only library that needs a C++14 compiler, [Eigen](https://eigen.tuxfamily.org/) 3.3 or 3.4, [FFTW3](https://www.fftw.org/), Boost and [CMake](https://cmake.org/). In a checkout of the tag its examples are built with
 
 ```text
 cmake -S cpp -B build -DBUILD_EXAMPLES=ON -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ```
+
+The programs under [`oracle/`](oracle/), which wrote the fixtures and time the C++ library, are kept; they build from the tag as well (see [`tests/fixtures/README.md`](tests/fixtures/README.md)).
 
 ## License
 

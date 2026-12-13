@@ -1,5 +1,9 @@
 # Generator of the oracle fixtures for the Rust port.
 #
+# The C++ library it is built on was deleted from the tree after the tag
+# `cpp-final`, so this directory builds in a checkout of that tag only, where
+# cpp/CMakeLists.txt adds it (see "Regenerating" in tests/fixtures/README.md):
+#
 #   cmake -S cpp -B build -DBUILD_ORACLE=ON -DCMAKE_BUILD_TYPE=Release
 #   cmake --build build --target oracle_fixtures
 #

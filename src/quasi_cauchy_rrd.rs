@@ -24,8 +24,8 @@
 //! cost is $O(n m^2)$.
 //!
 //! This is a port of `SelfAdjointQuasiCauchyRRD` of
-//! `cpp/include/mxpfit/quasi_cauchy_rrd.hpp` that keeps its order of
-//! operations.
+//! `cpp/include/mxpfit/quasi_cauchy_rrd.hpp` (of the C++ library, at the tag
+//! `cpp-final` of the repository) that keeps its order of operations.
 //!
 //! 1. J. Demmel, "Accurate singular value decompositions of structured
 //!    matrices", SIAM J. Matrix Anal. Appl. **21** (1999) 562-580.

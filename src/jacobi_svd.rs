@@ -1,6 +1,7 @@
 //! One-sided Jacobi SVD.
 //!
-//! A port of `cpp/include/mxpfit/jacobi_svd.hpp`: the modified one-sided
+//! A port of `cpp/include/mxpfit/jacobi_svd.hpp` (of the C++ library, at
+//! the tag `cpp-final` of the repository): the modified one-sided
 //! Jacobi algorithm of J. Demmel and K. Veselić, "Jacobi's method is more
 //! accurate than QR", LAPACK working note 15 (1989), Algorithm 4.1. Applied
 //! to a matrix whose columns are graded, it computes the small singular

@@ -12,7 +12,8 @@
 //! $$ C_{ij} = \frac{\sqrt{w_i} \\, \overline{\sqrt{w_j}}}{a_i + \overline{a_j}} $$
 //!
 //! is a self-adjoint quasi-Cauchy matrix. The steps, those of
-//! `cpp/include/mxpfit/balanced_truncation.hpp`:
+//! `cpp/include/mxpfit/balanced_truncation.hpp` (of the C++ library, at the
+//! tag `cpp-final` of the repository):
 //!
 //! 1. the rank-revealing decomposition $C \approx X D^2 X^{\ast}$ of the
 //!    Gramian, stopped at the pivot below $\varepsilon \\, u^2$, with $u$
