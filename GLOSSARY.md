@@ -7,7 +7,7 @@ Approximation of functions and sampled data by sums of exponentials, following I
 ### Verification of the Rust port
 
 **Oracle**:
-The existing C++ implementation of mxpfit, taken as the source of correct results for the Rust port.
+The C++ implementation of mxpfit as it stands on the branch that holds the fixtures, including the corrections of defects made there, taken as the source of correct results for the Rust port.
 _Avoid_: Reference implementation, baseline, golden implementation
 
 **Fixture**:
@@ -21,3 +21,25 @@ _Avoid_: Unit case, intermediate case
 **End-to-end case**:
 A case that runs a complete fit or truncation from sampled input to the resulting exponential sum.
 _Avoid_: Integration case, example case
+
+**Correction**:
+A defect of the original C++ implementation that is repaired in the oracle and in the Rust port alike, so that fixtures check it.
+_Avoid_: Fix, patch, bug fix
+
+**Departure**:
+A place where the Rust port deliberately takes another path than the oracle, so that the oracle cannot check it there.
+_Avoid_: Deviation, difference, divergence
+
+### Fitting sampled data
+
+**Prony root**:
+The number `z = exp(-a h)` that belongs to an exponent `a` of the exponential sum on a grid of spacing `h`.
+_Avoid_: Node, pole, eigenvalue
+
+**Maximum number of terms**:
+The upper bound `M`, given by the caller, on the number of terms of a fitted exponential sum.
+_Avoid_: Order, rank, model order
+
+**Lanczos rank**:
+The number of steps after which the partial Lanczos bidiagonalization of the Hankel matrix reached the requested accuracy.
+_Avoid_: Numerical rank, number of terms
