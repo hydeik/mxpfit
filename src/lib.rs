@@ -153,8 +153,9 @@
 //! ## Corrections
 //!
 //! The first three were also made in the C++ sources the crate is tested
-//! against (the tree under `cpp/` of the repository); the C++ library as
-//! published in 2018 has the defects.
+//! against (the tree under `cpp/` at the tag `cpp-final` of the repository,
+//! the last commit that holds it); the C++ library as published in 2018 has
+//! the defects.
 //!
 //! 1. **Exponents of complex samples.** The eigenvalues of the spectral
 //!    matrix of the ESPRIT methods are the complex conjugates of the Prony

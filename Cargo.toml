@@ -11,13 +11,10 @@ keywords = ["exponential-sum", "esprit", "prony", "approximation"]
 categories = ["mathematics", "science"]
 # The oracle fixtures (34 MB) exceed the size limit of crates.io; the oracle
 # tests skip when they are absent (see tests/fixtures/README.md). The other
-# entries are the C++ tree and material of the port that a user of the crate
-# has no use for.
+# entries are material of the port that a user of the crate has no use for.
 exclude = [
     "/tests/fixtures/",
-    "/cpp/",
     "/oracle/",
-    "/prototype/",
     "/context/",
     "/docs/adr/",
     "/docs/agents/",

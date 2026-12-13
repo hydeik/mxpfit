@@ -112,6 +112,8 @@ The Rust port takes a different dense solve than the oracle (ADR 0004), so `dens
 
 ## End-to-end cases
 
+The paths under `cpp/` are those of the tag `cpp-final`, the last commit that holds the C++ library.
+
 | Case | Scalars | Source |
 | --- | --- | --- |
 | `fast_esprit_sinc_n<N>`, `N = 256 … 4096` | `f32`, `f64` | Example 1 of the paper, `cpp/examples/fast_esprit.cpp` |
@@ -188,8 +190,12 @@ The files are written by `oracle/division_quotients.c`, a program of its own tha
 
 ## Regenerating
 
+The C++ library was deleted from the tree once the port had replaced it, so the generator builds from the tag `cpp-final`, the last commit that holds it under `cpp/`. The sources of the generator are kept under `oracle/`; they are the same at the tag unless they were changed since, in which case copy `oracle/` into the checkout of the tag first.
+
 ```sh
 brew install eigen@3 fftw
+git worktree add ../mxpfit-cpp-final cpp-final
+cd ../mxpfit-cpp-final
 cmake -S cpp -B build -DBUILD_ORACLE=ON -DCMAKE_BUILD_TYPE=Release \
       -DEigen3_DIR="$(brew --prefix eigen@3)/share/eigen3/cmake"
 cmake --build build --target oracle_fixtures

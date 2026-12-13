@@ -36,7 +36,8 @@
 //!    $u_k^{T} u_k$ is real and positive.
 //!
 //! This is a port of `cpp/include/mxpfit/self_adjoint_coneigensolver.hpp`
-//! that keeps its order of operations. The QR factorization is written out
+//! (of the C++ library, at the tag `cpp-final` of the repository) that keeps
+//! its order of operations. The QR factorization is written out
 //! here in the unblocked form of `Eigen::HouseholderQR`: the unpivoted QR of
 //! faer skips the small columns of a graded matrix and would return zeros
 //! for the small con-eigenvalues. The oracle runs the blocked form, and its
