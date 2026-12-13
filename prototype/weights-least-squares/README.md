@@ -9,7 +9,7 @@ without Eigen's `LeastSquaresConjugateGradient` and `jacobiSvd().solve()`?
 
 ```sh
 # oracle data for cases the kernel fixtures do not cover:
-c++ -std=c++14 -O3 -DNDEBUG -I ../../include \
+c++ -std=c++14 -O3 -DNDEBUG -I ../../cpp/include \
     -I "$(brew --prefix eigen@3)/include/eigen3" -I "$(brew --prefix)/include" \
     probe.cpp -o target/probe_cxx
 target/probe_cxx > target/probe.json

@@ -1,0 +1,8 @@
+# Render the mathematics of the documentation with KaTeX, as docs.rs does
+# through `package.metadata.docs.rs` in Cargo.toml.
+#
+# Build the documentation with `cargo doc --no-deps`. The flag also reaches the
+# dependencies, whose documentation is built from their own directories, where
+# the relative path does not exist: a plain `cargo doc` fails on them.
+[build]
+rustdocflags = ["--html-in-header", "docs/katex-header.html"]

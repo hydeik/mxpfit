@@ -110,6 +110,8 @@ endif()
 #=============================================================================
 # Build the generator of the oracle fixtures
 #=============================================================================
+# The generator lives outside this tree, at the repository root, where it stays
+# once the C++ sources are retired.
 if (BUILD_ORACLE)
-  add_subdirectory(oracle)
+  add_subdirectory(${PROJECT_SOURCE_DIR}/../oracle oracle)
 endif()

@@ -25,6 +25,7 @@
 #include <limits>
 #include <random>
 #include <string>
+#include <vector>
 
 #include <sys/stat.h>
 
@@ -218,7 +219,7 @@ void assign_from_complex(std::complex<R>& dst, const std::complex<R>& v)
 //==============================================================================
 
 //
-// f(x) = sinc(x) = sin(x) / x, as in examples/fast_esprit.cpp
+// f(x) = sinc(x) = sin(x) / x, as in cpp/examples/fast_esprit.cpp
 //
 template <typename R>
 R sinc(R x)
@@ -326,7 +327,8 @@ struct Context
 {
     std::string out_dir;
     std::string commit;
-    int n_files;
+    // Names of the fixtures written so far, relative to `out_dir`.
+    std::vector<std::string> files;
 };
 
 void make_directory(const std::string& path)
@@ -355,7 +357,8 @@ class Fixture
 public:
     Fixture(Context& ctx, const std::string& layer, const std::string& name,
             const char* tag)
-        : m_path(ctx.out_dir + "/" + layer + "/" + name + "_" + tag + ".json"),
+        : m_name(layer + "/" + name + "_" + tag + ".json"),
+          m_path(ctx.out_dir + "/" + m_name),
           m_os(m_path),
           m_writer(m_os)
     {
@@ -364,7 +367,7 @@ public:
             std::cerr << "oracle: cannot open " << m_path << '\n';
             std::exit(EXIT_FAILURE);
         }
-        ++ctx.n_files;
+        ctx.files.push_back(m_name);
 
         m_writer.begin_object();
         m_writer.field("schema_version", 1);
@@ -400,10 +403,35 @@ public:
     }
 
 private:
+    std::string m_name;
     std::string m_path;
     std::ofstream m_os;
     JsonWriter m_writer;
 };
+
+//
+// Writes `MANIFEST`, the sorted list of the fixtures of this run, one name per
+// line relative to the output directory. The tests of the Rust port check the
+// directory against it, so that no fixture goes missing unnoticed.
+//
+void write_manifest(const Context& ctx)
+{
+    std::vector<std::string> names(ctx.files);
+    std::sort(names.begin(), names.end());
+
+    const std::string path = ctx.out_dir + "/MANIFEST";
+    std::ofstream os(path);
+    for (const auto& name : names)
+    {
+        os << name << '\n';
+    }
+    os.close();
+    if (!os)
+    {
+        std::cerr << "oracle: failed to write " << path << '\n';
+        std::exit(EXIT_FAILURE);
+    }
+}
 
 inline long long as_int(Index i)
 {
@@ -1053,7 +1081,7 @@ void kernel_cases(Context& ctx)
         std::mt19937 gen(1001u);
         const Index n = 100;
 
-        // test/mxpfit/self_adjoint_coneigensolver.cpp
+        // cpp/test/mxpfit/self_adjoint_coneigensolver.cpp
         Vec<T> a(n);
         Vec<T> x(n);
         set_random(gen, a);
@@ -1369,7 +1397,7 @@ void emit_balanced_truncation(Context& ctx)
     mxpfit::BalancedTruncation<T> truncation;
     const mxpfit::ExponentialSum<T> truncated = truncation.compute(orig, delta);
 
-    // Error on a uniform grid in [0, 100], as examples/balanced_truncation.cpp
+    // Error on a uniform grid in [0, 100], as cpp/examples/balanced_truncation.cpp
     const Index n_grid = 100001;
     const Real xmax    = Real(100);
     Real max_err       = Real();
@@ -1567,7 +1595,6 @@ int main(int argc, char** argv)
     Context ctx;
     ctx.out_dir = argv[1];
     ctx.commit  = (argc > 2) ? argv[2] : "unknown";
-    ctx.n_files = 0;
 
     make_directory(ctx.out_dir);
     make_directory(ctx.out_dir + "/kernel");
@@ -1585,6 +1612,9 @@ int main(int argc, char** argv)
     end_to_end_cases<float>(ctx);
     end_to_end_cases<double>(ctx);
 
-    std::cout << ctx.n_files << " fixtures written to " << ctx.out_dir << '\n';
+    write_manifest(ctx);
+
+    std::cout << ctx.files.size() << " fixtures written to " << ctx.out_dir
+              << '\n';
     return EXIT_SUCCESS;
 }

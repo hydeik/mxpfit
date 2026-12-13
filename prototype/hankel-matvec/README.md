@@ -12,7 +12,7 @@ type, and how does it plug into the Lanczos bidiagonalization without Eigen's
 ```sh
 cargo run --release                 # accuracy against the oracle fixtures
 # timing against the C++ version (oracle flags):
-c++ -std=c++14 -O3 -DNDEBUG -I ../../include \
+c++ -std=c++14 -O3 -DNDEBUG -I ../../cpp/include \
     -I "$(brew --prefix eigen@3)/include/eigen3" -I "$(brew --prefix)/include" \
     bench.cpp -L "$(brew --prefix)/lib" -lfftw3 -lfftw3f -o target/bench_cxx
 target/bench_cxx > target/bench_cxx.txt

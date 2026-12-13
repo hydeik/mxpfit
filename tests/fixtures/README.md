@@ -8,11 +8,22 @@ The files are **frozen**. They are produced by `oracle/generate_fixtures.cpp` an
 
 ```
 tests/fixtures/
+├── MANIFEST       the names of all fixtures, one per line
 ├── kernel/        kernel-level cases: one numerical kernel on stored inputs
 └── end_to_end/    end-to-end cases: a complete fit or truncation
 ```
 
+`MANIFEST` is written by the generator, sorted, with the names relative to this directory. A test of the crate checks that every file it lists exists and parses, and that the directory holds no other fixture.
+
 A file is named `<case>_<scalar>.json`, where `<scalar>` is one of `f32`, `c32`, `f64`, `c64` (`c` = complex).
+
+## How the tests find the fixtures
+
+The loader is `src/fixtures.rs`; it locates this directory from `CARGO_MANIFEST_DIR`.
+
+- This directory is not part of the package published on crates.io. When it is absent altogether, the oracle tests print a notice and skip.
+- With `MXPFIT_REQUIRE_FIXTURES=1` in the environment its absence is an error instead. CI sets the variable, so nothing is skipped silently in the repository.
+- When the directory exists, a fixture that is missing fails the test that asks for it, whatever the environment.
 
 ## Format
 
@@ -102,10 +113,10 @@ The Rust port takes a different dense solve than the oracle (ADR 0004), so `dens
 
 | Case | Scalars | Source |
 | --- | --- | --- |
-| `fast_esprit_sinc_n<N>`, `N = 256 … 4096` | `f32`, `f64` | Example 1 of the paper, `examples/fast_esprit.cpp` |
-| `esprit_noisy_n<N>_trial<k>`, `N = 256 … 4096`, `k = 1, 2` | `f32`, `f64` | Example 2 of the paper, `examples/esprit_compare.cpp`; `output` holds both `esprit` and `fast_esprit` |
-| `balanced_truncation` | all four | Example 3 of the paper, `examples/balanced_truncation.cpp` |
-| `fast_esprit_gaussian` | `f32`, `f64` | `examples/esprit_gaussian.cpp` |
+| `fast_esprit_sinc_n<N>`, `N = 256 … 4096` | `f32`, `f64` | Example 1 of the paper, `cpp/examples/fast_esprit.cpp` |
+| `esprit_noisy_n<N>_trial<k>`, `N = 256 … 4096`, `k = 1, 2` | `f32`, `f64` | Example 2 of the paper, `cpp/examples/esprit_compare.cpp`; `output` holds both `esprit` and `fast_esprit` |
+| `balanced_truncation` | all four | Example 3 of the paper, `cpp/examples/balanced_truncation.cpp` |
+| `fast_esprit_gaussian` | `f32`, `f64` | `cpp/examples/esprit_gaussian.cpp` |
 | `esprit_complex_n256`, `fast_esprit_complex_n256` | `c32`, `c64` | complex-valued samples, noise-free (see below) |
 | `esprit_complex_noisy_n1024`, `fast_esprit_complex_noisy_n1024` | `c32`, `c64` | the same samples with complex noise (see below) |
 
@@ -162,9 +173,9 @@ The weights solve variants above come from the oracle after the correction. The 
 
 ```sh
 brew install eigen@3 fftw
-cmake -S . -B build -DBUILD_ORACLE=ON -DCMAKE_BUILD_TYPE=Release \
+cmake -S cpp -B build -DBUILD_ORACLE=ON -DCMAKE_BUILD_TYPE=Release \
       -DEigen3_DIR="$(brew --prefix eigen@3)/share/eigen3/cmake"
 cmake --build build --target oracle_fixtures
 ```
 
-The target writes **every** fixture anew and records the current commit in `metadata.commit`, so commit the generator first. To add cases without touching the frozen files, run the generator on another directory (`oracle_generate_fixtures <directory> <commit>`) and copy the new files only. Two runs do not give identical files: the FFTW plans are created with `FFTW_MEASURE`, so everything that goes through the Hankel matrix-vector product is reproduced to rounding level only.
+The target writes **every** fixture and `MANIFEST` anew and records the current commit in `metadata.commit`, so commit the generator first. To add cases without touching the frozen files, run the generator on another directory (`oracle_generate_fixtures <directory> <commit>`) and copy the new files and `MANIFEST` only. Two runs do not give identical files: the FFTW plans are created with `FFTW_MEASURE`, so everything that goes through the Hankel matrix-vector product is reproduced to rounding level only.

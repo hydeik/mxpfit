@@ -1,0 +1,50 @@
+[package]
+name = "mxpfit"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "Approximation of functions by sums of exponentials: fast ESPRIT fitting and balanced truncation"
+license = "MIT"
+repository = "https://github.com/hydeik/mxpfit"
+readme = "README.md"
+keywords = ["exponential-sum", "esprit", "prony", "approximation"]
+categories = ["mathematics", "science"]
+# The oracle fixtures (34 MB) exceed the size limit of crates.io; the oracle
+# tests skip when they are absent (see tests/fixtures/README.md). The other
+# entries are the C++ tree and material of the port that a user of the crate
+# has no use for.
+exclude = [
+    "/tests/fixtures/",
+    "/cpp/",
+    "/oracle/",
+    "/prototype/",
+    "/context/",
+    "/docs/adr/",
+    "/docs/agents/",
+    "/.github/",
+    "/.claude/",
+    "/.clang-format",
+    "/AGENTS.md",
+]
+
+[dependencies]
+faer = { version = "0.24", default-features = false, features = ["std"] }
+num-complex = "0.4"
+realfft = "3.5"
+rustfft = "6.4"
+
+[dev-dependencies]
+criterion = "0.8"
+serde_json = { version = "1", features = ["float_roundtrip"] }
+
+[[bench]]
+name = "fit"
+harness = false
+
+# The oracle comparisons run the numerical kernels on inputs of realistic
+# size. Debug assertions and overflow checks stay on.
+[profile.test]
+opt-level = 2
+
+[package.metadata.docs.rs]
+rustdoc-args = ["--html-in-header", "docs/katex-header.html"]
