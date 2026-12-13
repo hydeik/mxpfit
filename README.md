@@ -123,6 +123,7 @@ The crate keeps the algorithms of the C++ library and, where the accuracy depend
   - the starting vector of the Lanczos bidiagonalization is drawn from a fixed seed, so that a fit is reproducible, and can be replaced;
   - a fit by `FastEsprit` of samples that are all zero, or with an accuracy `eps >= 1`, is the empty sum;
   - a Lanczos bidiagonalization that a dimension of the Hankel matrix stops before it reached the accuracy is restarted from a starting vector in the row space of the matrix, so that `FastEsprit` fits `M` terms with `window_len = M`, as `Esprit` does ([ADR 0005](docs/adr/0005-restart-the-lanczos-bidiagonalization-in-the-row-space.md));
+  - `FastEsprit` scales the samples by a power of two before the fit and the weights back after it, so that a fit does not depend on the size of the samples, whose squares may underflow or overflow;
   - the input is validated and failures are returned as `Error`;
   - the libraries are [faer](https://crates.io/crates/faer) and [rustfft](https://crates.io/crates/rustfft) / [realfft](https://crates.io/crates/realfft) in place of Eigen and FFTW, so results agree with those of the C++ version to about the accuracy asked for, not digit by digit ([ADR 0001](docs/adr/0001-oracle-comparison-in-two-layers.md)).
 - **Interface**: solvers return `Result`, vectors cross the interface as slices and `Vec`s and no type of faer is public ([ADR 0002](docs/adr/0002-faer-is-not-part-of-the-public-api.md)); the numerical kernels are private; the application modules of the C++ tree are not ported.

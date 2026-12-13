@@ -128,6 +128,11 @@ for_all_scalars!(
     a_window_run_through_for_an_accuracy_below_the_rounding_errors_is_fitted,
     the_smallest_hankel_matrix_is_fitted_with_an_accuracy_below_the_rounding_errors,
     samples_with_noise_above_the_accuracy_are_fitted_within_the_noise_by_a_restart,
+    fast_esprit_fits_samples_of_every_size,
+    a_power_of_two_in_the_samples_changes_only_the_weights_and_those_exactly,
+    subnormal_samples_are_fitted,
+    weights_that_overflow_when_scaled_back_are_a_breakdown,
+    weights_in_the_range_of_the_scalar_are_returned_whatever_the_grid,
 );
 
 /// The terms `(exponent, weight)` of the sum the recovery tests sample: free
@@ -1376,4 +1381,170 @@ fn samples_with_noise_above_the_accuracy_are_fitted_within_the_noise_by_a_restar
         let error = T::widen(sum).max_error(&widened(&samples), 0.0, 1.0);
         assert!(error <= 2.0 * noise, "{accuracy:e}: error {error:e}");
     }
+}
+
+/// The samples of [`two_modes`] fitted by the fast method: the number of
+/// terms of the fit and its largest error, relative to the largest sample.
+fn fit_at_scale<T: Sample>(scale: f64) -> (usize, f64) {
+    let samples = two_modes::<T>(scale);
+    let mut solver = FastEsprit::<T>::new(32, 16, 6).unwrap();
+
+    let sum = solver
+        .fit(&samples, unit_grid::<T>(), T::real_of(eps::<T>()))
+        .unwrap_or_else(|error| panic!("scale {scale:e}: {error:?}"));
+
+    let fitted = T::widen(sum);
+    let wide = widened(&samples);
+    let largest = wide.iter().map(|z| z.norm()).fold(0.0, f64::max);
+    (fitted.len(), fitted.max_error(&wide, 0.0, 1.0) / largest)
+}
+
+/// The 32 samples `scale * (0.5^k + 0.9^k)`, real for every scalar.
+fn two_modes<T: Sample>(scale: f64) -> Vec<T> {
+    (0..32)
+        .map(|k| T::of(scale * (0.5f64.powi(k) + 0.9f64.powi(k)), 0.0))
+        .collect()
+}
+
+/// A fit by the fast method does not depend on the size of the samples:
+/// samples whose squares underflow or overflow are fitted as well as the
+/// same samples of size one. The oracle, which does not scale the samples,
+/// returns the empty sum or a sum that misses them for the small ones, and
+/// fails for the large ones.
+fn fast_esprit_fits_samples_of_every_size<T: Sample>() {
+    let (terms, error_at_scale_one) = fit_at_scale::<T>(1.0);
+    // The two terms; for a complex scalar a third one of negligible weight,
+    // which a real scalar discards with its root.
+    assert_eq!(terms, if T::COMPLEX { 3 } else { 2 });
+    assert!(
+        error_at_scale_one <= 100.0 * T::EPSILON,
+        "error {error_at_scale_one:e}"
+    );
+    let scales: &[f64] = if T::SINGLE {
+        &[1.0e-30, 1.0e-22, 1.0e-21, 1.0e30]
+    } else {
+        &[1.0e-300, 1.0e-165, 1.0e-160, 1.0e-158, 1.0e-156, 1.0e200]
+    };
+    for &scale in scales {
+        let (scaled_terms, error) = fit_at_scale::<T>(scale);
+
+        assert_eq!(scaled_terms, terms, "scale {scale:e}");
+        assert!(
+            error <= 16.0 * error_at_scale_one.max(T::EPSILON),
+            "scale {scale:e}: error {error:e}, {error_at_scale_one:e} at scale 1"
+        );
+    }
+}
+
+/// The samples are scaled by a power of two before the fit and the weights
+/// are scaled back, both exactly: samples times `2^p` have the exponents of
+/// the samples themselves, bit for bit, and `2^p` times their weights. The
+/// largest powers take the squares of the samples out of the range of the
+/// scalar.
+fn a_power_of_two_in_the_samples_changes_only_the_weights_and_those_exactly<T: Sample>() {
+    let samples = known_samples::<T>();
+    let accuracy = T::real_of(eps::<T>());
+    let mut solver = FastEsprit::<T>::new(N, N / 2, 6).unwrap();
+    let base = T::widen(solver.fit(&samples, grid::<T>(), accuracy).unwrap());
+    let base_info = *solver.last_fit().unwrap();
+    assert!(base.len() >= 3);
+    let powers: &[i32] = if T::SINGLE {
+        &[1, -1, 30, -30, 100, -100]
+    } else {
+        &[1, -1, 100, -100, 400, -400, 600, -600]
+    };
+    for &p in powers {
+        let factor = 2.0f64.powi(p);
+        let scaled: Vec<T> = samples
+            .iter()
+            .map(|s| {
+                let z = s.to_c64() * factor;
+                T::of(z.re, z.im)
+            })
+            .collect();
+
+        let fitted = T::widen(solver.fit(&scaled, grid::<T>(), accuracy).unwrap());
+
+        assert_eq!(fitted.exponents, base.exponents, "2^{p}");
+        let expected: Vec<C64> = base.weights.iter().map(|w| w * factor).collect();
+        assert_eq!(fitted.weights, expected, "2^{p}");
+        assert_eq!(*solver.last_fit().unwrap(), base_info, "2^{p}");
+    }
+}
+
+/// Subnormal samples are scaled like the others. They carry few digits, so
+/// the fit need not reach its accuracy; it is a sum of the size of the
+/// samples, not the empty sum and not an error.
+fn subnormal_samples_are_fitted<T: Sample>() {
+    // The largest sample is 2^11 times the smallest positive number.
+    let scale = 2.0f64.powi(if T::SINGLE { -139 } else { -1064 });
+
+    let (terms, error) = fit_at_scale::<T>(scale);
+
+    assert!(terms >= 1);
+    assert!(error <= 0.1, "error {error:e}");
+}
+
+/// A weight that leaves the range of the scalar when it is scaled back to
+/// the size of the samples is a breakdown, like every weight that is not
+/// finite.
+fn weights_that_overflow_when_scaled_back_are_a_breakdown<T: Sample>() {
+    let samples = two_modes::<T>(if T::SINGLE { 1.0e30 } else { 1.0e300 });
+    let accuracy = T::real_of(eps::<T>());
+    let mut solver = FastEsprit::<T>::new(32, 16, 6).unwrap();
+    solver.fit(&samples, unit_grid::<T>(), accuracy).unwrap();
+    // The weight of the mode 0.5^k is 2^30 times larger for a grid that
+    // starts at 30.
+    let shifted = Grid {
+        x0: T::real_of(30.0),
+        delta: T::real_of(1.0),
+    };
+
+    for fit in [FastEsprit::fit, FastEsprit::fit_unchecked] {
+        assert_eq!(
+            fit(&mut solver, &samples, shifted, accuracy).unwrap_err(),
+            Error::NumericalBreakdown {
+                stage: Stage::Weights
+            }
+        );
+        assert_eq!(solver.last_fit(), None);
+    }
+}
+
+/// The weights of the sum are those of the scaled samples times a power of
+/// two and times `exp(x0 a)`. Small samples on a grid that starts far to
+/// the right have weights in the range of the scalar although the weights
+/// times `exp(x0 a)` alone are not: the fit returns them.
+fn weights_in_the_range_of_the_scalar_are_returned_whatever_the_grid<T: Sample>() {
+    // The weight of the mode 0.5^k is 2^(x0 - p) for the samples times
+    // 2^(-p), and 2^x0 overflows.
+    let (p, x0) = if T::SINGLE {
+        (40, 130.0)
+    } else {
+        (300, 1030.0)
+    };
+    let samples = two_modes::<T>(2.0f64.powi(-p));
+    let far_right = Grid {
+        x0: T::real_of(x0),
+        delta: T::real_of(1.0),
+    };
+    // Two terms at most: a third one, of negligible weight and a larger
+    // exponent, that a fit of a complex scalar finds would overflow.
+    let mut solver = FastEsprit::<T>::new(32, 16, 2).unwrap();
+
+    let sum = solver
+        .fit(&samples, far_right, T::real_of(eps::<T>()))
+        .unwrap();
+
+    let fitted = T::widen(sum);
+    let largest_weight = fitted.weights.iter().map(|w| w.norm()).fold(0.0, f64::max);
+    let expected = 2.0f64.powf(x0 - f64::from(p));
+    assert!(
+        (largest_weight / expected - 1.0).abs() <= 10.0 * eps::<T>(),
+        "{fitted:?}"
+    );
+    let wide = widened(&samples);
+    let largest = wide.iter().map(|z| z.norm()).fold(0.0, f64::max);
+    let error = fitted.max_error(&wide, x0, 1.0) / largest;
+    assert!(error <= 10.0 * eps::<T>(), "error {error:e}");
 }

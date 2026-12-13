@@ -85,6 +85,15 @@ mod sealed {
         /// Componentwise quotient by a real number, as the oracle divides a
         /// `std::complex` number by a real one.
         fn div_real(self, rhs: Self::Real) -> Self;
+        /// The power of two of the larger of the moduli of the real and the
+        /// imaginary part, as `ilogb` of C gives it: that part is
+        /// $m \\, 2^p$ with $1 \\le m < 2$, also when it is subnormal. For
+        /// a finite scalar that is not zero.
+        fn ilogb(self) -> i32;
+        /// Componentwise product with $2^n$, as `scalbn` of C: exact unless
+        /// the result overflows or is subnormal, and also for a power of
+        /// two that is not a number of the real type itself.
+        fn scalbn(self, n: i32) -> Self;
         /// Quotient `self / rhs`.
         ///
         /// Every quotient of two scalars in the crate goes through this
@@ -103,7 +112,7 @@ mod sealed {
 }
 
 macro_rules! impl_real_scalar {
-    ($real:ty) => {
+    ($real:ty, $ilogb:path, $scalbn:path) => {
         impl Scalar for $real {
             type Real = $real;
         }
@@ -171,6 +180,14 @@ macro_rules! impl_real_scalar {
                 self / rhs
             }
             #[inline(always)]
+            fn ilogb(self) -> i32 {
+                $ilogb(self)
+            }
+            #[inline(always)]
+            fn scalbn(self, n: i32) -> Self {
+                $scalbn(self, n)
+            }
+            #[inline(always)]
             fn div(self, rhs: Self) -> Self {
                 self / rhs
             }
@@ -183,7 +200,7 @@ macro_rules! impl_real_scalar {
 }
 
 macro_rules! impl_complex_scalar {
-    ($real:ty, $divide:ident) => {
+    ($real:ty, $divide:ident, $ilogb:path, $scalbn:path) => {
         impl Scalar for Complex<$real> {
             type Real = $real;
         }
@@ -249,6 +266,14 @@ macro_rules! impl_complex_scalar {
             #[inline(always)]
             fn div_real(self, rhs: $real) -> Self {
                 Complex::new(self.re / rhs, self.im / rhs)
+            }
+            #[inline(always)]
+            fn ilogb(self) -> i32 {
+                $ilogb(self.re.abs().max(self.im.abs()))
+            }
+            #[inline(always)]
+            fn scalbn(self, n: i32) -> Self {
+                Complex::new($scalbn(self.re, n), $scalbn(self.im, n))
             }
             #[inline]
             fn div(self, rhs: Self) -> Self {
@@ -351,10 +376,10 @@ complex_division!(
     libm::scalbn
 );
 
-impl_real_scalar!(f32);
-impl_real_scalar!(f64);
-impl_complex_scalar!(f32, divide_c32);
-impl_complex_scalar!(f64, divide_c64);
+impl_real_scalar!(f32, libm::ilogbf, libm::scalbnf);
+impl_real_scalar!(f64, libm::ilogb, libm::scalbn);
+impl_complex_scalar!(f32, divide_c32, libm::ilogbf, libm::scalbnf);
+impl_complex_scalar!(f64, divide_c64, libm::ilogb, libm::scalbn);
 
 #[cfg(test)]
 mod tests {

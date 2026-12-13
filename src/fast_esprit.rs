@@ -23,7 +23,7 @@ use crate::lanczos::PartialLanczosBidiagonalization;
 use crate::prony::{
     self, ComplexOf, Dimensions, Grid, PronyRoots, check_finite, check_parameters, to_complex,
 };
-use crate::scalar::{Real, Scalar};
+use crate::scalar::{Field, Real, Scalar};
 use crate::scratch::{Scratch, refill};
 use crate::weights_solve::{WeightsPath, WeightsWorkspace};
 
@@ -85,6 +85,14 @@ pub struct FitInfo {
 /// `window_len`; roots outside the unit disk, and negative real roots for
 /// real samples, are discarded. The weights are the least-squares solution
 /// of the Vandermonde system in the roots.
+///
+/// A fit does not depend on the size of the samples. They are multiplied by
+/// a power of two that brings the largest to the size one, and the weights
+/// of the fit by the inverse power; both products are exact unless a number
+/// is subnormal. Samples times a constant therefore have the same
+/// exponents, and weights times that constant, also where the squares of
+/// the samples underflow or overflow. Subnormal samples carry fewer digits,
+/// and their fit may miss the accuracy for it.
 ///
 /// [`new`](Self::new) plans the FFTs of the products with the Hankel matrix
 /// and allocates the storage of the Lanczos bidiagonalization. The remaining
@@ -199,7 +207,9 @@ pub struct FastEsprit<T: Scalar> {
     left_start: Vec<T>,
     truncation: SubspaceTruncation<T>,
     prony_roots: PronyRoots<T>,
-    /// The samples in the complex type.
+    /// The samples of the fit times a power of two, the largest of size one.
+    scaled_samples: Vec<T>,
+    /// The scaled samples in the complex type.
     complex_samples: Vec<ComplexOf<T>>,
     weights: WeightsWorkspace<ComplexOf<T>>,
     scratch: Scratch,
@@ -277,6 +287,7 @@ impl<T: Scalar> FastEsprit<T> {
                 basis: Vec::new(),
             },
             prony_roots: PronyRoots::new(),
+            scaled_samples: Vec::with_capacity(n_samples),
             complex_samples: Vec::new(),
             weights: WeightsWorkspace::new(),
             scratch: Scratch::new(),
@@ -348,6 +359,11 @@ impl<T: Scalar> FastEsprit<T> {
     /// sum, as it is for samples that are all zero. The sum has fewer terms
     /// than the Lanczos rank when Prony roots are discarded.
     ///
+    /// The samples may have any size: they are scaled by a power of two
+    /// before the fit, and the weights are scaled back (see
+    /// [`FastEsprit`]). What [`last_fit`](Self::last_fit) reports is the
+    /// fit of the scaled samples.
+    ///
     /// The exponents and weights of the sum are complex also for real
     /// samples; the terms then come in conjugate pairs or are real.
     ///
@@ -362,7 +378,8 @@ impl<T: Scalar> FastEsprit<T> {
     /// - [`Error::NoConvergence`] when the eigenvalue solve for the Prony
     ///   roots, or a singular value decomposition, does not converge;
     /// - [`Error::NumericalBreakdown`] when an exponent or a weight of the
-    ///   result is not finite.
+    ///   result is not finite; a weight also when it leaves the range of
+    ///   the scalar as it is scaled back to the size of the samples.
     ///
     /// The solver stays usable after an error.
     pub fn fit(
@@ -377,15 +394,16 @@ impl<T: Scalar> FastEsprit<T> {
         self.fit_with_checked_parameters(samples, grid, eps)
     }
 
-    /// [`fit`](Self::fit) without the scan of the samples for values that
+    /// [`fit`](Self::fit) without the check of the samples for values that
     /// are NaN or infinite.
     ///
     /// The length of `samples`, `eps` and `grid` are checked as in `fit`.
     /// With a sample that is not finite the call neither panics nor fails to
-    /// return; it ends with [`Error::NumericalBreakdown`]. A sum that is
-    /// returned has finite exponents and weights.
-    /// With `eps >= 1`, where the fit is the empty sum and nothing is
-    /// computed, the samples are scanned after all, to the same end.
+    /// return; it ends with [`Error::NumericalBreakdown`], and does not say
+    /// which sample it was. A sum that is returned has finite exponents and
+    /// weights. The samples are read once all the same: for their size,
+    /// by which the fit scales them, or with `eps >= 1`, where the fit is
+    /// the empty sum and nothing is computed, for such a value.
     ///
     /// # Errors
     ///
@@ -439,6 +457,24 @@ impl<T: Scalar> FastEsprit<T> {
             self.last_fit = Some(empty(0));
             return Ok(prony::empty_sum::<T>());
         }
+
+        //
+        // The samples are scaled by a power of two, so that the largest has
+        // the size one, and the weights are scaled back at the end: the
+        // norms of the fit are computed from squares, which underflow or
+        // overflow for samples that are far from one. The scaling is exact
+        // (a subnormal sample apart, which gains no digits by it), so that
+        // the exponents of the fit do not depend on it. The oracle does not
+        // scale.
+        //
+        let Some(power) = power_of_two_of_the_largest(samples) else {
+            // Samples that are not finite, in `fit_unchecked`.
+            return Err(prony_breakdown);
+        };
+        self.scaled_samples.clear();
+        self.scaled_samples
+            .extend(samples.iter().map(|x| x.scalbn(-power)));
+        let samples = &self.scaled_samples[..];
 
         //
         // Partial Lanczos bidiagonalization of the Hankel matrix, H = P B Q^H.
@@ -553,7 +589,8 @@ impl<T: Scalar> FastEsprit<T> {
             (5 * roots.len()).max(100),
         )?;
 
-        let sum = prony::exponential_sum::<T>(roots, self.weights.weights(), grid, false)?;
+        // The weights are scaled back to the samples as they were given.
+        let sum = prony::exponential_sum::<T>(roots, self.weights.weights(), power, grid, false)?;
         self.last_fit = Some(FitInfo {
             lanczos_rank,
             capped,
@@ -696,6 +733,30 @@ fn default_start_vector<T: Scalar>(len: usize) -> Vec<T> {
             T::from_re_im(re, im)
         })
         .collect()
+}
+
+/// The power of two $p$ of the largest sample, by the larger of the moduli
+/// of its real and imaginary parts, which neither overflows nor underflows:
+/// that part is $m \\, 2^p$ with $1 \\le m < 2$. Zero for samples that are
+/// all zero, `None` when a sample is NaN or infinite.
+fn power_of_two_of_the_largest<T: Scalar>(samples: &[T]) -> Option<i32> {
+    let zero = Real::<T>::zero();
+    let mut largest = zero;
+    for x in samples {
+        // A maximum would pass over a NaN.
+        if !x.is_finite() {
+            return None;
+        }
+        largest = Float::max(
+            largest,
+            Float::max(Float::abs(x.real()), Float::abs(x.imag())),
+        );
+    }
+    Some(if largest == zero {
+        0
+    } else {
+        Field::ilogb(largest)
+    })
 }
 
 /// Whether the right vectors of a finished bidiagonalization of `hankel`
