@@ -125,6 +125,8 @@ for_all_scalars!(
     constant_samples_are_fitted_when_the_fft_is_zero_padded,
     constant_samples_whose_number_is_the_fft_length_are_a_documented_limit,
     fast_esprit_fits_the_terms_with_the_hankel_matrices_esprit_needs,
+    the_smallest_hankel_matrix_is_fitted_with_an_accuracy_below_the_rounding_errors,
+    a_restart_that_noise_stops_as_well_is_not_kept,
 );
 
 /// The terms `(exponent, weight)` of the sum the recovery tests sample: free
@@ -1264,7 +1266,7 @@ fn fast_esprit_fits_the_terms_with_the_hankel_matrices_esprit_needs<T: Sample>()
     // single precision.
     let accuracy = T::real_of(if T::SINGLE { 1.0e-6 } else { 1.0e-10 });
     let tolerance = if T::SINGLE { 1.0e-3 } else { 1.0e-9 };
-    let cases: [(&[f64], usize, usize, usize); 7] = [
+    let cases: [(&[f64], usize, usize, usize); 8] = [
         (&[0.5], 8, 1, 1),
         (&[0.9], 8, 1, 1),
         (&[0.5, 0.9], 16, 2, 2),
@@ -1272,8 +1274,14 @@ fn fast_esprit_fits_the_terms_with_the_hankel_matrices_esprit_needs<T: Sample>()
         (&[0.3, 0.6, 0.8, 0.95], 32, 4, 4),
         (&[0.5], 16, 15, 2),
         (&[0.3, 0.6, 0.8, 0.95], 32, 5, 5),
+        (&[0.3, 0.6, 0.8, 0.95], 32, 28, 5),
     ];
     for (moduli, n, window_len, max_terms) in cases {
+        if T::SINGLE && n - window_len + 1 == 5 {
+            // Four real modes in five columns are too close for single
+            // precision, in the plain method as well.
+            continue;
+        }
         let case = format!("{moduli:?}, ({n}, {window_len}, {max_terms})");
         let samples = modes::<T>(moduli, n);
         let wide = widened(&samples);
@@ -1295,11 +1303,54 @@ fn fast_esprit_fits_the_terms_with_the_hankel_matrices_esprit_needs<T: Sample>()
             let info = *fast.last_fit().unwrap();
             // The number of terms, or all the steps the window allows.
             assert!(
-                [moduli.len(), window_len].contains(&info.lanczos_rank) && !info.capped,
+                (moduli.len()..=window_len).contains(&info.lanczos_rank) && !info.capped,
                 "{case}, {seed:?}: {info:?}"
             );
             let error = T::widen(sum).max_error(&wide, 0.0, 1.0);
             assert!(error <= tolerance, "{case}, {seed:?}: error {error:e}");
         }
+    }
+}
+
+/// An accuracy that no bidiagonalization can reach does not undo the
+/// restart: whether its right vectors span the row space is tested to the
+/// rounding errors of the scalar at least.
+fn the_smallest_hankel_matrix_is_fitted_with_an_accuracy_below_the_rounding_errors<T: Sample>() {
+    let tolerance = if T::SINGLE { 1.0e-3 } else { 1.0e-9 };
+    let samples = modes::<T>(&[0.3, 0.6, 0.8, 0.95], 32);
+    let mut fast = FastEsprit::<T>::new(32, 4, 4).unwrap();
+    for accuracy in [1.0e-10, 1.0e-16] {
+        let sum = fast
+            .fit(&samples, unit_grid::<T>(), T::real_of(accuracy))
+            .unwrap();
+        let error = T::widen(sum).max_error(&widened(&samples), 0.0, 1.0);
+        assert!(error <= tolerance, "{accuracy:e}: error {error:e}");
+    }
+}
+
+/// Samples with noise above the accuracy have as many terms as the Hankel
+/// matrix has rows: the restart takes all its steps too and gains nothing.
+/// Its fit, which was the worse one (an error of `5.5e-3` here in double
+/// precision), is not kept; the fit is that of the first bidiagonalization,
+/// within the noise.
+fn a_restart_that_noise_stops_as_well_is_not_kept<T: Sample>() {
+    let (n, window_len, noise) = (16, 8, 1.0e-3);
+    let clean = modes::<T>(&[0.3, 0.6, 0.8, 0.95], n);
+    let samples: Vec<T> = clean
+        .iter()
+        .zip(Random(3).vector::<T>(n))
+        .map(|(s, r)| {
+            let z = s.to_c64() + r.to_c64() * noise;
+            T::of(z.re, z.im)
+        })
+        .collect();
+    let mut fast = FastEsprit::<T>::new(n, window_len, window_len).unwrap();
+    for accuracy in [1.0e-4, 1.0e-8] {
+        let sum = fast
+            .fit(&samples, unit_grid::<T>(), T::real_of(accuracy))
+            .unwrap();
+        assert_eq!(fast.last_fit().unwrap().lanczos_rank, window_len);
+        let error = T::widen(sum).max_error(&widened(&samples), 0.0, 1.0);
+        assert!(error <= 2.0 * noise, "{accuracy:e}: error {error:e}");
     }
 }

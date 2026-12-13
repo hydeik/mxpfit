@@ -227,8 +227,10 @@
 //!    before its right vectors spanned the row space of the matrix, and
 //!    the fit missed the samples without a sign of it. [`FastEsprit`]
 //!    restarts such a bidiagonalization from a starting vector in the row
-//!    space and fits the samples, as [`Esprit`] does (ADR 0005). Every
-//!    other fit takes the path of the C++ version.
+//!    space and fits the samples, as [`Esprit`] does (ADR 0005). A fit
+//!    that takes fewer steps than its Hankel matrix has rows and columns,
+//!    and one whose restart does not reach the accuracy, is that of the
+//!    C++ version.
 //! 5. **Validation and errors.** The C++ version checked its input with
 //!    assertions or not at all and reported no failure. The crate validates
 //!    the input and returns an [`Error`], see [Errors](#errors) above; a
@@ -328,7 +330,7 @@
 //!   vector, the Lanczos vectors lose their orthogonality, and the fit is a
 //!   sum that misses the samples or [`Error::NumericalBreakdown`], with a
 //!   Lanczos rank ([`FitInfo::lanczos_rank`]) equal to the number of steps
-//!   allowed, `max_terms + 5`. [`Esprit`] fits such samples, and so does the fast method with
+//!   allowed. [`Esprit`] fits such samples, and so does the fast method with
 //!   another number of them; see the limits of [`FastEsprit`]. The C++
 //!   version behaves alike, for every even number of samples.
 //! - **A Hankel matrix that does not hold the terms.** The dimensions

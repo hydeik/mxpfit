@@ -125,11 +125,11 @@ pub struct FitInfo {
 /// the platform. Another starting vector does not avoid the failure.
 ///
 /// A fit that failed in this way has a [`FitInfo::lanczos_rank`] equal to
-/// the number of steps allowed, `max_terms + 5`, where a fit of one term
-/// has the Lanczos rank 2. With a Hankel matrix of at most that many rows
-/// or columns the bidiagonalization is restarted from the row space, as
-/// described below, and the samples are fitted. [`Esprit`](crate::Esprit) fits such samples. So
-/// does the fast method with a number of samples that is not an FFT length
+/// the number of steps allowed, the smallest of `max_terms + 5`,
+/// `window_len` and `n_samples - window_len + 1`, where a fit of one term
+/// has the Lanczos rank 2 (or 1 after a restart, see below, which may fit
+/// such samples when the Hankel matrix limits the steps).
+/// [`Esprit`](crate::Esprit) fits such samples. So does the fast method with a number of samples that is not an FFT length
 /// (63, 65 or 100 in place of 64), and for samples that hold anything
 /// besides the mode: a second term of relative size $10^{-12}$ is enough.
 /// The C++ version behaves alike; its FFT has the length $N$ for every even
@@ -150,6 +150,14 @@ pub struct FitInfo {
 /// that space at the number of terms. The C++ version does not: it needs
 /// one row and one column more than stated above, and returns a sum that
 /// misses the samples without them.
+///
+/// The restart is kept only if its vectors span the row space to the
+/// accuracy `eps`, or to the rounding errors of the scalar if `eps` is
+/// below them; otherwise the fit is that of the first bidiagonalization,
+/// as in the C++ version. So it is for samples with noise above `eps`.
+/// With an `eps` below the rounding errors, a Hankel matrix of $M + 1$
+/// columns is not fitted: the restart cannot reach such an accuracy, and
+/// with as many steps as columns its vectors are of no use either.
 ///
 /// # Reference
 ///
@@ -502,6 +510,20 @@ impl<T: Scalar> FastEsprit<T> {
             if restarted {
                 self.lanczos
                     .compute(&self.hankel, eps, &self.row_space_start, stack);
+                // A restart that the matrix stops as well gained nothing:
+                // the samples have more terms than the matrix holds, to the
+                // accuracy asked for. The fit is then that of the first
+                // bidiagonalization, which is computed again.
+                if lanczos_spans_too_little(
+                    &mut self.lanczos,
+                    &self.hankel,
+                    eps,
+                    &mut self.row_space_start,
+                    stack,
+                ) {
+                    self.lanczos
+                        .compute(&self.hankel, eps, &self.start_vector, stack);
+                }
             }
         }
         let lanczos_rank = self.lanczos.rank();
@@ -696,8 +718,9 @@ fn default_start_vector<T: Scalar>(len: usize) -> Vec<T> {
 /// row space and a part outside it, and are of no use to the Prony roots.
 /// With as many steps as rows, and more columns, they span the row space
 /// when the step that would follow has a coefficient $\\beta$ within the
-/// accuracy `eps`, by the stopping test of the bidiagonalization. `work`
-/// holds one entry per column.
+/// accuracy `eps`, by the stopping test of the bidiagonalization, or within
+/// the rounding errors if `eps` is below them. `work` holds one entry per
+/// column.
 fn lanczos_spans_too_little<T: Scalar>(
     lanczos: &mut PartialLanczosBidiagonalization<T>,
     hankel: &HankelOperator<T>,
@@ -718,8 +741,13 @@ fn lanczos_spans_too_little<T: Scalar>(
         .iter()
         .chain(lanczos.beta())
         .fold(next_beta * next_beta, |sum, &x| sum + x * x);
+    // An accuracy below the rounding errors of the products with the
+    // matrix cannot be met: the test is made with $u^{3/4}$ at least, for
+    // the machine epsilon $u$ (errors of up to $2000 u$ were measured).
+    let epsilon = Real::<T>::epsilon();
+    let tolerance = Float::max(eps, Float::sqrt(epsilon * Float::sqrt(epsilon)));
     // A coefficient that is not finite does not span the row space either.
-    let spans_row_space = next_beta * next_beta <= eps * eps * norm2;
+    let spans_row_space = next_beta * next_beta <= tolerance * tolerance * norm2;
     !spans_row_space
 }
 
