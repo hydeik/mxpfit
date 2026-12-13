@@ -80,6 +80,17 @@ pub(crate) fn one_sided_jacobi_svd<T: Scalar>(
     mut v: Option<MatMut<'_, T>>,
     tolerance: Real<T>,
 ) -> JacobiSweeps {
+    // DIAGNOSTIC ONLY (branch diag/ubuntu-slow-tests, not to be merged): with
+    // `--cfg mxpfit_diag_daz` subnormal numbers are flushed to zero in this
+    // thread, to see how much of the running time on x86_64 they cost. The
+    // results change, so the oracle comparison may fail.
+    #[cfg(all(mxpfit_diag_daz, target_arch = "x86_64"))]
+    #[allow(deprecated)]
+    // SAFETY: sets the flush-to-zero and denormals-are-zero bits of MXCSR.
+    unsafe {
+        use core::arch::x86_64::{_mm_getcsr, _mm_setcsr};
+        _mm_setcsr(_mm_getcsr() | 0x8040);
+    }
     let n = a.ncols();
     assert_eq!(singular_values.len(), n);
     if let Some(v) = &v {

@@ -1,0 +1,73 @@
+# DIAGNOSTIC ONLY, not to be merged: finds out why the single-precision complex
+# tests of the Jacobi SVD take about 19 minutes on x86_64 Linux and 12 seconds
+# on arm64 macOS. Runs on a push to its own branch only.
+name: Diagnose the slow tests on Ubuntu
+
+on:
+  push:
+    branches: [diag/ubuntu-slow-tests]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  MXPFIT_REQUIRE_FIXTURES: 1
+  SLOW_TEST: jacobi_svd::tests::c32::agrees_with_the_oracle_on_the_matrix_of_the_coneigensolver
+
+jobs:
+  probe:
+    name: Cost of fmaf and of subnormal numbers (${{ matrix.flags.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        flags:
+          - { name: default, rustc: "" }
+          - { name: fma, rustc: "-C target-feature=+fma" }
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Processor and C library
+        run: |
+          lscpu | grep -E 'Model name|^CPU\(s\)'
+          if grep -qw fma /proc/cpuinfo; then echo "CPU flag fma: yes"; else echo "CPU flag fma: no"; fi
+          ldd --version | head -1
+          rustc -Vv
+      - name: Probe
+        run: |
+          rustc -C opt-level=2 ${{ matrix.flags.rustc }} -o /tmp/fma_probe .github/diag/fma_probe.rs
+          /tmp/fma_probe
+
+  slow-test:
+    name: The c32 test of the Jacobi SVD (${{ matrix.variant.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        variant:
+          - { name: baseline, rustflags: "" }
+          - { name: fma, rustflags: "-C target-feature=+fma" }
+          - { name: flush-subnormals, rustflags: "--cfg mxpfit_diag_daz" }
+          - { name: fma-and-flush-subnormals, rustflags: "-C target-feature=+fma --cfg mxpfit_diag_daz" }
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build the unit tests
+        run: cargo test --locked --lib --no-run
+        env:
+          RUSTFLAGS: ${{ matrix.variant.rustflags }}
+      # Flushing subnormal numbers changes the results, so a failure of the
+      # comparison is expected there: the running time is what is measured.
+      - name: Run the one test alone
+        continue-on-error: true
+        run: time cargo test --locked --lib -- --exact --test-threads 1 "$SLOW_TEST"
+        env:
+          RUSTFLAGS: ${{ matrix.variant.rustflags }}
+      - name: Same test in double precision, for reference
+        continue-on-error: true
+        run: time cargo test --locked --lib -- --exact --test-threads 1 "${SLOW_TEST/c32/c64}"
+        env:
+          RUSTFLAGS: ${{ matrix.variant.rustflags }}
