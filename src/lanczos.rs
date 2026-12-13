@@ -31,7 +31,7 @@ use faer::dyn_stack::{MemStack, StackReq};
 use faer::linalg::matmul::matmul;
 use faer::matrix_free::BiLinOp;
 use faer::{Accum, ColMut, ColRef, MatRef, Par};
-use num_traits::{Float, One, Zero};
+use num_traits::{Float, NumCast, One, Zero};
 
 use crate::scalar::{Real, Scalar};
 
@@ -134,6 +134,7 @@ impl<T: Scalar> PartialLanczosBidiagonalization<T> {
         let mut fnorm_a = a1 * a1;
         self.error = Real::<T>::zero();
         let mut irank = 1;
+        let candidate = proto::candidate();
 
         while irank < nsteps {
             let (p_done, p_rest) = self.p.split_at_mut(irank * m);
@@ -154,9 +155,21 @@ impl<T: Scalar> PartialLanczosBidiagonalization<T> {
                 stack,
             );
             subtract_scaled(q2, self.alpha[irank - 1], q1);
-            reorthogonalize(q2, MatRef::from_column_major_slice(q_done, n, irank), tmp);
-            let b1 = normalize(q2);
+            // PROTOTYPE (#52): candidates of the orthogonalization.
+            let (b1, q_collapsed) = proto::orthogonalize(
+                q2,
+                MatRef::from_column_major_slice(q_done, n, irank),
+                tmp,
+                candidate,
+                Float::sqrt(fnorm_a),
+            );
             self.beta[irank - 1] = b1;
+            if q_collapsed {
+                // The right vector is a rounding error: it is not kept.
+                proto::STOPS_BETA.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                self.error = b1 * b1 / fnorm_a;
+                break;
+            }
             //
             // --- Recursion for the left Lanczos vector
             //
@@ -168,9 +181,31 @@ impl<T: Scalar> PartialLanczosBidiagonalization<T> {
                 stack,
             );
             subtract_scaled(p2, b1, p1);
-            reorthogonalize(p2, MatRef::from_column_major_slice(p_done, m, irank), tmp);
-            let a2 = normalize(p2);
+            let (a2, p_collapsed) = proto::orthogonalize(
+                p2,
+                MatRef::from_column_major_slice(p_done, m, irank),
+                tmp,
+                candidate,
+                Float::sqrt(fnorm_a + b1 * b1),
+            );
             self.alpha[irank] = a2;
+            // A step that meets the accuracy ends as on master, collapsed or
+            // not: the stop is for a left vector that collapsed after a right
+            // vector that did not.
+            let converged = (a2 * a2 + b1 * b1) / (fnorm_a + a2 * a2 + b1 * b1) <= tol2;
+            if p_collapsed && !converged {
+                // The left vector is a rounding error: it is set to zero. The
+                // right vector of the step is sound and is kept.
+                proto::STOPS_ALPHA.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                for x in p2.iter_mut() {
+                    *x = T::from_real(Real::<T>::zero());
+                }
+                self.alpha[irank] = Real::<T>::zero();
+                fnorm_a += b1 * b1;
+                self.error = b1 * b1 / fnorm_a;
+                irank += 1;
+                break;
+            }
             //
             // Update the estimate of the Frobenius norm of A,
             //
@@ -301,6 +336,115 @@ fn reorthogonalize<T: Scalar>(v: &mut [T], basis: MatRef<'_, T>, tmp: &mut [T]) 
         T::from_real(-Real::<T>::one()),
         Par::Seq,
     );
+}
+
+/// PROTOTYPE (#52), throwaway: the candidates for a bidiagonalization that
+/// survives a breakdown, switched by `MXPFIT_LANCZOS_CANDIDATE`
+/// (`0`, `a`, `b`, `c`, `d`, `e`) or by [`proto::set_candidate`].
+pub(crate) mod proto {
+    use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
+
+    use super::*;
+
+    pub(crate) const MASTER: u8 = 0;
+    /// An unconditional second pass.
+    pub(crate) const A: u8 = 1;
+    /// A second pass under the criterion of Daniel, Gragg, Kaufman, Stewart.
+    pub(crate) const B: u8 = 2;
+    /// A stop when the coefficient is at rounding level.
+    pub(crate) const C: u8 = 3;
+    /// B and C.
+    pub(crate) const D: u8 = 4;
+    /// B, and a stop when the second pass fails the criterion again (the
+    /// vector is declared zero); no absolute threshold.
+    pub(crate) const E: u8 = 5;
+
+    static CANDIDATE: AtomicU8 = AtomicU8::new(u8::MAX);
+    /// The threshold of the stop of C and D, in units of
+    /// `epsilon * ||A||_F (estimated)`, as the bits of an `f64`.
+    static THRESHOLD: AtomicU64 = AtomicU64::new(0);
+    pub(crate) static SECOND_PASSES: AtomicU64 = AtomicU64::new(0);
+    pub(crate) static STOPS_ALPHA: AtomicU64 = AtomicU64::new(0);
+    pub(crate) static STOPS_BETA: AtomicU64 = AtomicU64::new(0);
+
+    pub(crate) fn candidate() -> u8 {
+        let c = CANDIDATE.load(Ordering::Relaxed);
+        if c != u8::MAX {
+            return c;
+        }
+        let c = match std::env::var("MXPFIT_LANCZOS_CANDIDATE").as_deref() {
+            Ok("a") => A,
+            Ok("b") => B,
+            Ok("c") => C,
+            Ok("d") => D,
+            Ok("e") => E,
+            _ => MASTER,
+        };
+        if let Ok(t) = std::env::var("MXPFIT_LANCZOS_THRESHOLD") {
+            set_threshold(t.parse().expect("a number"));
+        }
+        CANDIDATE.store(c, Ordering::Relaxed);
+        c
+    }
+
+    pub(crate) fn set_candidate(c: u8) {
+        CANDIDATE.store(c, Ordering::Relaxed);
+    }
+
+    pub(crate) fn set_threshold(t: f64) {
+        THRESHOLD.store(t.to_bits(), Ordering::Relaxed);
+    }
+
+    fn threshold() -> f64 {
+        let t = f64::from_bits(THRESHOLD.load(Ordering::Relaxed));
+        if t == 0.0 { 1.0 } else { t }
+    }
+
+    fn norm<T: Scalar>(v: &[T]) -> Real<T> {
+        Float::sqrt(v.iter().fold(Real::<T>::zero(), |sum, &x| sum + x.abs2()))
+    }
+
+    /// Orthogonalizes `v` against `basis` as the candidate says and scales
+    /// it to norm one. Returns the norm it had and whether the candidate
+    /// takes it for a rounding error. `scale` estimates the norm of the
+    /// operator.
+    pub(crate) fn orthogonalize<T: Scalar>(
+        v: &mut [T],
+        basis: MatRef<'_, T>,
+        tmp: &mut [T],
+        candidate: u8,
+        scale: Real<T>,
+    ) -> (Real<T>, bool) {
+        let mut collapsed = false;
+        match candidate {
+            A => {
+                reorthogonalize(v, basis, tmp);
+                reorthogonalize(v, basis, tmp);
+            }
+            B | D | E => {
+                let before = norm(v);
+                reorthogonalize(v, basis, tmp);
+                let after = norm(v);
+                let eta = Float::sqrt(<Real<T> as NumCast>::from(0.5).unwrap());
+                if after < eta * before {
+                    SECOND_PASSES.fetch_add(1, Ordering::Relaxed);
+                    reorthogonalize(v, basis, tmp);
+                    if candidate == E && norm(v) < eta * after {
+                        collapsed = true;
+                    }
+                }
+            }
+            _ => reorthogonalize(v, basis, tmp),
+        }
+        let size = normalize(v);
+        if candidate == C || candidate == D {
+            let floor = <Real<T> as NumCast>::from(threshold()).unwrap()
+                * Real::<T>::epsilon()
+                * scale;
+            collapsed = floor > Real::<T>::zero() && size <= floor;
+        }
+        (size, collapsed)
+    }
 }
 
 #[cfg(test)]

@@ -832,6 +832,78 @@ fn normalize<T: Scalar>(v: &mut [T]) -> bool {
     true
 }
 
+/// PROTOTYPE (#52), throwaway: what the measurements read of the kernel.
+#[doc(hidden)]
+pub mod proto {
+    use std::sync::atomic::Ordering;
+
+    use super::*;
+    use crate::lanczos::proto as kernel;
+
+    /// `0`: master, `1..=5`: the candidates a to e.
+    pub fn set_candidate(candidate: u8) {
+        kernel::set_candidate(candidate);
+    }
+
+    pub fn set_threshold(threshold: f64) {
+        kernel::set_threshold(threshold);
+    }
+
+    /// Second passes, stops on alpha, stops on beta since the last call.
+    pub fn take_counters() -> [u64; 3] {
+        [
+            kernel::SECOND_PASSES.swap(0, Ordering::Relaxed),
+            kernel::STOPS_ALPHA.swap(0, Ordering::Relaxed),
+            kernel::STOPS_BETA.swap(0, Ordering::Relaxed),
+        ]
+    }
+
+    /// The bidiagonalization of the last fit.
+    #[derive(Clone, Debug)]
+    pub struct Lanczos {
+        pub alpha: Vec<f64>,
+        pub beta: Vec<f64>,
+        /// The largest modulus of an entry of `Q^H Q - I`.
+        pub defect_q: f64,
+        /// The same of `P`, columns that are zero left out.
+        pub defect_p: f64,
+    }
+
+    fn defect<T: Scalar>(a: MatRef<'_, T>) -> f64 {
+        let f = |x: Real<T>| <f64 as NumCast>::from(x).unwrap();
+        let col = |j: usize| -> Vec<Complex<f64>> {
+            (0..a.nrows())
+                .map(|i| Complex::new(f(a[(i, j)].real()), f(a[(i, j)].imag())))
+                .collect()
+        };
+        let cols: Vec<_> = (0..a.ncols())
+            .map(col)
+            .filter(|c| c.iter().any(|z| z.norm_sqr() > 0.0))
+            .collect();
+        let mut worst = 0.0f64;
+        for (j, x) in cols.iter().enumerate() {
+            for (k, y) in cols.iter().enumerate() {
+                let inner: Complex<f64> = x.iter().zip(y).map(|(a, b)| a.conj() * b).sum();
+                let identity = if j == k { 1.0 } else { 0.0 };
+                worst = worst.max((inner - identity).norm());
+            }
+        }
+        worst
+    }
+
+    impl<T: Scalar> FastEsprit<T> {
+        pub fn proto_lanczos(&self) -> Lanczos {
+            let f = |x: &Real<T>| <f64 as NumCast>::from(*x).unwrap();
+            Lanczos {
+                alpha: self.lanczos.alpha().iter().map(f).collect(),
+                beta: self.lanczos.beta().iter().map(f).collect(),
+                defect_q: defect(self.lanczos.q()),
+                defect_p: defect(self.lanczos.p()),
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

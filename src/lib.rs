@@ -406,6 +406,8 @@ pub use error::{Error, Parameter, Stage};
 pub use esprit::Esprit;
 pub use exponential_sum::{ExponentialSum, ExponentialSumRef};
 pub use fast_esprit::{FastEsprit, FitInfo, WeightsSolve, fast_esprit};
+#[doc(hidden)]
+pub use fast_esprit::proto;
 pub use num_complex::Complex;
 pub use prony::Grid;
 pub use scalar::{Real, Scalar};
