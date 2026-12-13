@@ -16,3 +16,7 @@ The oracle draws the starting vector of the partial Lanczos bidiagonalization fr
 
 - All inputs, including samples of analytic functions, are stored in fixtures and never regenerated in Rust.
 - The starting vector is an explicit seam in the Lanczos kernel; how the public API chooses its default is a separate decision.
+
+## Exceptions to the kernel-level tolerance
+
+- **Partial Lanczos bidiagonalization.** The trailing coefficients and Lanczos vectors are determined only to about `ε · alpha(0) / alpha(k)`: in the `sinc_n256` cases `alpha(k) / alpha(0)` falls to `4e-14`, and the last columns of the port and of the oracle differ by far more than `100·ε` relative to their norm. The comparison therefore measures every deviation on the scale of the largest coefficient: `|x - x'| / alpha(0)` for a coefficient `alpha(k)` or `beta(k)`; `‖v - v'‖ / ‖v'‖ · alpha(k) / alpha(0)` for column `k` of `P` or `Q`, without aligning phases (the starting vector fixes them); and `|sqrt(e) - sqrt(e')|` for the error estimate. The Lanczos rank must be equal. Measured over the eight fixtures `lanczos_*` (arm64 macOS, faer 0.24.4) the largest weighted deviation is `34.5·ε` (`random`: 34.5 / 23.6 / 33.4 / 27.1 and `sinc_n256`: 16.3 / 23.9 / 15.9 / 27.8 for `f32` / `c32` / `f64` / `c64`); the bound is `150·ε`. With the Hankel operator in place of the stored dense matrix of the `sinc_n256` cases the deviation is at most `12.9·ε`, held to the same bound.

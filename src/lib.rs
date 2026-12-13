@@ -21,6 +21,7 @@ mod exponential_sum;
 #[cfg(test)]
 mod fixtures;
 mod hankel;
+mod lanczos;
 mod scalar;
 
 pub use error::{Error, Parameter, Stage};
