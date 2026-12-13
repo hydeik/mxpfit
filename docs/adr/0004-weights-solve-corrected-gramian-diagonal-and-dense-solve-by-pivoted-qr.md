@@ -23,5 +23,5 @@ For the dense solve, measured on 24 systems run through the oracle:
 
 - The fallback is a main path, above all in single precision, so the dense solve is covered by fixtures of its own.
 - The correction is checked independently of the oracle: `L D L^H` must reproduce the Gramian computed in closed form for roots on the unit circle, on both sides of the threshold and well inside the disk, and known weights must be recovered by the iteration without the fallback.
-- On systems with a condition number of about `9e13` and above the dense solve is compared with the oracle by its residual only.
+- On systems with a condition number of `1e13` and above the dense solve is compared with the oracle by its residual only (the bounds are in ADR 0001).
 - The complete list of corrections and departures is kept in the crate documentation ("Differences from the C++ version"), not in an ADR.

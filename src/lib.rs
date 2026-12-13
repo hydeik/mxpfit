@@ -19,6 +19,7 @@ mod exponential_sum;
 #[cfg(test)]
 mod fixtures;
 mod scalar;
+mod weights_solve;
 
 pub use error::{Error, Parameter, Stage};
 pub use exponential_sum::{ExponentialSum, ExponentialSumRef};

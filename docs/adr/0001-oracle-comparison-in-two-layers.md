@@ -16,3 +16,22 @@ The oracle draws the starting vector of the partial Lanczos bidiagonalization fr
 
 - All inputs, including samples of analytic functions, are stored in fixtures and never regenerated in Rust.
 - The starting vector is an explicit seam in the Lanczos kernel; how the public API chooses its default is a separate decision.
+
+## Exception: the weights solve
+
+The kernel-level cases `vandermonde_least_squares_*` are not compared on the weights. The conjugate gradient iteration stops at its tolerance, so its weights are defined only to about the tolerance times the condition number, and the dense solve is a departure (ADR 0004). Measured over the 44 fixtures (arm64 macOS, faer 0.24.4), with `dFit = |V (w - w_oracle)| / |rhs|` the deviation of the fitted values and `eps` the machine epsilon; each bound is about four times the largest measured value:
+
+| Quantity | Compared on | Largest measured (single, double) | Bound (single, double) |
+| --- | --- | --- | --- |
+| Path taken: the iteration converged or not | all fixtures but the three below | equal | equal |
+| `dFit` of the iteration, same number of iterations as the oracle | fixtures where both converged | `1.9e3 eps`, `7.9e3 eps` | `8e3 eps`, `3e4 eps` |
+| `dFit` of the iteration, another number of iterations | fixtures where both converged | `9.7e5 eps`, `9.6e8 eps` | `4e6 eps`, `4e9 eps` |
+| Rank of the dense solve | the 36 fixtures that record it | equal | equal |
+| `dFit` of the dense solve | condition number below `1e13` | `7.7 eps`, `17 eps` | `80 eps` |
+| Relative residual of the dense solve, absolute difference | condition number of `1e13` and above | `0.13 eps`, `1.3e5 eps` | `4 eps`, `5e5 eps` |
+
+- The number of iterations is not compared. It differs from the oracle in three fixtures where both converge (`disk_c32`: 8 against 51, `close_pair_c64`: 3 against 4, `clustered_c64`: 15 against 16); the fitted values then agree only to the looser bound, which in single precision (`0.5 |rhs|`) checks little.
+- The result of an iteration that did not converge is discarded by the solve and not compared; a fixture with `null` weights of the iteration is compared on the path and the dense solve only.
+- **The path is not compared on `disk_c32`, `disk_tight_c32` and `clustered_noisy_c64`.** There the verdict of the iteration is not determined to rounding level: the Gramian is singular to working precision, and the verdict of the port changes when entries of the right-hand side are moved by one unit in the last place (in 1, 6 and 1 of 40 trials). On `disk_tight_c32` the port converges after 26 iterations where the oracle gives up after 100; on the other two it agrees with the oracle on the machine the bounds were measured on. On all other fixtures the verdict was the same in every trial.
+- The dense solve is compared by its residual from a condition number of `1e13`, not `9e13`: `close_pair_c64` has `1.1e13`, full rank, and `dFit = 2.3e8 eps`.
+- The bound on the residual in single precision is not taken below `4 eps`: a single rounding moves the quantity by that order.
