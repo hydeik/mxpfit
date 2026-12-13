@@ -10,7 +10,8 @@ The files are **frozen**. They are produced by `oracle/generate_fixtures.cpp` an
 tests/fixtures/
 ├── MANIFEST       the names of all fixtures, one per line
 ├── kernel/        kernel-level cases: one numerical kernel on stored inputs
-└── end_to_end/    end-to-end cases: a complete fit or truncation
+├── end_to_end/    end-to-end cases: a complete fit or truncation
+└── division/      reference quotients of the complex division (see below)
 ```
 
 `MANIFEST` is written by the generator, sorted, with the names relative to this directory. A test of the crate checks that every file it lists exists and parses, and that the directory holds no other fixture.
@@ -168,6 +169,22 @@ The correction changes a fit only when one of its Prony roots, the first excepte
 - `fast_esprit_complex_n256_c32` and `fast_esprit_complex_noisy_n1024_c32`.
 
 The weights solve variants above come from the oracle after the correction. The kernel fixtures `vandermonde_least_squares_random_*` and `vandermonde_least_squares_sinc_n256_*` have no root within the threshold; their weights are unchanged to the last bit and the files were left as they were, as were all other fixtures.
+
+## Complex division
+
+`division/quotients_f32.txt` and `division/quotients_f64.txt` hold quotients of complex numbers computed by compiler-rt (`__divsc3` and `__divdc3`), the functions the oracle divides `std::complex` numbers with. The crate divides complex numbers by a port of them, which a unit test compares with these files bit for bit. They are not fixtures in the format above and are not listed in `MANIFEST`.
+
+A line reads `<class> <a> <b> <c> <d> <re> <im>` for the quotient `(a + ib) / (c + id) = re + i im`, every number as the hexadecimal bit pattern of its IEEE 754 representation. The classes:
+
+| Class | Operands | Lines |
+| --- | --- | --- |
+| `ordinary` | components of magnitude `1e-3` to `1e4` | 2000 |
+| `underflow` | the squared modulus of the divisor underflows | 2000 |
+| `overflow` | the squared modulus of the divisor overflows | 2000 |
+| `bits` | components with uniformly distributed bit patterns, so subnormal numbers, infinities and NaNs occur | 2000 |
+| `special` | every combination of `0`, `-0`, `1`, `-2.5`, `inf`, `-inf`, `NaN`, the smallest subnormal number and the largest finite number in the four components | 6561 |
+
+The files are written by `oracle/division_quotients.c`, a program of its own that needs neither Eigen nor FFTW; its header gives the commands. They were generated with Apple clang 21 on arm64, where compiler-rt contracts the sums of products of the division into fused multiply-adds. The operands come from a fixed generator, so a second run on that platform writes identical files.
 
 ## Regenerating
 
