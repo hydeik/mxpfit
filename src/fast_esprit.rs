@@ -152,12 +152,9 @@ pub struct FitInfo {
 /// misses the samples without them.
 ///
 /// The restart runs to the accuracy `eps`, or to the rounding errors of the
-/// scalar if `eps` is below them, and a bidiagonalization that met those
-/// errors at an earlier step is not restarted. A restart that takes as many
-/// steps as the matrix has columns is not kept: the fit is then that of the
-/// first bidiagonalization, as in the C++ version. Samples with noise above
-/// `eps` in a window that stops the bidiagonalization are fitted from the
-/// row space of the matrix as well: within the noise, as before, and not
+/// scalar if `eps` is below them. Samples with noise above `eps` in a
+/// window that stops the bidiagonalization are fitted from the row space of
+/// the matrix as well: within the noise, as in the C++ version, and not
 /// with the same sum.
 ///
 /// # Reference
@@ -515,21 +512,6 @@ impl<T: Scalar> FastEsprit<T> {
                     &self.row_space_start,
                     stack,
                 );
-                // A restart that takes as many steps as the matrix has
-                // columns gained nothing: its right vectors span every
-                // vector. The fit is then that of the first
-                // bidiagonalization, which is computed again. (With as many
-                // steps as rows they span the row space, and pass.)
-                if lanczos_spans_too_little(
-                    &mut self.lanczos,
-                    &self.hankel,
-                    eps,
-                    &mut self.row_space_start,
-                    stack,
-                ) {
-                    self.lanczos
-                        .compute(&self.hankel, eps, &self.start_vector, stack);
-                }
             }
         }
         let lanczos_rank = self.lanczos.rank();
@@ -724,9 +706,8 @@ fn default_start_vector<T: Scalar>(len: usize) -> Vec<T> {
 /// row space and a part outside it, and are of no use to the Prony roots.
 /// With as many steps as rows, and more columns, they span the row space
 /// when the step that would follow has a coefficient $\\beta$ within the
-/// accuracy `eps`, by the stopping test of the bidiagonalization, or within
-/// the rounding errors if `eps` is below them. `work` holds one entry per
-/// column.
+/// accuracy of a restart ([`restart_accuracy`]), by the stopping test of
+/// the bidiagonalization. `work` holds one entry per column.
 fn lanczos_spans_too_little<T: Scalar>(
     lanczos: &mut PartialLanczosBidiagonalization<T>,
     hankel: &HankelOperator<T>,
@@ -738,24 +719,12 @@ fn lanczos_spans_too_little<T: Scalar>(
     if lanczos.rank() < rows.min(cols) {
         return false;
     }
-    // An accuracy below the rounding errors of the products with the matrix
-    // cannot be met. A bidiagonalization that met those errors at an earlier
-    // step found the row space there, and went on into rounding errors.
-    let tolerance = restart_accuracy::<T>(eps);
-    let tol2 = tolerance * tolerance;
-    let (alpha, beta) = (lanczos.alpha(), lanczos.beta());
-    let mut norm2 = alpha[0] * alpha[0];
-    for (&a, &b) in alpha[1..].iter().zip(beta) {
-        let step = a * a + b * b;
-        norm2 += step;
-        if step <= tol2 * norm2 {
-            return false;
-        }
-    }
     if rows >= cols {
         return true;
     }
     let next_beta = lanczos.next_beta(hankel, work, stack);
+    let tolerance = restart_accuracy::<T>(eps);
+    let tol2 = tolerance * tolerance;
     let norm2 = lanczos
         .alpha()
         .iter()
@@ -766,8 +735,8 @@ fn lanczos_spans_too_little<T: Scalar>(
     !spans_row_space
 }
 
-/// The accuracy of a restarted bidiagonalization and of the tests around
-/// it: `eps`, and at least the rounding errors of the products with the
+/// The accuracy of a restarted bidiagonalization and of the test whether
+/// to restart: `eps`, and at least the rounding errors of the products with the
 /// Hankel matrix, taken as $u^{3/4}$ for the machine epsilon $u$ (errors of
 /// up to $2000 u$ were measured).
 fn restart_accuracy<T: Scalar>(eps: Real<T>) -> Real<T> {

@@ -125,7 +125,7 @@ for_all_scalars!(
     constant_samples_are_fitted_when_the_fft_is_zero_padded,
     constant_samples_whose_number_is_the_fft_length_are_a_documented_limit,
     fast_esprit_fits_the_terms_with_the_hankel_matrices_esprit_needs,
-    a_bidiagonalization_that_met_the_rounding_errors_is_not_restarted,
+    a_window_run_through_for_an_accuracy_below_the_rounding_errors_is_fitted,
     the_smallest_hankel_matrix_is_fitted_with_an_accuracy_below_the_rounding_errors,
     samples_with_noise_above_the_accuracy_are_fitted_within_the_noise_by_a_restart,
 );
@@ -1331,22 +1331,23 @@ fn the_smallest_hankel_matrix_is_fitted_with_an_accuracy_below_the_rounding_erro
     }
 }
 
-/// A bidiagonalization that went on into rounding errors, for an accuracy
-/// below them, is not restarted: it found the row space at an earlier step,
-/// and the fit is that of the oracle, with all the steps of the window.
-fn a_bidiagonalization_that_met_the_rounding_errors_is_not_restarted<T: Sample>() {
-    let tolerance = if T::SINGLE { 1.0e-2 } else { 1.0e-9 };
-    let samples = modes::<T>(&[0.3, 0.6, 0.8, 0.95], 16);
-    let mut fast = FastEsprit::<T>::new(16, 8, 8).unwrap();
+/// The same with a window that has room for the terms, and that an
+/// accuracy below the rounding errors lets the bidiagonalization run
+/// through: restarted or not, the fit is right, to the digits that the
+/// vectors of rounding errors in its basis leave (the oracle: `5e-7`).
+fn a_window_run_through_for_an_accuracy_below_the_rounding_errors_is_fitted<T: Sample>() {
+    let tolerance = if T::SINGLE { 1.0e-2 } else { 1.0e-6 };
+    for n in [16, 32] {
+        let samples = modes::<T>(&[0.3, 0.6, 0.8, 0.95], n);
+        let mut fast = FastEsprit::<T>::new(n, n / 2, n / 2).unwrap();
 
-    let sum = fast
-        .fit(&samples, unit_grid::<T>(), T::real_of(1.0e-17))
-        .unwrap();
+        let sum = fast
+            .fit(&samples, unit_grid::<T>(), T::real_of(1.0e-17))
+            .unwrap();
 
-    // A restart would stop at the four terms.
-    assert_eq!(fast.last_fit().unwrap().lanczos_rank, 8);
-    let error = T::widen(sum).max_error(&widened(&samples), 0.0, 1.0);
-    assert!(error <= tolerance, "error {error:e}");
+        let error = T::widen(sum).max_error(&widened(&samples), 0.0, 1.0);
+        assert!(error <= tolerance, "N = {n}: error {error:e}");
+    }
 }
 
 /// Samples with noise above the accuracy have as many terms as the Hankel
