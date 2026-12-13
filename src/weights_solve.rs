@@ -94,19 +94,41 @@ impl<'a, T: Scalar> Vandermonde<'a, T> {
     }
 
     /// `out <- V^T y`, or `V^H y`: Horner's rule, one polynomial per root.
+    ///
+    /// Each step of Horner's rule waits for the one before it, so the
+    /// polynomials of [`HORNER_BLOCK`] roots are advanced together: the
+    /// arithmetic of each is that of the oracle, one root after the other,
+    /// and the processor works on the independent recurrences at once.
     fn backward(&self, mut out: MatMut<'_, T>, rhs: MatRef<'_, T>, conjugate: bool) {
+        let zero = T::zero_impl();
         for c in 0..rhs.ncols() {
-            for (j, &z) in self.roots.iter().enumerate() {
-                let z = if conjugate { z.conj() } else { z };
-                let mut s = T::zero_impl();
-                for i in (0..self.rows).rev() {
-                    s = s * z + rhs[(i, c)];
+            let column = rhs.col(c).try_as_col_major();
+            for (block, roots) in self.roots.chunks(HORNER_BLOCK).enumerate() {
+                let mut z = [zero; HORNER_BLOCK];
+                for (z, &root) in z.iter_mut().zip(roots) {
+                    *z = if conjugate { root.conj() } else { root };
                 }
-                out[(j, c)] = s;
+                let mut s = [zero; HORNER_BLOCK];
+                let mut step = |coefficient: T| {
+                    for (s, &z) in s.iter_mut().zip(&z) {
+                        *s = *s * z + coefficient;
+                    }
+                };
+                match column {
+                    Some(column) => column.as_slice().iter().rev().for_each(|&x| step(x)),
+                    None => (0..self.rows).rev().for_each(|i| step(rhs[(i, c)])),
+                }
+                for (k, &s) in s.iter().take(roots.len()).enumerate() {
+                    out[(block * HORNER_BLOCK + k, c)] = s;
+                }
             }
         }
     }
 }
+
+/// The number of roots whose polynomials [`Vandermonde::backward`] evaluates
+/// together.
+const HORNER_BLOCK: usize = 8;
 
 fn sum<T: Scalar>(values: &[T]) -> T {
     let mut s = T::zero_impl();
@@ -1025,6 +1047,56 @@ mod tests {
     #[test]
     fn the_operator_applies_the_vandermonde_matrix_and_its_adjoint_in_all_scalars() {
         in_all_scalars!(the_operator_applies_the_vandermonde_matrix_and_its_adjoint);
+    }
+
+    /// The products with the transpose and with the adjoint advance several
+    /// polynomials together. Each must still be Horner's rule of the oracle,
+    /// one root after the other, to the last bit: for a number of roots that
+    /// is not a multiple of the block, and for a right-hand side that is a
+    /// row of a matrix and hence not contiguous.
+    fn the_transposed_products_are_horner_s_rule_root_by_root<T: TestScalar>() {
+        let rows = 37;
+        let roots: Vec<T> = (0..2 * HORNER_BLOCK + 3)
+            .map(|j| {
+                let t = j as f64;
+                T::from_parts(0.9 * (0.7 * t).cos(), 0.9 * (0.7 * t).sin())
+            })
+            .collect();
+        let y = known_weights::<T>(rows);
+        let v = Vandermonde::new(rows, &roots);
+        let mut buffer = MemBuffer::new(v.transpose_apply_scratch(1, Par::Seq));
+        let zero = T::from_parts(0.0, 0.0);
+        let horner = |conjugate: bool| -> Vec<T> {
+            roots
+                .iter()
+                .map(|&z| {
+                    let z = if conjugate { z.conj() } else { z };
+                    y.iter().rev().fold(zero, |s, &yi| s * z + yi)
+                })
+                .collect()
+        };
+        // The same right-hand side as a row of a matrix.
+        let scattered = faer::Mat::from_fn(1, rows, |_, i| y[i]);
+
+        for conjugate in [false, true] {
+            let expected = horner(conjugate);
+            for rhs in [ColRef::from_slice(&y).as_mat(), scattered.transpose()] {
+                let mut out = vec![zero; roots.len()];
+                let out_mat = ColMut::from_slice_mut(&mut out).as_mat_mut();
+                let stack = MemStack::new(&mut buffer);
+                if conjugate {
+                    v.adjoint_apply(out_mat, rhs, Par::Seq, stack);
+                } else {
+                    v.transpose_apply(out_mat, rhs, Par::Seq, stack);
+                }
+                assert_eq!(out, expected, "{}: conjugate = {conjugate}", T::NAME);
+            }
+        }
+    }
+
+    #[test]
+    fn the_transposed_products_are_horner_s_rule_root_by_root_in_all_scalars() {
+        in_all_scalars!(the_transposed_products_are_horner_s_rule_root_by_root);
     }
 
     /// The Gramian `G(i, j) = sum_k conj(z_i)^k z_j^k`, `k = 0, ..., rows - 1`,
