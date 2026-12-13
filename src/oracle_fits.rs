@@ -496,6 +496,46 @@ fn repeated_fits_allocate_nothing_beyond_the_returned_sum<T: FitScalar>() {
     }
 }
 
+/// The same for a fit whose bidiagonalization is repeated from a starting
+/// vector in the row space of the Hankel matrix (ADR 0005): a window of
+/// fewer rows than the samples have terms stops the first one.
+fn a_fit_restarted_in_the_row_space_allocates_nothing_beyond_the_returned_sum<T: FitScalar>() {
+    let n = 256;
+    let window_len = 2;
+    let grid = Grid {
+        x0: T::real_from_f64(0.25),
+        delta: T::real_from_f64(0.5),
+    };
+    let eps = T::real_from_f64(accuracy::<T>());
+    let samples = noisy_samples::<T>(n, 0.0);
+    let mut solver = FastEsprit::<T>::new(n, window_len, window_len).unwrap();
+    let first = solver.fit(&samples, grid, eps).unwrap();
+    // The premises of the count: the window stopped the bidiagonalization,
+    // and the weights come from the iteration.
+    let info = *solver.last_fit().unwrap();
+    assert_eq!(info.lanczos_rank, window_len, "{}", T::TAG);
+    assert!(
+        matches!(info.weights_solve, WeightsSolve::Iterative { .. }),
+        "{}: {info:?}",
+        T::TAG
+    );
+
+    for _ in 0..2 {
+        let mut sum = None;
+        let allocations = allocations::count(|| sum = Some(solver.fit(&samples, grid, eps)));
+        assert_eq!(sum.unwrap().unwrap(), first);
+        assert_eq!(allocations, ALLOCATIONS_OF_A_SUM, "{}", T::TAG);
+    }
+}
+
+#[test]
+fn a_fit_restarted_in_the_row_space_allocates_nothing_beyond_the_returned_sum_in_all_scalars() {
+    a_fit_restarted_in_the_row_space_allocates_nothing_beyond_the_returned_sum::<f32>();
+    a_fit_restarted_in_the_row_space_allocates_nothing_beyond_the_returned_sum::<Complex<f32>>();
+    a_fit_restarted_in_the_row_space_allocates_nothing_beyond_the_returned_sum::<f64>();
+    a_fit_restarted_in_the_row_space_allocates_nothing_beyond_the_returned_sum::<Complex<f64>>();
+}
+
 #[test]
 fn repeated_fits_allocate_nothing_beyond_the_returned_sum_f32() {
     repeated_fits_allocate_nothing_beyond_the_returned_sum::<f32>();

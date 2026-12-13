@@ -221,13 +221,21 @@
 //!    empty sum for a Lanczos rank of zero only, which its bidiagonalization
 //!    never reported: its result for samples that are all zero was not
 //!    defined, and it required $\varepsilon < 1$ without checking it.
-//! 4. **Validation and errors.** The C++ version checked its input with
+//! 4. **A Hankel matrix as small as the terms allow.** With `window_len`
+//!    equal to the number of terms $M$ of the samples, or $M + 1$ columns,
+//!    the Lanczos bidiagonalization of the C++ version ran out of steps
+//!    before its right vectors spanned the row space of the matrix, and
+//!    the fit missed the samples without a sign of it. [`FastEsprit`]
+//!    repeats such a bidiagonalization from a starting vector in the row
+//!    space and fits the samples, as [`Esprit`] does (ADR 0005). Every
+//!    other fit takes the path of the C++ version.
+//! 5. **Validation and errors.** The C++ version checked its input with
 //!    assertions or not at all and reported no failure. The crate validates
 //!    the input and returns an [`Error`], see [Errors](#errors) above; a
 //!    truncation rejects exponents outside the right half-plane and, for a
 //!    real scalar, negative weights, of which the C++ version took the
 //!    square root.
-//! 5. **Libraries.** The linear algebra is faer in place of Eigen and the
+//! 6. **Libraries.** The linear algebra is faer in place of Eigen and the
 //!    FFT is rustfft and realfft in place of FFTW, with an FFT length that
 //!    is the smallest even number of the form $2^a$ or $3 \cdot 2^a$ that
 //!    suffices. The eigenvalue decompositions, the singular value
@@ -242,7 +250,7 @@
 //!    truncation agrees with the C++ one in its number of terms and, as a
 //!    function, to about the accuracy that was asked for, not digit by
 //!    digit in its exponents and weights (ADR 0001).
-//! 6. **Guards of the truncation.** The decomposition of the Gramian stops
+//! 7. **Guards of the truncation.** The decomposition of the Gramian stops
 //!    at a pivot that is exactly zero, also when its threshold
 //!    $\varepsilon \\, u^2$ has underflowed to zero; the C++ version then
 //!    divided by the pivot, and a sum with a weight that is zero came out
@@ -320,18 +328,17 @@
 //!   vector, the Lanczos vectors lose their orthogonality, and the fit is a
 //!   sum that misses the samples or [`Error::NumericalBreakdown`], with a
 //!   Lanczos rank ([`FitInfo::lanczos_rank`]) equal to the number of steps
-//!   allowed. [`Esprit`] fits such samples, and so does the fast method with
+//!   allowed, `max_terms + 5`. [`Esprit`] fits such samples, and so does the fast method with
 //!   another number of them; see the limits of [`FastEsprit`]. The C++
 //!   version behaves alike, for every even number of samples.
-//! - **A Hankel matrix without room for the terms, in the fast method.**
-//!   The dimensions [`FastEsprit::new`] accepts include Hankel matrices
-//!   whose smaller dimension, `window_len` or
-//!   `n_samples - window_len + 1`, does not exceed the number of terms in
-//!   the samples. A fit with them is an `Ok` that misses the samples, or
-//!   [`Error::NumericalBreakdown`]; with `window_len = 1` its exponents do
-//!   not depend on the samples at all. Both dimensions have to exceed the
-//!   number of terms; see the limits of [`FastEsprit`]. The C++ version
-//!   behaves alike.
+//! - **A Hankel matrix that does not hold the terms.** The dimensions
+//!   [`FastEsprit::new`] and [`Esprit::new`] accept include Hankel matrices
+//!   with fewer than $M$ rows (`window_len`) or fewer than $M + 1$ columns
+//!   (`n_samples - window_len + 1`) for samples of $M$ terms. A fit with
+//!   them is an `Ok` that misses the samples, or
+//!   [`Error::NumericalBreakdown`]. With exactly that many rows or columns
+//!   the fast method fits fewer terms than the plain one when their
+//!   singular values are far apart; see the limits of [`FastEsprit`].
 //! - **Real scalars in a truncation.** The method takes the square roots of
 //!   the weights: a sum with a real scalar must have non-negative weights. A
 //!   real-valued sum with a negative weight, and any fit, is truncated with

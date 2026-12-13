@@ -59,6 +59,8 @@ pub(crate) struct PartialLanczosBidiagonalization<T: Scalar> {
     workspace: Vec<T>,
     rank: usize,
     error: Real<T>,
+    /// The tolerance was met before the storage was full.
+    converged: bool,
 }
 
 impl<T: Scalar> PartialLanczosBidiagonalization<T> {
@@ -84,6 +86,7 @@ impl<T: Scalar> PartialLanczosBidiagonalization<T> {
             workspace: vec![zero; nsteps],
             rank: 0,
             error: Real::<T>::zero(),
+            converged: false,
         }
     }
 
@@ -133,6 +136,7 @@ impl<T: Scalar> PartialLanczosBidiagonalization<T> {
         // Estimate of the squared Frobenius norm of A.
         let mut fnorm_a = a1 * a1;
         self.error = Real::<T>::zero();
+        self.converged = false;
         let mut irank = 1;
 
         while irank < nsteps {
@@ -180,7 +184,8 @@ impl<T: Scalar> PartialLanczosBidiagonalization<T> {
             fnorm_a += t;
             self.error = t / fnorm_a;
             if self.error <= tol2 {
-                break; // converged
+                self.converged = true;
+                break;
             }
             irank += 1;
         }
@@ -193,6 +198,12 @@ impl<T: Scalar> PartialLanczosBidiagonalization<T> {
     /// Zero before the first computation.
     pub(crate) fn rank(&self) -> usize {
         self.rank
+    }
+
+    /// Whether the last [`compute`](Self::compute) stopped because the
+    /// tolerance was met, and not because the storage was full.
+    pub(crate) fn converged(&self) -> bool {
+        self.converged
     }
 
     /// The estimate of `||A - P B Q^H||_F^2 / ||A||_F^2` of the last step
