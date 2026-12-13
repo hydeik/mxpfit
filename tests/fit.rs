@@ -151,6 +151,7 @@ for_all_scalars!(
     esprit_recovers_known_exponents_and_weights,
     the_one_shot_function_is_a_fit_with_half_the_samples_as_window,
     dimensions_out_of_range_are_rejected,
+    dimensions_whose_storage_cannot_exist_are_rejected,
     samples_of_another_length_are_rejected,
     an_invalid_accuracy_or_grid_is_rejected,
     a_non_finite_sample_is_rejected_with_its_index,
@@ -353,7 +354,6 @@ fn dimensions_out_of_range_are_rejected<T: Sample>() {
         (10, 0, 1),
         (0, 0, 0),
         (0, 0, 1),
-        (usize::MAX, 1, 1),
     ];
     for (n_samples, window_len, max_terms) in invalid {
         let expected = Error::InvalidDimensions {
@@ -361,21 +361,57 @@ fn dimensions_out_of_range_are_rejected<T: Sample>() {
             window_len,
             max_terms,
         };
-        if n_samples < usize::MAX {
-            assert_eq!(
-                FastEsprit::<T>::new(n_samples, window_len, max_terms).unwrap_err(),
-                expected
-            );
-            assert_eq!(
-                Esprit::<T>::new(n_samples, window_len, max_terms).unwrap_err(),
-                expected
-            );
-        }
+        assert_eq!(
+            FastEsprit::<T>::new(n_samples, window_len, max_terms).unwrap_err(),
+            expected
+        );
+        assert_eq!(
+            Esprit::<T>::new(n_samples, window_len, max_terms).unwrap_err(),
+            expected
+        );
     }
     for (n_samples, window_len, max_terms) in [(10, 5, 5), (10, 8, 3), (10, 3, 3), (1, 1, 1)] {
         assert!(FastEsprit::<T>::new(n_samples, window_len, max_terms).is_ok());
         assert!(Esprit::<T>::new(n_samples, window_len, max_terms).is_ok());
     }
+}
+
+/// Dimensions that satisfy the inequalities, of a solver whose storage has
+/// more bytes than an allocation can have: an error, not a panic.
+fn dimensions_whose_storage_cannot_exist_are_rejected<T: Sample>() {
+    // (n_samples, window_len, max_terms)
+    let too_large = [
+        (usize::MAX, 1, 1),
+        (usize::MAX, usize::MAX / 2 + 1, 1),
+        (usize::MAX, usize::MAX / 2 + 1, usize::MAX / 2 + 1),
+        (usize::MAX / 2, usize::MAX / 4, 3),
+    ];
+    for (n_samples, window_len, max_terms) in too_large {
+        let expected = Error::InvalidDimensions {
+            n_samples,
+            window_len,
+            max_terms,
+        };
+        assert_eq!(
+            FastEsprit::<T>::new(n_samples, window_len, max_terms).unwrap_err(),
+            expected
+        );
+        assert_eq!(
+            Esprit::<T>::new(n_samples, window_len, max_terms).unwrap_err(),
+            expected
+        );
+    }
+    // The samples would fit in memory; the Hankel matrix of the plain
+    // method, with the square of their number of entries, cannot exist.
+    let (n_samples, window_len) = (usize::MAX >> 23, usize::MAX >> 24);
+    assert_eq!(
+        Esprit::<T>::new(n_samples, window_len, 1).unwrap_err(),
+        Error::InvalidDimensions {
+            n_samples,
+            window_len,
+            max_terms: 1
+        }
+    );
 }
 
 /// Runs `check` on the four entry points of the solvers created for the

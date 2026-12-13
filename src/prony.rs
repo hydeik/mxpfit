@@ -74,6 +74,28 @@ impl Dimensions {
             max_terms,
         })
     }
+
+    /// Refuses the dimensions, with [`Error::InvalidDimensions`], unless a
+    /// vector of `len` values of the type `V` can be allocated; `None`
+    /// stands for a length that overflowed.
+    ///
+    /// A solver calls this for its large buffers before it allocates
+    /// anything, so that dimensions no machine can hold are an error and
+    /// neither a panic (a number of bytes above `isize::MAX`) nor the end of
+    /// the process (a failed allocation). The vector is reserved and
+    /// released again, without being written to.
+    pub(crate) fn check_storage<V>(&self, len: Option<usize>) -> Result<(), Error> {
+        let reserved = len.is_some_and(|len| Vec::<V>::new().try_reserve_exact(len).is_ok());
+        if reserved {
+            Ok(())
+        } else {
+            Err(Error::InvalidDimensions {
+                n_samples: self.n_samples,
+                window_len: self.rows,
+                max_terms: self.max_terms,
+            })
+        }
+    }
 }
 
 /// The checks of a fit that do not look at the samples: their number, `eps`

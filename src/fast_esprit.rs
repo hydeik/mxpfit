@@ -178,12 +178,21 @@ impl<T: Scalar> FastEsprit<T> {
     /// # Errors
     ///
     /// [`Error::InvalidDimensions`] unless
-    /// `1 <= max_terms <= min(window_len, n_samples - window_len + 1)`.
+    /// `1 <= max_terms <= min(window_len, n_samples - window_len + 1)`, and
+    /// when the storage of a solver of these dimensions cannot be allocated.
     pub fn new(n_samples: usize, window_len: usize, max_terms: usize) -> Result<Self, Error> {
         let dimensions = Dimensions::new(n_samples, window_len, max_terms)?;
         let Dimensions { rows, cols, .. } = dimensions;
         let zero = T::from_real(Real::<T>::zero());
-        let nsteps = rows.min(cols).min(max_terms + EXTRA_LANCZOS_STEPS);
+        let nsteps = rows
+            .min(cols)
+            .min(max_terms.saturating_add(EXTRA_LANCZOS_STEPS));
+        // The buffers of the FFTs, of a length below `2 (n_samples + 1)`,
+        // and the Lanczos vectors.
+        let fft_bound = n_samples.checked_add(1).and_then(|n| n.checked_mul(2));
+        dimensions.check_storage::<Complex<Real<T>>>(fft_bound)?;
+        dimensions.check_storage::<T>(rows.checked_mul(nsteps))?;
+        dimensions.check_storage::<T>(cols.checked_mul(nsteps))?;
         let mut start_vector = default_start_vector::<T>(cols);
         let normalized = normalize(&mut start_vector);
         debug_assert!(normalized, "the default starting vector is not zero");

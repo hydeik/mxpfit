@@ -2,6 +2,8 @@
 
 use std::fmt;
 
+use crate::prony::Dimensions;
+
 /// Why a constructor, a fit or a truncation failed.
 ///
 /// Invalid input is reported through this type and never by a panic.
@@ -9,7 +11,9 @@ use std::fmt;
 #[non_exhaustive]
 pub enum Error {
     /// The dimensions of a fit violate
-    /// `1 <= max_terms <= min(window_len, n_samples - window_len + 1)`.
+    /// `1 <= max_terms <= min(window_len, n_samples - window_len + 1)`, or
+    /// they satisfy it and the storage of a solver of these dimensions cannot
+    /// be allocated.
     InvalidDimensions {
         /// Number of samples.
         n_samples: usize,
@@ -91,12 +95,22 @@ impl fmt::Display for Error {
                 n_samples,
                 window_len,
                 max_terms,
-            } => write!(
-                f,
-                "invalid dimensions (n_samples = {n_samples}, window_len = {window_len}, \
-                 max_terms = {max_terms}): \
-                 1 <= max_terms <= min(window_len, n_samples - window_len + 1) is required"
-            ),
+            } => {
+                write!(
+                    f,
+                    "invalid dimensions (n_samples = {n_samples}, window_len = {window_len}, \
+                     max_terms = {max_terms}): "
+                )?;
+                // Dimensions in range are refused only for their storage.
+                f.write_str(
+                    if Dimensions::new(n_samples, window_len, max_terms).is_ok() {
+                        "the storage of a solver of these dimensions cannot be allocated"
+                    } else {
+                        "1 <= max_terms <= min(window_len, n_samples - window_len + 1) \
+                         is required"
+                    },
+                )
+            }
             Error::LengthMismatch { expected, found } => {
                 write!(f, "a slice has length {found} where {expected} is expected")
             }

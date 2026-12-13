@@ -83,12 +83,16 @@ impl<T: Scalar> Esprit<T> {
     /// # Errors
     ///
     /// [`Error::InvalidDimensions`] unless
-    /// `1 <= max_terms <= min(window_len, n_samples - window_len + 1)`.
+    /// `1 <= max_terms <= min(window_len, n_samples - window_len + 1)`, and
+    /// when the storage of a solver of these dimensions cannot be allocated.
     pub fn new(n_samples: usize, window_len: usize, max_terms: usize) -> Result<Self, Error> {
         let dimensions = Dimensions::new(n_samples, window_len, max_terms)?;
         let Dimensions { rows, cols, .. } = dimensions;
         let size = rows.min(cols);
         let zero = T::zero_impl();
+        // The Hankel matrix and its right singular vectors.
+        dimensions.check_storage::<T>(rows.checked_mul(cols))?;
+        dimensions.check_storage::<T>(cols.checked_mul(size))?;
         Ok(Self {
             dimensions,
             hankel: vec![zero; rows * cols],

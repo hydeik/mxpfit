@@ -378,7 +378,19 @@ fn retain_keeps_the_terms_the_predicate_accepts<T: Literal>() {
 
 #[test]
 fn errors_describe_themselves() {
-    let cases: [(Error, &str); 9] = [
+    let cases: [(Error, &str); 10] = [
+        (
+            Error::InvalidDimensions {
+                n_samples: usize::MAX,
+                window_len: 1,
+                max_terms: 1,
+            },
+            &format!(
+                "invalid dimensions (n_samples = {}, window_len = 1, max_terms = 1): \
+                 the storage of a solver of these dimensions cannot be allocated",
+                usize::MAX
+            ),
+        ),
         (
             Error::InvalidDimensions {
                 n_samples: 10,
