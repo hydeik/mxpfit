@@ -124,7 +124,10 @@ for_all_scalars!(
     a_negative_real_root_is_split_by_esprit_and_dropped_by_fast_esprit_for_real_samples,
     constant_samples_are_fitted_when_the_fft_is_zero_padded,
     constant_samples_whose_number_is_the_fft_length_are_a_documented_limit,
-    a_hankel_matrix_without_room_for_the_terms_is_a_documented_limit,
+    fast_esprit_fits_the_terms_with_the_hankel_matrices_esprit_needs,
+    a_window_run_through_for_an_accuracy_below_the_rounding_errors_is_fitted,
+    the_smallest_hankel_matrix_is_fitted_with_an_accuracy_below_the_rounding_errors,
+    samples_with_noise_above_the_accuracy_are_fitted_within_the_noise_by_a_restart,
 );
 
 /// The terms `(exponent, weight)` of the sum the recovery tests sample: free
@@ -1180,9 +1183,12 @@ fn constant_samples_are_fitted_when_the_fft_is_zero_padded<T: Sample>() {
 ///
 /// Whether that happens in one fit depends on rounding (not if the rounding
 /// error is exactly zero), so the test pins what holds in every case: a fit
-/// is right with the Lanczos rank two, or it fails and shows it by a Lanczos
-/// rank that is the number of steps allowed, or by a breakdown. The plain
-/// method fits the same samples.
+/// is right with a Lanczos rank of at most two, or it fails and shows it by
+/// a Lanczos rank that is the number of steps allowed, or by a breakdown.
+/// The plain method fits the same samples. With 16 samples the window
+/// allows fewer steps than `max_terms + 5`: the bidiagonalization is then
+/// restarted from the row space of the matrix and the fit is right
+/// (ADR 0005).
 fn constant_samples_whose_number_is_the_fft_length_are_a_documented_limit<T: Sample>() {
     let accuracy = T::real_of(eps::<T>());
     let tolerance = if T::SINGLE { 1.0e-3 } else { 1.0e-9 };
@@ -1204,7 +1210,7 @@ fn constant_samples_whose_number_is_the_fft_length_are_a_documented_limit<T: Sam
             Ok(sum) => {
                 let info = *solver.last_fit().unwrap();
                 let error = constant_fit_error::<T>(sum, n);
-                if info.lanczos_rank == 2 {
+                if info.lanczos_rank <= 2 {
                     assert!(error <= tolerance, "N = {n}: error {error:e}");
                 } else {
                     // A sum is returned, and it misses the samples.
@@ -1248,78 +1254,126 @@ fn modes<T: Sample>(moduli: &[f64], n: usize) -> Vec<T> {
         .collect()
 }
 
-/// The documented limit of the fast method (`FastEsprit`, "Limits"), which
-/// the oracle shares: the dimensions that `new` accepts include Hankel
-/// matrices without room for the terms of the samples. The right Lanczos
-/// vectors span the row space of the matrix only when the
-/// bidiagonalization stops by its accuracy, one step after the number of
-/// terms; when the smaller dimension of the matrix does not exceed that
-/// number, it takes the steps the shape allows and the fit is wrong, as an
-/// `Ok`. The plain method needs no such room in the window.
-fn a_hankel_matrix_without_room_for_the_terms_is_a_documented_limit<T: Sample>() {
-    let accuracy = T::real_of(eps::<T>());
+/// The fast method fits `M` terms with the Hankel matrices the plain method
+/// needs: `window_len >= M` rows and `M + 1` columns or more. The Lanczos
+/// bidiagonalization, stopped by a dimension of the matrix before it
+/// reached its accuracy, is restarted from a starting vector in the row
+/// space, so that its right vectors span that space after `M` steps
+/// (ADR 0005). The oracle, which starts from a vector outside the row space
+/// only, needs one step, and so one row and one column, more. A fit it gets
+/// right, of one term fewer than the window has rows, is not restarted.
+fn fast_esprit_fits_the_terms_with_the_hankel_matrices_esprit_needs<T: Sample>() {
+    // Below the smallest singular value of the Hankel matrices, also in
+    // single precision.
+    let accuracy = T::real_of(if T::SINGLE { 1.0e-6 } else { 1.0e-10 });
     let tolerance = if T::SINGLE { 1.0e-3 } else { 1.0e-9 };
-    let error_of = |sum: ExponentialSum<Complex<Real<T>>>, samples: &[T]| {
-        T::widen(sum).max_error(&widened(samples), 0.0, 1.0)
-    };
+    let cases: [(&[f64], usize, usize, usize); 8] = [
+        (&[0.5], 8, 1, 1),
+        (&[0.9], 8, 1, 1),
+        (&[0.5, 0.9], 16, 2, 2),
+        (&[0.2, 0.6, 0.95], 24, 3, 3),
+        (&[0.3, 0.6, 0.8, 0.95], 32, 4, 4),
+        (&[0.5], 16, 15, 2),
+        (&[0.3, 0.6, 0.8, 0.95], 32, 5, 5),
+        (&[0.3, 0.6, 0.8, 0.95], 32, 28, 5),
+    ];
+    for (moduli, n, window_len, max_terms) in cases {
+        let case = format!("{moduli:?}, ({n}, {window_len}, {max_terms})");
+        let samples = modes::<T>(moduli, n);
+        let wide = widened(&samples);
+        let plain = Esprit::<T>::new(n, window_len, max_terms)
+            .unwrap()
+            .fit(&samples, unit_grid::<T>(), accuracy)
+            .unwrap();
+        let error = T::widen(plain).max_error(&wide, 0.0, 1.0);
+        assert!(error <= tolerance, "ESPRIT, {case}: error {error:e}");
 
-    // A window of one row: the Lanczos basis is the starting vector, and
-    // the exponents of the fit do not depend on the samples.
-    let n = 8;
-    let mut fast = FastEsprit::<T>::new(n, 1, 1).unwrap();
-    let mut plain = Esprit::<T>::new(n, 1, 1).unwrap();
-    let mut fitted = Vec::new();
-    for modulus in [0.5, 0.9] {
-        let samples = modes::<T>(&[modulus], n);
-        let sum = plain.fit(&samples, unit_grid::<T>(), accuracy).unwrap();
-        let error = error_of(sum, &samples);
-        assert!(error <= tolerance, "ESPRIT, {modulus}: error {error:e}");
-
-        let sum = fast.fit(&samples, unit_grid::<T>(), accuracy).unwrap();
-        assert_eq!(fast.last_fit().unwrap().lanczos_rank, 1);
-        fitted.push(T::widen(sum.clone()).exponents);
-        let error = error_of(sum, &samples);
-        assert!(error > tolerance, "{modulus}: error {error:e}");
-    }
-    assert_eq!(fitted[0], fitted[1]);
-
-    // Two terms: a window of two rows is too short, one of three is not.
-    let n = 16;
-    let samples = modes::<T>(&[0.5, 0.9], n);
-    let sum = Esprit::<T>::new(n, 2, 2)
-        .unwrap()
-        .fit(&samples, unit_grid::<T>(), accuracy)
-        .unwrap();
-    let error = error_of(sum, &samples);
-    assert!(error <= tolerance, "ESPRIT, two rows: error {error:e}");
-    let mut fast = FastEsprit::<T>::new(n, 2, 2).unwrap();
-    let sum = fast.fit(&samples, unit_grid::<T>(), accuracy).unwrap();
-    assert_eq!(fast.last_fit().unwrap().lanczos_rank, 2);
-    let error = error_of(sum, &samples);
-    assert!(error > tolerance, "two rows: error {error:e}");
-    let mut fast = FastEsprit::<T>::new(n, 3, 3).unwrap();
-    let sum = fast.fit(&samples, unit_grid::<T>(), accuracy).unwrap();
-    assert_eq!(fast.last_fit().unwrap().lanczos_rank, 3);
-    let error = error_of(sum, &samples);
-    assert!(error <= tolerance, "three rows: error {error:e}");
-
-    // The same for the columns: two of them are too few for one term.
-    let samples = modes::<T>(&[0.5], n);
-    let mut fast = FastEsprit::<T>::new(n, n - 1, 2).unwrap();
-    match fast.fit(&samples, unit_grid::<T>(), accuracy) {
-        Ok(sum) => {
-            assert_eq!(fast.last_fit().unwrap().lanczos_rank, 2);
-            let error = error_of(sum, &samples);
-            assert!(error > tolerance, "two columns: error {error:e}");
+        // With the default starting vector, and with vectors of the caller.
+        for seed in [None, Some(5), Some(6)] {
+            let mut fast = FastEsprit::<T>::new(n, window_len, max_terms).unwrap();
+            if let Some(seed) = seed {
+                fast.set_start_vector(&Random(seed).vector::<T>(n - window_len + 1))
+                    .unwrap();
+            }
+            let sum = fast.fit(&samples, unit_grid::<T>(), accuracy).unwrap();
+            let info = *fast.last_fit().unwrap();
+            // The number of terms, or all the steps the window allows.
+            assert!(
+                (moduli.len()..=window_len).contains(&info.lanczos_rank) && !info.capped,
+                "{case}, {seed:?}: {info:?}"
+            );
+            let error = T::widen(sum).max_error(&wide, 0.0, 1.0);
+            assert!(error <= tolerance, "{case}, {seed:?}: error {error:e}");
         }
-        Err(error) => assert!(
-            matches!(error, Error::NumericalBreakdown { .. }),
-            "two columns: {error:?}"
-        ),
     }
-    let mut fast = FastEsprit::<T>::new(n, n - 2, 2).unwrap();
-    let sum = fast.fit(&samples, unit_grid::<T>(), accuracy).unwrap();
-    assert_eq!(fast.last_fit().unwrap().lanczos_rank, 2);
-    let error = error_of(sum, &samples);
-    assert!(error <= tolerance, "three columns: error {error:e}");
+}
+
+/// An accuracy that no bidiagonalization can reach does not undo the
+/// restart: it is run, and its right vectors are tested, to the rounding
+/// errors of the scalar at least. With four rows the test decides, with
+/// five columns the accuracy of the restart.
+fn the_smallest_hankel_matrix_is_fitted_with_an_accuracy_below_the_rounding_errors<T: Sample>() {
+    let tolerance = if T::SINGLE { 1.0e-3 } else { 1.0e-9 };
+    let samples = modes::<T>(&[0.3, 0.6, 0.8, 0.95], 32);
+    for (window_len, max_terms) in [(4, 4), (28, 5)] {
+        let mut fast = FastEsprit::<T>::new(32, window_len, max_terms).unwrap();
+        for accuracy in [1.0e-10, 1.0e-16] {
+            let sum = fast
+                .fit(&samples, unit_grid::<T>(), T::real_of(accuracy))
+                .unwrap();
+            assert_eq!(fast.last_fit().unwrap().lanczos_rank, 4);
+            let error = T::widen(sum).max_error(&widened(&samples), 0.0, 1.0);
+            assert!(
+                error <= tolerance,
+                "window {window_len}, {accuracy:e}: error {error:e}"
+            );
+        }
+    }
+}
+
+/// The same with a window that has room for the terms, and that an
+/// accuracy below the rounding errors lets the bidiagonalization run
+/// through: restarted or not, the fit is right, to the digits that the
+/// vectors of rounding errors in its basis leave (the oracle: `5e-7`).
+fn a_window_run_through_for_an_accuracy_below_the_rounding_errors_is_fitted<T: Sample>() {
+    let tolerance = if T::SINGLE { 1.0e-2 } else { 1.0e-6 };
+    for n in [16, 32] {
+        let samples = modes::<T>(&[0.3, 0.6, 0.8, 0.95], n);
+        let mut fast = FastEsprit::<T>::new(n, n / 2, n / 2).unwrap();
+
+        let sum = fast
+            .fit(&samples, unit_grid::<T>(), T::real_of(1.0e-17))
+            .unwrap();
+
+        let error = T::widen(sum).max_error(&widened(&samples), 0.0, 1.0);
+        assert!(error <= tolerance, "N = {n}: error {error:e}");
+    }
+}
+
+/// Samples with noise above the accuracy have as many terms as the Hankel
+/// matrix has rows, like the samples of as many terms as rows that the
+/// restart is made for: the bidiagonalization is restarted and its right
+/// vectors span the row space of the matrix, as the singular vectors of the
+/// plain method do. The fit is within the noise, as that of the oracle is,
+/// and is not the same fit (ADR 0005).
+fn samples_with_noise_above_the_accuracy_are_fitted_within_the_noise_by_a_restart<T: Sample>() {
+    let (n, window_len, noise) = (16, 8, 1.0e-3);
+    let clean = modes::<T>(&[0.3, 0.6, 0.8, 0.95], n);
+    let samples: Vec<T> = clean
+        .iter()
+        .zip(Random(3).vector::<T>(n))
+        .map(|(s, r)| {
+            let z = s.to_c64() + r.to_c64() * noise;
+            T::of(z.re, z.im)
+        })
+        .collect();
+    let mut fast = FastEsprit::<T>::new(n, window_len, window_len).unwrap();
+    for accuracy in [1.0e-4, 1.0e-8] {
+        let sum = fast
+            .fit(&samples, unit_grid::<T>(), T::real_of(accuracy))
+            .unwrap();
+        assert_eq!(fast.last_fit().unwrap().lanczos_rank, window_len);
+        let error = T::widen(sum).max_error(&widened(&samples), 0.0, 1.0);
+        assert!(error <= 2.0 * noise, "{accuracy:e}: error {error:e}");
+    }
 }
