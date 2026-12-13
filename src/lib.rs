@@ -14,12 +14,18 @@
 
 #![warn(missing_docs)]
 
+#[cfg(test)]
+mod allocations;
 mod error;
 mod exponential_sum;
 #[cfg(test)]
 mod fixtures;
+mod hankel;
 mod jacobi_svd;
+mod lanczos;
+mod quasi_cauchy_rrd;
 mod scalar;
+mod weights_solve;
 
 pub use error::{Error, Parameter, Stage};
 pub use exponential_sum::{ExponentialSum, ExponentialSumRef};

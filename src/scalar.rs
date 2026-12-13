@@ -39,7 +39,7 @@ mod sealed {
         fn from_real(re: Self::Real) -> Self;
         /// The scalar with real part `re` and imaginary part `im`; a real
         /// scalar drops `im`.
-        fn from_parts(re: Self::Real, im: Self::Real) -> Self;
+        fn from_re_im(re: Self::Real, im: Self::Real) -> Self;
         /// Real part.
         fn real(self) -> Self::Real;
         /// Imaginary part; zero for a real scalar.
@@ -71,6 +71,11 @@ mod sealed {
         /// round differently and lose the quotient when the squared modulus
         /// of the divisor overflows or underflows.
         fn div(self, rhs: Self) -> Self;
+        /// Power with a real exponent, as `std::pow` in the oracle.
+        ///
+        /// For a complex scalar it is `exp(exponent * log(self))` as libc++
+        /// evaluates it; the port holds for a finite, nonzero base.
+        fn powf(self, exponent: Self::Real) -> Self;
     }
 }
 
@@ -86,7 +91,7 @@ macro_rules! impl_real_scalar {
                 re
             }
             #[inline(always)]
-            fn from_parts(re: $real, _im: $real) -> Self {
+            fn from_re_im(re: $real, _im: $real) -> Self {
                 re
             }
             #[inline(always)]
@@ -133,6 +138,10 @@ macro_rules! impl_real_scalar {
             fn div(self, rhs: Self) -> Self {
                 self / rhs
             }
+            #[inline(always)]
+            fn powf(self, exponent: $real) -> Self {
+                <$real>::powf(self, exponent)
+            }
         }
     };
 }
@@ -149,7 +158,7 @@ macro_rules! impl_complex_scalar {
                 Complex::new(re, 0.0)
             }
             #[inline(always)]
-            fn from_parts(re: $real, im: $real) -> Self {
+            fn from_re_im(re: $real, im: $real) -> Self {
                 Complex::new(re, im)
             }
             #[inline(always)]
@@ -195,6 +204,18 @@ macro_rules! impl_complex_scalar {
             #[inline]
             fn div(self, rhs: Self) -> Self {
                 $divide(self, rhs)
+            }
+            #[inline]
+            fn powf(self, exponent: $real) -> Self {
+                // `log(self)`, times the exponent, then the exponential
+                // function of libc++.
+                let re = exponent * self.re.hypot(self.im).ln();
+                let im = exponent * self.im.atan2(self.re);
+                if im == 0.0 {
+                    return Complex::new(re.exp(), im);
+                }
+                let modulus = re.exp();
+                Complex::new(modulus * im.cos(), modulus * im.sin())
             }
         }
     };
@@ -354,6 +375,17 @@ mod tests {
         u64,
         "division/quotients_f64.txt"
     );
+
+    #[test]
+    fn power_with_a_real_exponent() {
+        // (0.6 + 0.8i)^4 = -0.8432 - 0.5376i
+        let p = Complex::new(0.6f64, 0.8).powf(4.0);
+        assert!((p - Complex::new(-0.8432, -0.5376)).norm() < 1e-15, "{p:?}");
+        let p = Complex::new(0.6f32, 0.8).powf(4.0);
+        assert!((p - Complex::new(-0.8432, -0.5376)).norm() < 1e-6, "{p:?}");
+        assert_eq!(Field::powf(2.0f64, 10.0), 1024.0);
+        assert_eq!(Field::powf(2.0f32, 10.0), 1024.0);
+    }
 
     #[test]
     fn real_division_is_the_plain_quotient() {

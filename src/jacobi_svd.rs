@@ -312,7 +312,7 @@ fn dot<T: Scalar>(x: &[T], y: &[T]) -> T {
         // conj(x) y with conj(x) = a + ib and y = c + id.
         let (a, b) = (x[k].real(), -x[k].imag());
         let (c, d) = (y[k].real(), y[k].imag());
-        T::from_parts(a.mul_add(c, -(b * d)), b.mul_add(c, a * d))
+        T::from_re_im(a.mul_add(c, -(b * d)), b.mul_add(c, a * d))
     };
     packet_sum(x.len(), packet_size::<T>(), zero, in_packet, single)
 }
