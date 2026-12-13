@@ -7,7 +7,7 @@ The Rust port is accepted when it agrees with the C++ oracle "to rounding level"
   1. *Every end-to-end case:* the fit error against the stored samples (the largest absolute residual) is at most a constant times the fit error of the oracle's sum, computed from the same fixture. Where the fit error of the oracle is itself an accident of rounding, it counts as at least a fixed multiple of `eps`.
   2. *Cases in which the oracle is reproducible:* in addition, the same number of terms as the oracle, and values on the sampling grid within `0.1·eps` of the oracle's sum.
 
-  Individual exponents and weights are not compared. The constant and the cases of each tier are listed under "End-to-end rule" below.
+  Individual exponents and weights are not compared. The constant and the cases of each tier are listed for the fits under "End-to-end rule" below; the measure of the second tier for `BalancedTruncation`, whose accuracy is relative, under "Balanced truncation".
 
 The oracle draws the starting vector of the partial Lanczos bidiagonalization from an unseeded random generator, so its results cannot be reproduced from the sampled input alone. The Rust Lanczos kernel therefore accepts the starting vector as an input, and every fixture that involves Lanczos stores the vector the oracle actually used.
 
@@ -44,6 +44,36 @@ The kernel-level cases `vandermonde_least_squares_*` are not compared on the wei
 - The dense solve is compared by its residual from a condition number of `1e13`, not `9e13`: `close_pair_c64` has `1.1e13`, full rank, and `dFit = 2.3e8 eps`.
 - The bound on the residual in single precision is not taken below `4 eps`: a single rounding moves the quantity by that order.
 
+### Con-eigensolver
+
+The kernel-level cases `coneigensolver_*` are compared on the con-eigenvalues and the con-eigenvectors only, and not to `100·ε`. The port factors `G = D (X^T X) D` by the unblocked Householder QR and forms its matrix products with faer, where the oracle runs Eigen's blocked QR and products; the intermediate `R^H` handed to the one-sided Jacobi SVD therefore differs from the oracle's in the last digits and is not compared. Those differences reach the results multiplied by the condition number of `X` and, for the con-eigenvectors, by the inverse of the relative gaps between the con-eigenvalues. Measured over the eight fixtures (arm64 macOS, faer 0.24.4), in units of the machine epsilon `ε` of the scalar; each bound is about four times the largest measured value:
+
+| Quantity | `random` (`f32` / `c32` / `f64` / `c64`) | `example3` (`f32` / `c32` / `f64` / `c64`) | Bound |
+| --- | --- | --- | --- |
+| Con-eigenvalue, relative to itself | 6.1 / 64.1 / 17.5 / 200.1 | 105.0 / 130.3 / 191.0 / 246.1 | `1000·ε` |
+| Con-eigenvector, relative to its norm | 24.3 / 114.4 / 22.0 / 483.2 | 158.7 / 1102.4 / 206.4 / 1736.9 | `7000·ε` |
+
+- Only the sign of a con-eigenvector is aligned before the comparison, not its phase: the normalization `u^T u = 1` leaves nothing else open. With the phase aligned the largest deviation is `1341.8·ε`.
+- The deviations are spread over the whole spectrum, from the largest con-eigenvalue down to `1e-43`; they do not grow as the con-eigenvalues fall.
+- The accuracy of the kernel itself does not rest on this comparison: a test without the oracle checks the con-eigen relation `A u = σ conj(u)`, projected on the con-eigenvectors (`U^H A U = Σ` with `U^T U = I`), relative to each con-eigenvalue down to `σ / σ_max ≈ ε`; the largest residual measured is `6.5·ε`, the bound `32·ε`.
+
+### Balanced truncation
+
+The end-to-end cases `balanced_truncation_*` cannot be held to "values within `0.1·eps`" as an absolute difference, and the complex ones not to `0.1·eps` at all. The accuracy `eps` of the truncation is relative (the Hankel singular values are cut at `eps · σ_1`), and the sums of the fixtures reach `|f| ≈ 250`: for `eps = 1e-12` an absolute `0.1·eps` is `0.0004` units in the last place of the values. The comparison therefore measures the largest difference `D` between the values of the port's sum and of the oracle's sum on the grid of the fixture (100001 points of `[0, 100]`, both sums evaluated in double precision) against `S`, the largest modulus of the original sum on that grid. Measured over the four fixtures (arm64 macOS, faer 0.24.4), with `ε` the machine epsilon of the scalar:
+
+| Quantity | `f32` / `c32` / `f64` / `c64` | Bound |
+| --- | --- | --- |
+| Number of terms | equal (9 / 48 / 20 / 84) | equal |
+| `D / (eps · S)` | 0.0088 / 0.458 / 0.0025 / 0.120 | real scalars: `0.1` |
+| `D / (ε · S)` | 7.4 / 384 / 11.4 / 542 | complex scalars: `2000` |
+| Truncation error of the port over that of the oracle (largest difference from the original sum on the grid) | 0.960 / 1.034 / 0.989 / 1.006 | `2` |
+| Exponent, paired by nearest exponent, relative to itself | 38.5 / 397 / 238 / 319 `ε` | `1e4·ε` |
+| Weight at the paired exponent, relative to the largest weight | 35.8 / 2247 / 124 / 1265 `ε` | `1e4·ε` |
+
+- For the real scalars the rule holds as stated once `eps` is read relative to `S`.
+- For the complex scalars the bound is a multiple of `ε`, not of `eps`: `2000·ε` is `2.4·eps` in `c32` (`eps = 1e-4`) and `0.44·eps` in `c64` (`eps = 1e-12`). The deviation is that of the problem, not of the port: when every weight of the input is moved by one unit in the last place, the values of the port's own result move by `2.4·D` (`f32`), `0.99·D` (`c32`), `0.43·D` (`f64`) and `2.2·D` (`c64`), measured once on every tenth point of the grid. The reduced matrix `A1` is real symmetric for a real scalar, with orthogonal eigenvectors, but complex symmetric and not normal for a complex one, and the weights are read off eigenvectors normalized by `v^T v = 1`; the eigenvalue decomposition (faer in the port, Eigen in the oracle) is where the rounding differences are amplified.
+- The inputs of the con-eigensolver are those of the oracle to the last bit: the square roots of the weights reproduce Eigen's vectorized `sqrt` (for a complex scalar the formulas of `psqrt_complex` with the fused `1 + r²` of its modulus), which a test checks against the kernel-level fixtures `quasi_cauchy_rrd_example3_*`, and the quasi-Cauchy RRD is bit-identical. The differences enter with the con-eigensolver (see above), the projection and the eigenvalue decomposition.
+
 ## End-to-end rule
 
 ### Fits (`FastEsprit`, `Esprit`)
@@ -67,7 +97,3 @@ Measured on arm64 macOS with faer 0.24.4, over the 60 fits of the 40 fixtures `f
 
 - **Plain ESPRIT is reproducible only in double precision.** In single precision the accuracies of the fixtures are at the rounding level of the samples or below it (`eps = 1e-5` for samples of size 900 in `esprit_noisy_*_f32`, where one unit in the last place is `6e-5`), so that `0.1·eps` cannot be met: the port and the oracle differ by thousands of `eps` there, and by `1·eps` to `2·eps` on the two `esprit_complex_*_c32` fixtures.
 - The fixtures of Example 2 with a truncated Lanczos subspace (ADR 0003) are in the second tier in double precision: the SVD of the bidiagonal matrix by faer instead of Eigen's Jacobi SVD needs no exception.
-
-### Truncation (`BalancedTruncation`)
-
-Until its own measurement: the same number of terms as the oracle and values on the sampling grid within a small fraction of the requested accuracy.

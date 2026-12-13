@@ -33,9 +33,6 @@
 //!    for optimal rational approximations", SIAM J. Matrix Anal. Appl. **33**
 //!    (2012) 1101-1125.
 
-// The con-eigensolver, the only user of the kernel, is not ported yet.
-#![allow(dead_code)]
-
 use faer::Mat;
 use num_traits::{Float, One, Zero};
 
