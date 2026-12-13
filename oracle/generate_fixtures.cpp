@@ -755,6 +755,287 @@ void emit_vandermonde_least_squares(Context& ctx, const std::string& variant,
 }
 
 //------------------------------------------------------------------------------
+// The weights solve on systems that leave the easy regime
+//
+// Unlike `emit_vandermonde_least_squares`, the conjugate gradient iteration
+// and the dense SVD solve are both run on every system and recorded apart,
+// together with the path the library function takes. The solve always runs in
+// the complex type, so these cases exist for the complex scalars only.
+//------------------------------------------------------------------------------
+//
+// Fields of the weights solve that the oracle may leave non-finite (a
+// diverged iteration, the condition number of a singular matrix): written as
+// `null` in that case.
+//
+template <typename R>
+void real_or_null(JsonWriter& w, const std::string& name, R v)
+{
+    if (std::isfinite(v))
+    {
+        w.field(name, v);
+    }
+    else
+    {
+        w.null_field(name);
+    }
+}
+
+template <typename T>
+void vector_or_null(JsonWriter& w, const std::string& name, const Vec<T>& v)
+{
+    if (v.allFinite())
+    {
+        w.field(name, v);
+    }
+    else
+    {
+        w.null_field(name);
+    }
+}
+
+template <typename R>
+void emit_weights_solve(Context& ctx, const std::string& variant,
+                        const Vec<std::complex<R>>& roots,
+                        const Vec<std::complex<R>>& rhs, R eps, Index max_iter)
+{
+    using Complex = std::complex<R>;
+    using GEMV    = mxpfit::MatrixFreeGEMV<mxpfit::VandermondeMatrix<Complex>>;
+
+    mxpfit::VandermondeMatrix<Complex> matV(rhs.size(), roots);
+    GEMV opV(matV);
+    mxpfit::VandermondeLeastSquaresSolver<Complex> solver(opV);
+    solver.setTolerance(eps);
+    solver.setMaxIterations(max_iter);
+    const Vec<Complex> w_cgls = solver.solve(rhs);
+    const bool converged      = (solver.info() != Eigen::NoConvergence);
+
+    const Mat<Complex> dense = matV.toDenseMatrix();
+    Eigen::JacobiSVD<Mat<Complex>> svd(dense, Eigen::ComputeThinU |
+                                                  Eigen::ComputeThinV);
+    const Vec<Complex> w_dense = svd.solve(rhs);
+
+    // The library function must return the result of the path taken.
+    Vec<Complex> weights(roots.size());
+    mxpfit::detail::solve_overdetermined_vandermonde(roots, rhs, weights, eps,
+                                                     max_iter);
+    const Vec<Complex>& expected = converged ? w_cgls : w_dense;
+    if (!(weights.array() == expected.array()).all())
+    {
+        std::cerr << "oracle: weights solve (" << variant
+                  << ") differs from the library function\n";
+        std::exit(EXIT_FAILURE);
+    }
+
+    auto residual = [&](const Vec<Complex>& w) {
+        return (dense * w - rhs).norm() / rhs.norm();
+    };
+
+    // The condition number is computed in double precision for both
+    // precisions: the smallest singular values of the single precision SVD
+    // carry no accuracy on the ill-conditioned systems.
+    const Vec<std::complex<double>> roots_d =
+        roots.template cast<std::complex<double>>();
+    const Mat<std::complex<double>> dense_d =
+        mxpfit::VandermondeMatrix<std::complex<double>>(rhs.size(), roots_d)
+            .toDenseMatrix();
+    const Vec<double> sv_d = dense_d.jacobiSvd().singularValues();
+    const double cond      = sv_d(0) / sv_d(sv_d.size() - 1);
+
+    const R near_unit_circle = std::cbrt(std::numeric_limits<R>::epsilon());
+    Index n_near             = 0;
+    for (Index k = 0; k < roots.size(); ++k)
+    {
+        if (std::abs(R(1) - std::norm(roots(k))) < near_unit_circle)
+        {
+            ++n_near;
+        }
+    }
+
+    Fixture fixture(ctx, "kernel", "vandermonde_least_squares_" + variant,
+                    scalar_tag(Complex()));
+    auto& w = fixture.writer();
+    w.begin_object("input");
+    w.field("roots", roots);
+    w.field("rhs", rhs);
+    w.field("eps", eps);
+    w.field("max_iterations", as_int(max_iter));
+    w.end_object();
+    w.begin_object("output");
+    w.field("weights", weights);
+    w.field("cgls_converged", converged);
+    w.field("cgls_iterations", as_int(solver.iterations()));
+    vector_or_null(w, "cgls_weights", w_cgls);
+    w.field("dense_rank", as_int(svd.rank()));
+    w.field("dense_weights", w_dense);
+    w.end_object();
+    w.begin_object("diagnostics");
+    real_or_null(w, "cgls_error", solver.error());
+    w.field("relative_residual", residual(weights));
+    real_or_null(w, "cgls_relative_residual", residual(w_cgls));
+    w.field("dense_relative_residual", residual(w_dense));
+    w.field("dense_singular_values", svd.singularValues());
+    real_or_null(w, "condition_number", cond);
+    w.field("roots_near_unit_circle", as_int(n_near));
+    w.end_object();
+}
+
+//------------------------------------------------------------------------------
+// All cases of the weights solve for one precision
+//------------------------------------------------------------------------------
+template <typename R>
+void weights_solve_cases(Context& ctx)
+{
+    using Complex = std::complex<R>;
+
+    const R eps_fit  = Params<R>::sinc_eps;
+    const R mach_eps = std::numeric_limits<R>::epsilon();
+    const R pi       = R(EIGEN_PI);
+    const Index m    = 200;
+
+    std::mt19937 gen(1414u);
+
+    // Samples of an exponential sum with the given roots and random weights,
+    // with noise of the given magnitude.
+    auto rhs_of = [&](const Vec<Complex>& roots, R noise) {
+        Vec<Complex> w(roots.size());
+        for (Index j = 0; j < w.size(); ++j)
+        {
+            const R re = uniform<R>(gen, R(0), R(2));
+            const R im = uniform<R>(gen, R(-1), R(1));
+            w(j)       = Complex(re, im);
+        }
+        Vec<Complex> b =
+            mxpfit::VandermondeMatrix<Complex>(m, roots).toDenseMatrix() * w;
+        for (Index i = 0; i < m; ++i)
+        {
+            const R re = uniform<R>(gen, R(-1), R(1));
+            const R im = uniform<R>(gen, R(-1), R(1));
+            b(i) += noise * Complex(re, im);
+        }
+        return b;
+    };
+    // Random roots with radius in [lo, hi)
+    auto annulus = [&](Index n, R lo, R hi) {
+        Vec<Complex> z(n);
+        for (Index j = 0; j < n; ++j)
+        {
+            const R radius = uniform<R>(gen, lo, hi);
+            const R angle  = uniform<R>(gen, -pi, pi);
+            z(j)           = std::polar(radius, angle);
+        }
+        return z;
+    };
+
+    // Random roots on the unit circle
+    auto circle = [&](Index n) {
+        Vec<Complex> z(n);
+        for (Index j = 0; j < n; ++j)
+        {
+            z(j) = std::polar(R(1), uniform<R>(gen, -pi, pi));
+        }
+        return z;
+    };
+
+    // Real roots in (0, 1): decaying exponentials, as in a fit of a smooth
+    // decaying function.
+    {
+        const Index n = 10;
+        Vec<Complex> z(n);
+        for (Index j = 0; j < n; ++j)
+        {
+            z(j) = std::exp(-R(0.1) * std::pow(R(2), R(j)) / R(16));
+        }
+        const Vec<Complex> b = rhs_of(z, R());
+        emit_weights_solve<R>(ctx, "decaying", z, b, eps_fit, 100);
+        // Tolerance at the level of the machine epsilon: the first pass is
+        // not enough and the iteration proper runs.
+        emit_weights_solve<R>(ctx, "decaying_tight", z, b, R(4) * mach_eps,
+                              100);
+    }
+    // Random roots in the unit disk, noisy right-hand side.
+    {
+        const Vec<Complex> z = annulus(20, R(0.2), R(0.95));
+        const Vec<Complex> b = rhs_of(z, R(1.0e-3));
+        emit_weights_solve<R>(ctx, "disk", z, b, eps_fit, 100);
+        emit_weights_solve<R>(ctx, "disk_tight", z, b, R(4) * mach_eps, 100);
+        // The iteration limit is hit: reported as no convergence.
+        emit_weights_solve<R>(ctx, "disk_tight_maxit1", z, b, R(4) * mach_eps,
+                              1);
+
+        Vec<Complex> zd = z;
+        zd(1)           = zd(0);
+        emit_weights_solve<R>(ctx, "duplicate", zd, rhs_of(zd, R(1.0e-3)),
+                              eps_fit, 100);
+
+        Vec<Complex> zn = z;
+        zn(1)           = zn(0) * (R(1) + R(100) * mach_eps);
+        emit_weights_solve<R>(ctx, "near_duplicate", zn, rhs_of(zn, R(1.0e-3)),
+                              eps_fit, 100);
+
+        Vec<Complex> zs = z;
+        zs(1)           = zs(0) * (R(1) + std::sqrt(mach_eps));
+        emit_weights_solve<R>(ctx, "close_pair", zs, rhs_of(zs, R(1.0e-3)),
+                              eps_fit, 100);
+    }
+    // Roots clustered next to 1: a numerically rank-deficient Vandermonde
+    // matrix, where the truncation of the SVD solve decides the weights.
+    {
+        const Index n = 12;
+        Vec<Complex> z(n);
+        for (Index j = 0; j < n; ++j)
+        {
+            z(j) = std::exp(-R(j + 1) * R(1.0e-3));
+        }
+        emit_weights_solve<R>(ctx, "clustered", z, rhs_of(z, R()), eps_fit,
+                              100);
+        emit_weights_solve<R>(ctx, "clustered_noisy", z, rhs_of(z, R(1.0e-3)),
+                              eps_fit, 100);
+    }
+    // Roots slightly outside the unit circle.
+    {
+        Vec<Complex> z = annulus(6, R(0.2), R(0.95));
+        for (Index j = 0; j < z.size(); ++j)
+        {
+            z(j) *= R(1.01) / std::abs(z(j));
+        }
+        emit_weights_solve<R>(ctx, "outside", z, rhs_of(z, R(1.0e-3)), eps_fit,
+                              100);
+    }
+    // Roots on the unit circle: undamped oscillations. The factorization of
+    // the Gramian takes formula (4.14) for its diagonal.
+    {
+        const Vec<Complex> z = circle(8);
+        emit_weights_solve<R>(ctx, "unit_circle", z, rhs_of(z, R(1.0e-3)),
+                              eps_fit, 100);
+
+        // Roots whose modulus is 1 exactly, or to the last bit.
+        Vec<Complex> ze(6);
+        ze << Complex(R(1), R()), Complex(R(-1), R()), Complex(R(), R(1)),
+            Complex(R(), R(-1)), Complex(R(0.6), R(0.8)),
+            Complex(R(-0.8), R(0.6));
+        emit_weights_solve<R>(ctx, "unit_circle_exact", ze,
+                              rhs_of(ze, R(1.0e-3)), eps_fit, 100);
+    }
+    // Roots at radius 1 - delta, on both sides of the threshold
+    // |1 - |z|^2| < cbrt(epsilon) below which formula (4.14) is taken
+    // (delta < 3.0e-6 in double precision, delta < 2.5e-3 in single
+    // precision). In single precision 1 - 1e-9 is 1.
+    {
+        const char* tags[] = {"1e-9", "1e-7", "1e-5", "1e-3", "1e-2"};
+        const R deltas[]   = {R(1.0e-9), R(1.0e-7), R(1.0e-5), R(1.0e-3),
+                              R(1.0e-2)};
+        for (int i = 0; i < 5; ++i)
+        {
+            Vec<Complex> z = circle(8);
+            z *= R(1) - deltas[i];
+            emit_weights_solve<R>(ctx,
+                                  std::string("near_unit_circle_") + tags[i],
+                                  z, rhs_of(z, R(1.0e-3)), eps_fit, 100);
+        }
+    }
+}
+
+//------------------------------------------------------------------------------
 // All kernel-level cases for one scalar type
 //------------------------------------------------------------------------------
 template <typename T>
@@ -1297,6 +1578,8 @@ int main(int argc, char** argv)
     kernel_cases<std::complex<float>>(ctx);
     kernel_cases<double>(ctx);
     kernel_cases<std::complex<double>>(ctx);
+    weights_solve_cases<float>(ctx);
+    weights_solve_cases<double>(ctx);
 
     std::cout << "End-to-end cases\n";
     end_to_end_cases<float>(ctx);

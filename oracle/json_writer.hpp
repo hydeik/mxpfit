@@ -83,6 +83,13 @@ public:
         value(v);
     }
 
+    // A value the oracle left non-finite (JSON has no NaN or infinity)
+    void null_field(const std::string& name)
+    {
+        key(name);
+        m_os << "null";
+    }
+
     // ----- scalar values
 
     void value(bool v)
