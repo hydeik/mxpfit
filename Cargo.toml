@@ -29,7 +29,9 @@ exclude = [
 
 [dependencies]
 faer = { version = "0.24", default-features = false, features = ["std"] }
+libm = "0.2"
 num-complex = "0.4"
+num-traits = "0.2"
 realfft = "3.5"
 rustfft = "6.4"
 

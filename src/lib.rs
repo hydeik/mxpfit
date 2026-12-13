@@ -7,9 +7,20 @@
 //! with exponents $a_j$ and weights $w_j$, real or complex.
 //!
 //! This crate is the Rust rewrite of the C++ library of the same name. The
-//! rewrite is in progress and the crate has no public items yet.
+//! rewrite is in progress: so far the crate has the exponential sum itself
+//! ([`ExponentialSum`], [`ExponentialSumRef`]), the scalar types it is generic
+//! over ([`Scalar`]) and the error type ([`Error`]). The fits and the truncation
+//! are still to come.
 
 #![warn(missing_docs)]
 
+mod error;
+mod exponential_sum;
 #[cfg(test)]
 mod fixtures;
+mod scalar;
+
+pub use error::{Error, Parameter, Stage};
+pub use exponential_sum::{ExponentialSum, ExponentialSumRef};
+pub use num_complex::Complex;
+pub use scalar::{Real, Scalar};
