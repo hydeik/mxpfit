@@ -408,7 +408,9 @@ mod tests {
             .map(|d| num_traits::ToPrimitive::to_f64(d).unwrap().powi(2))
             .collect();
         for j in 0..n {
-            let column = |i: usize| a[i] * a[j].conj() / (x[i] + x[j].conj());
+            // The quotient by the ported division, as everywhere in the
+            // crate.
+            let column = |i: usize| Field::div(a[i] * a[j].conj(), x[i] + x[j].conj());
             let reproduced = |i: usize| {
                 (0..n)
                     .map(|k| rrd.x[(i, k)].to_c64() * d2[k] * rrd.x[(j, k)].to_c64().conj())

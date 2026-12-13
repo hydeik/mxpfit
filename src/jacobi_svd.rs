@@ -406,6 +406,7 @@ mod tests {
 
     use super::*;
     use crate::fixtures;
+    use crate::scalar::Field;
 
     /// A scalar type of the fixtures.
     trait FixtureScalar: Scalar {
@@ -523,7 +524,7 @@ mod tests {
                 .collect();
             let overlap: Complex<f64> = expected.iter().zip(&got).map(|(e, g)| e.conj() * g).sum();
             assert!(overlap.norm() > 0.0, "{what}: column {j} has no overlap");
-            let phase = overlap / overlap.norm();
+            let phase = Field::div_real(overlap, overlap.norm());
             let error = expected
                 .iter()
                 .zip(&got)
