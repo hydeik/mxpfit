@@ -21,7 +21,7 @@ use serde_json::Value;
 use crate::allocations;
 use crate::fixtures::{self, Fixture};
 use crate::scalar::{Real, Scalar};
-use crate::{Esprit, ExponentialSum, FastEsprit, Grid};
+use crate::{Esprit, ExponentialSum, FastEsprit, Grid, WeightsSolve};
 
 type C64 = Complex<f64>;
 
@@ -454,12 +454,28 @@ fn noisy_samples<T: TestScalar>(n: usize, noise: f64) -> Vec<T> {
 
 /// What a repeated fit allocates: the two vectors of the sum it returns.
 ///
-/// The fits of the test have a Lanczos rank of at most 11. In larger fits
-/// the matrix products inside the decompositions of faer (the eigenvalue
-/// solve, the singular value decompositions) allocate packing buffers of
-/// their own, on arm64 from a Lanczos rank of about 30; the storage of the
-/// solver itself is reused whatever the size.
+/// This is asserted of the storage of the solver, which is reused whatever
+/// the size of a fit, and of small fits only. In a larger fit the products
+/// of matrices inside the decompositions of faer (the eigenvalue solve, the
+/// singular value decompositions) allocate packing buffers of their own,
+/// from a size that depends on the platform: measured on arm64 with faer
+/// 0.24.4, from a Lanczos rank of about 30.
+///
+/// The fits of the test stay below that size on every platform. Their
+/// Lanczos rank and their number of Prony roots are at most
+/// [`SMALL_FIT`], so the matrices of the decompositions have at most that
+/// order, and faer multiplies matrices with `m n k <= 16^3` by a kernel
+/// that allocates nothing, on x86_64 as on arm64. A product with a single
+/// vector, whatever its length, does not allocate either. Their weights
+/// come from the iteration, accepted at its first step: the dense solve
+/// factors a matrix with a row for every sample and does allocate. With the
+/// samples moved by one unit in the last place the fits stayed the same in
+/// these respects in 500 trials each.
 const ALLOCATIONS_OF_A_SUM: usize = 2;
+
+/// The largest Lanczos rank and maximum number of terms of the fits whose
+/// allocations are counted; see [`ALLOCATIONS_OF_A_SUM`].
+const SMALL_FIT: usize = 12;
 
 fn repeated_fits_allocate_nothing_beyond_the_returned_sum<T: TestScalar>() {
     let n = 256;
@@ -478,6 +494,15 @@ fn repeated_fits_allocate_nothing_beyond_the_returned_sum<T: TestScalar>() {
         let first = solver.fit(samples, grid, eps).unwrap();
         assert!(T::widen(&first).len() > 0);
         assert_eq!(solver.last_fit().unwrap().capped, capped);
+        // The premises of the count: a small fit, without the dense solve.
+        let info = *solver.last_fit().unwrap();
+        assert!(max_terms <= SMALL_FIT && info.lanczos_rank <= SMALL_FIT);
+        assert_eq!(
+            info.weights_solve,
+            WeightsSolve::Iterative { iterations: 0 },
+            "{}, max_terms = {max_terms}",
+            T::TAG
+        );
 
         for _ in 0..2 {
             let mut sum = None;

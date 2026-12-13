@@ -131,12 +131,15 @@
 //! [`FastEsprit::new`] plans the FFTs and allocates the storage of the
 //! Lanczos bidiagonalization; the other buffers of a solver grow to the size
 //! its fits need and are kept. A repeated fit by [`FastEsprit`] then
-//! allocates nothing but the sum it returns, as long as the Lanczos rank
-//! stays below about 30. Above that, the blocked decompositions of the
-//! linear algebra library (faer) that a fit calls for the Prony roots and
-//! for the dense weights solve allocate temporary buffers of their own; the
-//! singular value decomposition in a fit by [`Esprit`] always does. A
-//! [`BalancedTruncation`] keeps only a small buffer between calls.
+//! allocates nothing but the sum it returns, as long as the fit is small.
+//! In a larger fit the decompositions of the linear algebra library (faer)
+//! that a fit calls for the Prony roots allocate temporary buffers of their
+//! own, for their products of matrices.
+//! The size from which they do is that of the library and depends on the
+//! platform: a Lanczos rank of about 30 as measured on arm64 with faer
+//! 0.24. The dense solve for the weights, when a fit falls back to it, and
+//! the singular value decomposition in a fit by [`Esprit`] allocate as
+//! well. A [`BalancedTruncation`] keeps only a small buffer between calls.
 //!
 //! # Differences from the C++ version
 //!

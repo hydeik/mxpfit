@@ -87,10 +87,12 @@ pub struct FitInfo {
 /// and allocates the storage of the Lanczos bidiagonalization. The remaining
 /// work buffers grow to the size the fits need and are kept, so that a fit
 /// repeated on samples of the same kind allocates nothing in the solver but
-/// the sum it returns. In a fit with more than a few dozen terms the
-/// decompositions of the linear algebra library (the eigenvalue solve for the
-/// Prony roots, the dense solve for the weights) still allocate temporary
-/// buffers of their own.
+/// the sum it returns. In a fit that is not small the decompositions of the
+/// linear algebra library (the eigenvalue solve for the Prony roots, the
+/// singular value decomposition of a truncated Lanczos subspace) still
+/// allocate temporary buffers of their own, from a size that depends on the
+/// platform (a Lanczos rank of about 30 as measured on arm64), and so does
+/// the dense solve for the weights when a fit falls back to it.
 ///
 /// # Differences from the paper
 ///
