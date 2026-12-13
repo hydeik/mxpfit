@@ -636,7 +636,8 @@ mod tests {
     }
 
     /// The generator is SplitMix64: the first outputs for the seed 0 are
-    /// those of the reference implementation.
+    /// those of `splitmix64.c` by Vigna, the published source of the
+    /// generator.
     #[test]
     fn the_generator_is_splitmix64() {
         let mut generator = SplitMix64(0);

@@ -63,11 +63,12 @@ use mxpfit::{balanced_truncation, ExponentialSum};
 
 fn main() -> Result<(), mxpfit::Error> {
     // 1 / (1 + x) as the integral of exp(-t) exp(-x t) over t > 0, by the
-    // trapezoidal rule in the variable log(t): a sum of 400 terms.
+    // trapezoidal rule in the variable log(t): a sum of 400 terms, whose
+    // exponents are the points t of the rule.
     let h = 0.05;
-    let nodes: Vec<f64> = (0..400).map(|i| (h * (i as f64 - 320.0)).exp()).collect();
-    let weights: Vec<f64> = nodes.iter().map(|t| h * t * (-t).exp()).collect();
-    let sum = ExponentialSum::new(nodes, weights)?;
+    let exponents: Vec<f64> = (0..400).map(|i| (h * (i as f64 - 320.0)).exp()).collect();
+    let weights: Vec<f64> = exponents.iter().map(|t| h * t * (-t).exp()).collect();
+    let sum = ExponentialSum::new(exponents, weights)?;
 
     let truncated = balanced_truncation(sum.as_ref(), 1e-8)?;
 

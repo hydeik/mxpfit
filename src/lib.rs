@@ -83,11 +83,11 @@
 //! use mxpfit::{ExponentialSum, balanced_truncation};
 //!
 //! // 1 / (1 + x) = \int_0^\infty e^{-t} e^{-x t} dt by the trapezoidal rule in
-//! // log(t): 400 terms.
+//! // log(t): 400 terms, whose exponents are the points t of the rule.
 //! let h = 0.05;
-//! let nodes: Vec<f64> = (0..400).map(|i| (h * (i as f64 - 320.0)).exp()).collect();
-//! let weights: Vec<f64> = nodes.iter().map(|t| h * t * (-t).exp()).collect();
-//! let sum = ExponentialSum::new(nodes, weights)?;
+//! let exponents: Vec<f64> = (0..400).map(|i| (h * (i as f64 - 320.0)).exp()).collect();
+//! let weights: Vec<f64> = exponents.iter().map(|t| h * t * (-t).exp()).collect();
+//! let sum = ExponentialSum::new(exponents, weights)?;
 //!
 //! let truncated = balanced_truncation(sum.as_ref(), 1e-8)?;
 //!
@@ -241,8 +241,8 @@
 //!    digit in its exponents and weights (ADR 0001).
 //!
 //! Where the C++ version owes its accuracy to the order of its operations,
-//! the crate reproduces the arithmetic of the C++ build its reference data
-//! comes from (Apple clang on arm64, Eigen 3.4 with NEON), on every platform:
+//! the crate reproduces the arithmetic of the C++ build its fixtures come
+//! from (Apple clang on arm64, Eigen 3.4 with NEON), on every platform:
 //! the complex division is a port of the one of compiler-rt, which scales
 //! the divisor; the rank-revealing decomposition of the Gramian is
 //! bit-identical; and the one-sided Jacobi SVD inside the con-eigensolver
