@@ -230,13 +230,23 @@
 //!    space and fits the samples, as [`Esprit`] does (ADR 0005). A fit
 //!    that takes fewer steps than its Hankel matrix has rows and columns
 //!    is that of the C++ version.
-//! 5. **Validation and errors.** The C++ version checked its input with
+//! 5. **Samples of any size.** The norms of the fast method are computed
+//!    from squares, which underflow or overflow for samples far from one:
+//!    for samples of about $10^{-155}$ and below in double precision the
+//!    C++ version returned a sum that misses them, or the empty sum, and
+//!    for samples of about $10^{154}$ and above no sum. [`FastEsprit`]
+//!    multiplies the samples by a power of two that brings the largest to
+//!    the size one, fits them, and multiplies the weights by the inverse
+//!    power. Both products are exact, so that the exponents of a fit do not
+//!    depend on the size of the samples; a fit the C++ version gets right
+//!    is unchanged.
+//! 6. **Validation and errors.** The C++ version checked its input with
 //!    assertions or not at all and reported no failure. The crate validates
 //!    the input and returns an [`Error`], see [Errors](#errors) above; a
 //!    truncation rejects exponents outside the right half-plane and, for a
 //!    real scalar, negative weights, of which the C++ version took the
 //!    square root.
-//! 6. **Libraries.** The linear algebra is faer in place of Eigen and the
+//! 7. **Libraries.** The linear algebra is faer in place of Eigen and the
 //!    FFT is rustfft and realfft in place of FFTW, with an FFT length that
 //!    is the smallest even number of the form $2^a$ or $3 \cdot 2^a$ that
 //!    suffices. The eigenvalue decompositions, the singular value
@@ -251,7 +261,7 @@
 //!    truncation agrees with the C++ one in its number of terms and, as a
 //!    function, to about the accuracy that was asked for, not digit by
 //!    digit in its exponents and weights (ADR 0001).
-//! 7. **Guards of the truncation.** The decomposition of the Gramian stops
+//! 8. **Guards of the truncation.** The decomposition of the Gramian stops
 //!    at a pivot that is exactly zero, also when its threshold
 //!    $\varepsilon \\, u^2$ has underflowed to zero; the C++ version then
 //!    divided by the pivot, and a sum with a weight that is zero came out

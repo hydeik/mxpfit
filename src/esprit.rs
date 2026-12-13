@@ -255,6 +255,7 @@ impl<T: Scalar> Esprit<T> {
             .extend(samples.iter().map(|&x| to_complex(x)));
         self.weights.dense_solve(roots, &self.complex_samples)?;
 
-        prony::exponential_sum::<T>(roots, self.weights.weights(), grid, T::IS_REAL)
+        // The plain method does not scale its samples.
+        prony::exponential_sum::<T>(roots, self.weights.weights(), 0, grid, T::IS_REAL)
     }
 }

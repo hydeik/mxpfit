@@ -373,7 +373,10 @@ impl<T: Scalar> PronyRoots<T> {
 /// The exponential sum that belongs to the Prony roots `roots` and the
 /// `weights` of their powers, on the sampling grid `grid`: the exponents
 /// $a_j = -\log z_j / \delta$ and the weights $w_j e^{x_0 a_j}$, since the
-/// sample $k$ is $\sum_j (w_j e^{-a_j x_0}) \, z_j^k$.
+/// sample $k$ is $\sum_j (w_j e^{-a_j x_0}) \, z_j^k$. The weights are
+/// multiplied by $2^s$ for `weight_exponent` $s$ in the end, exactly unless
+/// they overflow or become subnormal: for a fit of samples that were scaled
+/// by $2^{-s}$.
 ///
 /// The oracle scales the weights by $e^{-x_0 a_j}$ instead, which is a
 /// defect: its sum misses the samples unless $x_0 = 0$, the only case its
@@ -393,6 +396,7 @@ impl<T: Scalar> PronyRoots<T> {
 pub(crate) fn exponential_sum<T: Scalar>(
     roots: &[ComplexOf<T>],
     weights: &[ComplexOf<T>],
+    weight_exponent: i32,
     grid: Grid<Real<T>>,
     split_negative_real_roots: bool,
 ) -> Result<ExponentialSum<Complex<Real<T>>>, Error> {
@@ -433,6 +437,13 @@ pub(crate) fn exponential_sum<T: Scalar>(
             } else {
                 shifted(w, a)
             });
+        }
+    }
+
+    if weight_exponent != 0 {
+        let scaled = |x: Real<T>| Field::scalbn(x, weight_exponent);
+        for w in &mut sum_weights {
+            *w = Complex::new(scaled(w.re), scaled(w.im));
         }
     }
 
