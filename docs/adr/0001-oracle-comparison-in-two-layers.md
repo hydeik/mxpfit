@@ -52,3 +52,20 @@ The kernel-level cases `coneigensolver_*` are compared on the con-eigenvalues an
 - Only the sign of a con-eigenvector is aligned before the comparison, not its phase: the normalization `u^T u = 1` leaves nothing else open. With the phase aligned the largest deviation is `1341.8·ε`.
 - The deviations are spread over the whole spectrum, from the largest con-eigenvalue down to `1e-43`; they do not grow as the con-eigenvalues fall.
 - The accuracy of the kernel itself does not rest on this comparison: a test without the oracle checks the con-eigen relation `A u = σ conj(u)`, projected on the con-eigenvectors (`U^H A U = Σ` with `U^T U = I`), relative to each con-eigenvalue down to `σ / σ_max ≈ ε`; the largest residual measured is `6.5·ε`, the bound `32·ε`.
+
+### Balanced truncation
+
+The end-to-end cases `balanced_truncation_*` cannot be held to "values within `0.1·eps`" as an absolute difference, and the complex ones not to `0.1·eps` at all. The accuracy `eps` of the truncation is relative (the Hankel singular values are cut at `eps · σ_1`), and the sums of the fixtures reach `|f| ≈ 250`: for `eps = 1e-12` an absolute `0.1·eps` is `0.0004` units in the last place of the values. The comparison therefore measures the largest difference `D` between the values of the port's sum and of the oracle's sum on the grid of the fixture (100001 points of `[0, 100]`, both sums evaluated in double precision) against `S`, the largest modulus of the original sum on that grid. Measured over the four fixtures (arm64 macOS, faer 0.24.4), with `ε` the machine epsilon of the scalar:
+
+| Quantity | `f32` / `c32` / `f64` / `c64` | Bound |
+| --- | --- | --- |
+| Number of terms | equal (9 / 48 / 20 / 84) | equal |
+| `D / (eps · S)` | 0.0088 / 0.458 / 0.0025 / 0.120 | real scalars: `0.1` |
+| `D / (ε · S)` | 7.4 / 384 / 11.4 / 542 | complex scalars: `2000` |
+| Truncation error of the port over that of the oracle (largest difference from the original sum on the grid) | 0.960 / 1.034 / 0.989 / 1.006 | `2` |
+| Exponent, paired by nearest exponent, relative to itself | 38.5 / 397 / 238 / 319 `ε` | `1e4·ε` |
+| Weight at the paired exponent, relative to the largest weight | 35.8 / 2247 / 124 / 1265 `ε` | `1e4·ε` |
+
+- For the real scalars the rule holds as stated once `eps` is read relative to `S`.
+- For the complex scalars the bound is a multiple of `ε`, not of `eps`: `2000·ε` is `2.4·eps` in `c32` (`eps = 1e-4`) and `0.44·eps` in `c64` (`eps = 1e-12`). The deviation is that of the problem, not of the port: when every weight of the input is moved by one unit in the last place, the values of the port's own result move by `2.4·D` (`f32`), `0.99·D` (`c32`), `0.43·D` (`f64`) and `2.2·D` (`c64`), measured once on every tenth point of the grid. The reduced matrix `A1` is real symmetric for a real scalar, with orthogonal eigenvectors, but complex symmetric and not normal for a complex one, and the weights are read off eigenvectors normalized by `v^T v = 1`; the eigenvalue decomposition (faer in the port, Eigen in the oracle) is where the rounding differences are amplified.
+- The inputs of the con-eigensolver are those of the oracle to the last bit: the square roots of the weights reproduce Eigen's vectorized `sqrt` (for a complex scalar the formulas of `psqrt_complex` with the fused `1 + r²` of its modulus), which a test checks against the kernel-level fixtures `quasi_cauchy_rrd_example3_*`, and the quasi-Cauchy RRD is bit-identical. The differences enter with the con-eigensolver (see above), the projection and the eigenvalue decomposition.

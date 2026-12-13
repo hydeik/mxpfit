@@ -50,9 +50,6 @@
 //! 2. J. Demmel, "Accurate singular value decompositions of structured
 //!    matrices", SIAM J. Matrix Anal. Appl. **21** (1999) 562-580.
 
-// BalancedTruncation, the only user of the kernel, is not ported yet.
-#![cfg_attr(not(test), allow(dead_code))]
-
 use faer::linalg::matmul::matmul;
 use faer::{Accum, Mat, MatMut, MatRef, Par};
 use num_traits::{Float, NumCast, One, Zero};

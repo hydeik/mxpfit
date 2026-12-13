@@ -33,10 +33,6 @@
 //!    for optimal rational approximations", SIAM J. Matrix Anal. Appl. **33**
 //!    (2012) 1101-1125.
 
-// BalancedTruncation, which hands the factors to the con-eigensolver, is not
-// ported yet.
-#![allow(dead_code)]
-
 use faer::Mat;
 use num_traits::{Float, One, Zero};
 

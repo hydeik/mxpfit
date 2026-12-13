@@ -16,6 +16,7 @@
 
 #[cfg(test)]
 mod allocations;
+mod balanced_truncation;
 mod coneigensolver;
 mod error;
 mod exponential_sum;
@@ -28,6 +29,7 @@ mod quasi_cauchy_rrd;
 mod scalar;
 mod weights_solve;
 
+pub use balanced_truncation::{BalancedTruncation, TruncationInfo, balanced_truncation};
 pub use error::{Error, Parameter, Stage};
 pub use exponential_sum::{ExponentialSum, ExponentialSumRef};
 pub use num_complex::Complex;
