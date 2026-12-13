@@ -303,7 +303,7 @@ impl<T: Scalar> FastEsprit<T> {
         self.last_fit = None;
         check_parameters(self.dimensions.n_samples, samples.len(), grid, eps)?;
         check_finite(samples)?;
-        self.fit_checked(samples, grid, eps)
+        self.fit_with_checked_parameters(samples, grid, eps)
     }
 
     /// [`fit`](Self::fit) without the scan of the samples for values that
@@ -325,7 +325,7 @@ impl<T: Scalar> FastEsprit<T> {
     ) -> Result<ExponentialSum<Complex<Real<T>>>, Error> {
         self.last_fit = None;
         check_parameters(self.dimensions.n_samples, samples.len(), grid, eps)?;
-        self.fit_checked(samples, grid, eps)
+        self.fit_with_checked_parameters(samples, grid, eps)
     }
 
     /// What the last call of [`fit`](Self::fit) or
@@ -335,8 +335,10 @@ impl<T: Scalar> FastEsprit<T> {
         self.last_fit.as_ref()
     }
 
-    /// The fit proper, on input that passed the checks.
-    fn fit_checked(
+    /// The fit proper. The length of the samples, `eps` and the grid have
+    /// been checked; the samples have been scanned for values that are not
+    /// finite by `fit` only, not by `fit_unchecked`.
+    fn fit_with_checked_parameters(
         &mut self,
         samples: &[T],
         grid: Grid<Real<T>>,
