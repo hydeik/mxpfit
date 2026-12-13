@@ -33,6 +33,7 @@
 
 #include <Eigen/Core>
 #include <Eigen/Eigenvalues>
+#include <Eigen/SVD>
 
 #include <mxpfit/exponential_sum.hpp>
 #include <mxpfit/hankel_matrix.hpp>
@@ -233,31 +234,42 @@ FastESPRIT<T>::compute(const Eigen::MatrixBase<VectorT>& h, RealScalar x0,
     HankelGEMV opH(m_matH);
     m_plbd.setTolerance(eps);
     m_plbd.compute(opH, std::min({nr, nc, m_max_terms + m_extra_basis}));
-    const Index nterms = m_plbd.rank();
+    const Index nlanczos = m_plbd.rank();
 
-    if (nterms == 0)
+    if (nlanczos == 0)
     {
         return ResultType();
     }
 
-    // {
-    //     Matrix denseH = m_matH.toDenseMatrix();
-    //     std::cout << "Partial LBD error: ||H - P B Q*||_F  = "
-    //               << (denseH - m_plbd.reconstructedMatrix()).norm()
-    //               << std::endl;
-    //     std::cout << "(alpha):\n"
-    //               << m_plbd.diagonalAlpha().head(nterms) << "\n(beta):\n"
-    //               << m_plbd.superdiagonalBeta().head(nterms - 1) <<
-    //               std::endl;
-    // }
+    //
+    // If the Lanczos rank exceeds the maximum number of terms, truncate the
+    // Lanczos subspace to its dominant directions: with the SVD of the
+    // bidiagonal matrix, B = U S V^T, the Hankel matrix is H = (P U) S (Q V)^H
+    // and the columns of Q V are its approximate right singular vectors, in
+    // decreasing order of the singular values. The spectral matrix is formed
+    // from the first `m_max_terms` of them, so that exactly `m_max_terms`
+    // Prony roots are computed. Otherwise the basis Q is used as it is.
+    //
+    const Index nterms = std::min(nlanczos, m_max_terms);
+    Matrix matW;
+    if (nlanczos > m_max_terms)
+    {
+        RealMatrix matB(RealMatrix::Zero(nlanczos, nlanczos));
+        matB.diagonal()  = m_plbd.diagonalAlpha().head(nlanczos);
+        matB.diagonal(1) = m_plbd.superdiagonalBeta().head(nlanczos - 1);
+        Eigen::JacobiSVD<RealMatrix> svd(matB, Eigen::ComputeFullV);
+        matW = m_plbd.matrixQ().leftCols(nlanczos) *
+               svd.matrixV().leftCols(nterms).template cast<Scalar>();
+    }
+    const Matrix& matQ = (nlanczos > m_max_terms) ? matW : m_plbd.matrixQ();
 
-    // --- Form the views of matrix Q
+    // --- Form the views of the basis of the (truncated) Lanczos subspace
     // Matrix Q excluding the last row
-    auto Q0 = m_plbd.matrixQ().block(0, 0, nc - 1, nterms);
+    auto Q0 = matQ.block(0, 0, nc - 1, nterms);
     // Matrix Q excluding the first row
-    auto Q1 = m_plbd.matrixQ().block(1, 0, nc - 1, nterms);
+    auto Q1 = matQ.block(1, 0, nc - 1, nterms);
     // adjoint of the last row of matrix Q
-    auto nu = m_plbd.matrixQ().block(nc - 1, 0, 1, nterms).adjoint();
+    auto nu = matQ.block(nc - 1, 0, 1, nterms).adjoint();
     //
     // Compute the spectral matrix G = pinv(Q0) * Q1, where pinv indicate
     // the Moore-Penrose pseudo-inverse. The computation of the
