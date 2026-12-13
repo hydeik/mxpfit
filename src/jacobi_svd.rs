@@ -75,6 +75,50 @@ pub(crate) struct JacobiSweeps {
 /// $n \times n$, or if `a` or `v` is not stored column by column with unit
 /// row stride.
 pub(crate) fn one_sided_jacobi_svd<T: Scalar>(
+    a: MatMut<'_, T>,
+    singular_values: &mut [Real<T>],
+    v: Option<MatMut<'_, T>>,
+    tolerance: Real<T>,
+) -> JacobiSweeps {
+    #[cfg(target_arch = "x86_64")]
+    if std::arch::is_x86_feature_detected!("fma") {
+        // SAFETY: the processor has the `fma` feature.
+        return unsafe { sweeps_with_fma_instructions(a, singular_values, v, tolerance) };
+    }
+    run_sweeps(a, singular_values, v, tolerance)
+}
+
+/// [`run_sweeps`] compiled with the `fma` target feature of x86_64.
+///
+/// The sweeps consist of fused multiply-adds ([`squared_norm`], [`dot`],
+/// [`rotate`]). The baseline of x86_64 has no instruction for them, so each
+/// one is a call of the C library there, which costs most of the running time
+/// of the kernel and, on some processors, far more when the operands are
+/// close to the underflow threshold. With the feature each one is a single
+/// instruction. A fused multiply-add is correctly rounded either way, so the
+/// results are the same to the last bit.
+///
+/// # Safety
+///
+/// The processor must have the `fma` feature.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "fma")]
+unsafe fn sweeps_with_fma_instructions<T: Scalar>(
+    a: MatMut<'_, T>,
+    singular_values: &mut [Real<T>],
+    v: Option<MatMut<'_, T>>,
+    tolerance: Real<T>,
+) -> JacobiSweeps {
+    run_sweeps(a, singular_values, v, tolerance)
+}
+
+/// The body of [`one_sided_jacobi_svd`].
+///
+/// It is inlined, together with the functions it calls, into its two callers,
+/// so that [`sweeps_with_fma_instructions`] compiles all of it with the `fma`
+/// target feature.
+#[inline(always)]
+fn run_sweeps<T: Scalar>(
     mut a: MatMut<'_, T>,
     singular_values: &mut [Real<T>],
     mut v: Option<MatMut<'_, T>>,
@@ -187,6 +231,7 @@ pub(crate) fn one_sided_jacobi_svd<T: Scalar>(
 ///
 /// as the pair `(cs, sn)`, or `None` when `c` is zero and no rotation is
 /// needed.
+#[inline(always)]
 fn jacobi_rotation<T: Scalar>(a: Real<T>, b: Real<T>, c: T) -> Option<(Real<T>, T)> {
     let zero = <Real<T> as Zero>::zero();
     let one = <Real<T> as One>::one();
@@ -219,6 +264,7 @@ fn jacobi_rotation<T: Scalar>(a: Real<T>, b: Real<T>, c: T) -> Option<(Real<T>, 
 /// precision number. Outside the range where that formula is known to hold
 /// (a larger component beyond `2^±500`, or a component that is not finite)
 /// the C library is called.
+#[inline(always)]
 fn modulus<T: Scalar>(z: T) -> Real<T> {
     if T::IS_REAL {
         return z.abs();
@@ -250,6 +296,7 @@ fn modulus<T: Scalar>(z: T) -> Real<T> {
 /// For a real scalar the compiler of the oracle contracts the first product
 /// of each line and the sum into a fused multiply-add; for a complex scalar
 /// it does not.
+#[inline(always)]
 fn rotate<T: Scalar>(x: &mut [T], y: &mut [T], cs: Real<T>, sn: T) {
     if T::IS_REAL {
         let sn = sn.real();
@@ -273,6 +320,7 @@ fn rotate<T: Scalar>(x: &mut [T], y: &mut [T], cs: Real<T>, sn: T) {
 /// For a real scalar the sum is vectorized ([`packet_sum`]). For a complex
 /// scalar it runs in index order, and the squared modulus `re^2 + im^2` of an
 /// entry is contracted into a fused multiply-add.
+#[inline(always)]
 fn squared_norm<T: Scalar>(x: &[T]) -> Real<T> {
     let zero = <Real<T> as Zero>::zero();
     if T::IS_REAL {
@@ -294,6 +342,7 @@ fn squared_norm<T: Scalar>(x: &[T]) -> Real<T> {
 /// The sum is vectorized ([`packet_sum`]). A complex term outside the packets
 /// is multiplied by a formula of Eigen's own (the scalar `pmul`), which the
 /// compiler of the oracle contracts into fused multiply-adds.
+#[inline(always)]
 fn dot<T: Scalar>(x: &[T], y: &[T]) -> T {
     let zero = T::from_real(<Real<T> as Zero>::zero());
     let in_packet = |k: usize| x[k].conj() * y[k];
@@ -311,6 +360,7 @@ fn dot<T: Scalar>(x: &[T], y: &[T]) -> T {
 
 /// Number of scalars of type `T` in a SIMD packet of the oracle, which is
 /// built for NEON: 128 bits.
+#[inline(always)]
 fn packet_size<T>() -> usize {
     16 / size_of::<T>()
 }
@@ -329,6 +379,7 @@ fn packet_size<T>() -> usize {
 /// in them are amplified in the singular vectors by the inverse of the gaps
 /// between the singular values; in the order of the oracle the port follows
 /// it through the sweeps.
+#[inline(always)]
 fn packet_sum<S: Copy + Add<Output = S>>(
     len: usize,
     packet: usize,
@@ -381,16 +432,19 @@ fn packet_sum<S: Copy + Add<Output = S>>(
 }
 
 /// Column `j` of `mat` as a slice.
+#[inline(always)]
 fn column<T: Scalar>(mat: MatMut<'_, T>, j: usize) -> &mut [T] {
     as_slice(mat.col_mut(j))
 }
 
 /// The distinct columns `i` and `j` of `mat` as slices.
+#[inline(always)]
 fn two_columns<T: Scalar>(mat: MatMut<'_, T>, i: usize, j: usize) -> (&mut [T], &mut [T]) {
     let (col_i, col_j) = mat.two_cols_mut(i, j);
     (as_slice(col_i), as_slice(col_j))
 }
 
+#[inline(always)]
 fn as_slice<T: Scalar>(col: ColMut<'_, T>) -> &mut [T] {
     col.try_as_col_major_mut()
         .expect("the matrix is stored column by column with unit row stride")
@@ -407,7 +461,7 @@ mod tests {
     use super::*;
     use crate::fixtures;
     use crate::scalar::Field;
-    use crate::test_support::TestScalar;
+    use crate::test_support::{Random, TestScalar};
 
     /// Machine epsilon of the real type of `T`.
     fn epsilon<T: Scalar>() -> f64 {
@@ -641,6 +695,38 @@ mod tests {
         assert_eq!(u, with_v.u);
     }
 
+    /// On x86_64 the kernel runs the sweeps with fused multiply-add
+    /// instructions where the processor has them. A fused multiply-add is
+    /// correctly rounded however it is computed, so the result must be that
+    /// of the portable sweeps to the last bit. Elsewhere the two are the same
+    /// code.
+    fn the_dispatched_sweeps_are_the_portable_ones_to_the_last_bit<T: TestScalar>() {
+        let mut random = Random(0x5eed_0fad_15c0);
+        for (nrows, ncols) in [(1, 1), (5, 3), (12, 12), (40, 17)] {
+            let a: Mat<T> = random.matrix(nrows, ncols);
+            let tolerance = default_tolerance::<T>(ncols);
+            let dispatched = svd(&a, tolerance);
+
+            let mut u = a.clone();
+            let mut singular_values = vec![<Real<T> as Zero>::zero(); ncols];
+            let mut v = Mat::<T>::zeros(ncols, ncols);
+            let sweeps = run_sweeps(
+                u.as_mut(),
+                &mut singular_values,
+                Some(v.as_mut()),
+                tolerance,
+            );
+
+            assert_eq!(sweeps, dispatched.sweeps, "{nrows} x {ncols}");
+            assert_eq!(
+                singular_values, dispatched.singular_values,
+                "{nrows} x {ncols}"
+            );
+            assert_eq!(u, dispatched.u, "{nrows} x {ncols}");
+            assert_eq!(v, dispatched.v, "{nrows} x {ncols}");
+        }
+    }
+
     /// The modulus is written out so that it does not depend on the C library
     /// of the platform. Where the C library is that of the oracle, the two
     /// must agree to the bit.
@@ -707,6 +793,11 @@ mod tests {
                 #[test]
                 fn the_right_singular_vectors_are_optional() {
                     super::the_right_singular_vectors_are_optional::<$scalar>();
+                }
+
+                #[test]
+                fn the_dispatched_sweeps_are_the_portable_ones_to_the_last_bit() {
+                    super::the_dispatched_sweeps_are_the_portable_ones_to_the_last_bit::<$scalar>();
                 }
             }
         )*};
