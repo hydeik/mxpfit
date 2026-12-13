@@ -1,0 +1,4 @@
+# Render the mathematics of the documentation with KaTeX, as docs.rs does
+# through `package.metadata.docs.rs` in Cargo.toml.
+[build]
+rustdocflags = ["--html-in-header", "docs/katex-header.html"]

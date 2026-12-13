@@ -1,0 +1,88 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # The fixtures are in the repository: an oracle test that does not find them
+  # must fail instead of skipping.
+  MXPFIT_REQUIRE_FIXTURES: 1
+
+jobs:
+  fmt:
+    name: Format
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - run: cargo fmt --check
+
+  test:
+    name: Lint, test and document (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # x86_64 Linux and arm64 macOS. The fixtures were generated on the
+        # latter, so the former checks that the results do not depend on the
+        # platform.
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+      - name: Tests
+        run: cargo test --locked
+      - name: Documentation
+        run: cargo doc --no-deps --locked
+        env:
+          # The environment variable replaces the flags of .cargo/config.toml,
+          # so the KaTeX header is repeated here.
+          RUSTDOCFLAGS: -D warnings --html-in-header docs/katex-header.html
+      - name: Compile the benchmarks
+        run: cargo bench --no-run --locked
+
+  msrv:
+    name: Minimum supported Rust version (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      # Keep in step with `rust-version` in Cargo.toml.
+      - uses: dtolnay/rust-toolchain@1.85
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo check --lib --locked
+
+  package:
+    name: Package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo package --locked
+      - name: The fixtures stay out of the package
+        run: |
+          if cargo package --list --locked | grep '^tests/fixtures/'; then
+            echo "::error::tests/fixtures/ must be excluded from the package"
+            exit 1
+          fi
