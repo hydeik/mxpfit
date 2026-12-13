@@ -2,18 +2,316 @@
 //!
 //! An exponential sum is a function of the form
 //!
-//! $$ f(x) = \sum_{j=1}^{M} w_j \\, e^{-a_j x}, $$
+//! $$ f(x) = \sum_{j=1}^{M} w_j \\, e^{-a_j x}, \qquad x \ge 0, $$
 //!
-//! with exponents $a_j$ and weights $w_j$, real or complex.
+//! with exponents $a_j$ and weights $w_j$, real or complex. The crate does
+//! two things with them:
 //!
-//! This crate is the Rust rewrite of the C++ library of the same name. The
-//! rewrite is in progress: so far the crate has the exponential sum itself
-//! ([`ExponentialSum`], [`ExponentialSumRef`]), the scalar types it is generic
-//! over ([`Scalar`]), the error type ([`Error`]), the fits of samples on a
-//! uniform grid ([`FastEsprit`], [`fast_esprit`] and the plain [`Esprit`]) and
-//! the truncation of a sum ([`BalancedTruncation`], [`balanced_truncation`]).
+//! - it **fits** samples of a function on a uniform grid by an exponential
+//!   sum, with the fast ESPRIT method ([`FastEsprit`], [`fast_esprit`]);
+//! - it **truncates** an exponential sum to one with fewer terms, with the
+//!   balanced truncation method ([`BalancedTruncation`],
+//!   [`balanced_truncation`]).
+//!
+//! The sum itself is [`ExponentialSum`], with the borrowed view
+//! [`ExponentialSumRef`] through which it is evaluated and passed to a
+//! truncation. The algorithms are those of the C++ library `mxpfit`
+//! (H. Ikeno, Comput. Phys. Commun. **230** (2018) 135-144), of which this
+//! crate is the rewrite in Rust.
+//!
+//! # Fitting samples
+//!
+//! Given the samples $f_k = f(x_0 + k \\, \delta)$, $k = 0, \dots, N - 1$, a
+//! fit looks for exponents and weights with
+//!
+//! $$ \Bigl| f_k - \sum_{j=1}^{M} w_j \\, e^{-a_j (x_0 + k \delta)} \Bigr|
+//!    \lesssim \varepsilon \qquad (k = 0, \dots, N - 1) $$
+//!
+//! and as few terms $M$ as the accuracy $\varepsilon$ allows. The samples
+//! fill the $L \times (N - L + 1)$ Hankel matrix $H_{ik} = f_{i + k}$. If
+//! they are an exponential sum of $M$ terms exactly, $H$ has rank $M$ and
+//! its row space is spanned by the powers of the *Prony roots*
+//! $z_j = e^{-a_j \delta}$; the method reads the roots off a basis of that
+//! space and then obtains the weights from the least-squares problem
+//!
+//! $$ \min_w \sum_{k=0}^{N-1} \Bigl| f_k - \sum_{j=1}^{M} w_j \\, z_j^k \Bigr|^2 . $$
+//!
+//! The fast ESPRIT method of Potts and Tasche takes the basis from a partial
+//! Lanczos bidiagonalization of $H$, whose products with a vector cost one
+//! FFT each: a fit costs $O(M N \log N)$ operations instead of the $O(N^3)$
+//! of the singular value decomposition of $H$. The plain method with that
+//! decomposition is [`Esprit`]; it is the reference the fast one is tested
+//! against.
+//!
+//! ```
+//! use mxpfit::{FastEsprit, Grid};
+//!
+//! // 256 samples of the Bessel-like function sin(x) / x on [0, 16).
+//! let grid = Grid { x0: 0.0, delta: 1.0 / 16.0 };
+//! let f = |x: f64| if x == 0.0 { 1.0 } else { x.sin() / x };
+//! let samples: Vec<f64> = (0..256).map(|k| f(grid.delta * k as f64)).collect();
+//!
+//! // A solver for 256 samples, a Hankel matrix of 128 rows, at most 30 terms.
+//! let mut solver = FastEsprit::new(256, 128, 30)?;
+//! let sum = solver.fit(&samples, grid, 1e-10)?;
+//!
+//! // The exponents and weights are complex also for real samples.
+//! assert!(sum.as_ref().len() < 30);
+//! for k in 0..256 {
+//!     let x = grid.delta * k as f64;
+//!     assert!((sum.as_ref().eval(x).re - samples[k]).abs() < 1e-8);
+//! }
+//! # Ok::<(), mxpfit::Error>(())
+//! ```
+//!
+//! # Truncating a sum
+//!
+//! A sum with exponents in the right half-plane, such as a fit with more
+//! terms than its accuracy needs or a quadrature of an integral
+//! representation, is reduced by [`BalancedTruncation`]. The Laplace
+//! transform of the sum is the sum of poles $\sum_j w_j / (s + a_j)$; the
+//! method computes the con-eigenvalues $\sigma_1 \ge \sigma_2 \ge \dots$ of
+//! its Gramian
+//!
+//! $$ C_{ij} = \frac{\sqrt{w_i} \\, \overline{\sqrt{w_j}}}{a_i + \overline{a_j}} $$
+//!
+//! to high relative accuracy, with the algorithm of Haut and Beylkin, and
+//! keeps the smallest number of terms $k$ with
+//! $2 \sum_{i > k} \sigma_i \le \varepsilon \\, \sigma_1$.
+//!
+//! ```
+//! use mxpfit::{ExponentialSum, balanced_truncation};
+//!
+//! // 1 / (1 + x) = \int_0^\infty e^{-t} e^{-x t} dt by the trapezoidal rule in
+//! // log(t): 400 terms.
+//! let h = 0.05;
+//! let nodes: Vec<f64> = (0..400).map(|i| (h * (i as f64 - 320.0)).exp()).collect();
+//! let weights: Vec<f64> = nodes.iter().map(|t| h * t * (-t).exp()).collect();
+//! let sum = ExponentialSum::new(nodes, weights)?;
+//!
+//! let truncated = balanced_truncation(sum.as_ref(), 1e-8)?;
+//!
+//! assert!(truncated.as_ref().len() <= 50);
+//! for x in [0.0, 0.5, 3.0, 100.0] {
+//!     let difference = truncated.as_ref().eval(x) - sum.as_ref().eval(x);
+//!     assert!(difference.abs() < 1e-7);
+//! }
+//! # Ok::<(), mxpfit::Error>(())
+//! ```
+//!
+//! # Scalars
+//!
+//! Everything is generic over the four scalars `f32`, `f64`,
+//! [`Complex<f32>`](Complex) and [`Complex<f64>`](Complex), named by the
+//! sealed trait [`Scalar`]; [`Real<T>`](Real) is the real type of the scalar
+//! `T`. A fit takes samples of any of them and returns a sum with complex
+//! exponents and weights. A truncation returns a sum of the scalar it was
+//! given.
+//!
+//! # Errors
+//!
+//! Invalid input (dimensions, lengths, values that are NaN or infinite, an
+//! accuracy that is not positive) is reported as an [`Error`], never by a
+//! panic, and so is a computation that does not converge or leaves the
+//! finite numbers. A sum that is returned has finite exponents and weights.
+//! The methods `fit_unchecked` and `truncate_unchecked` skip the scans of
+//! the input, for a caller who knows it to be valid; they keep these
+//! guarantees.
+//!
+//! # Threads
+//!
+//! The crate is single-threaded: no part of a fit or of a truncation runs in
+//! parallel, and the crate starts no thread. [`FastEsprit`], [`Esprit`],
+//! [`BalancedTruncation`] and [`ExponentialSum`] are `Send`. A solver holds
+//! the work space of its fits, so `fit` and `truncate` take `&mut self`: to
+//! fit on several threads, hold one solver per thread.
+//!
+//! # Memory
+//!
+//! [`FastEsprit::new`] plans the FFTs and allocates the storage of the
+//! Lanczos bidiagonalization; the other buffers of a solver grow to the size
+//! its fits need and are kept. A repeated fit by [`FastEsprit`] then
+//! allocates nothing but the sum it returns, as long as the Lanczos rank
+//! stays below about 30. Above that, the blocked decompositions of the
+//! linear algebra library (faer) that a fit calls for the Prony roots and
+//! for the dense weights solve allocate temporary buffers of their own; the
+//! singular value decomposition in a fit by [`Esprit`] always does. A
+//! [`BalancedTruncation`] keeps only a small buffer between calls.
+//!
+//! # Differences from the C++ version
+//!
+//! The crate is a port of the C++ library that keeps its algorithms and, in
+//! the kernels that need high relative accuracy, its order of operations.
+//! This section is the complete list of where the two differ. A
+//! *correction* repairs a defect of the C++ version; a *departure* is a place
+//! where the crate deliberately takes another path. The decisions are
+//! recorded in `docs/adr/` of the repository.
+//!
+//! ## Corrections
+//!
+//! The first three were also made in the C++ sources the crate is tested
+//! against (the tree under `cpp/` of the repository); the C++ library as
+//! published in 2018 has the defects.
+//!
+//! 1. **Exponents of complex samples.** The eigenvalues of the spectral
+//!    matrix of the ESPRIT methods are the complex conjugates of the Prony
+//!    roots. The C++ version took them for the roots, so that a fit of
+//!    complex samples returned the conjugates of the exponents and missed
+//!    the samples. The crate conjugates them. Fits of real samples are not
+//!    affected: their roots are real or come in conjugate pairs.
+//! 2. **Truncation of the Lanczos subspace.** When the Lanczos rank exceeds
+//!    the maximum number of terms $M$, the C++ version computed all the
+//!    Prony roots and kept the first $M$ in the order its eigenvalue solver
+//!    returned them, an accident of that solver. The crate truncates the
+//!    Lanczos subspace to its $M$ dominant directions, by the singular value
+//!    decomposition of the bidiagonal matrix, and computes exactly $M$ roots
+//!    (ADR 0003).
+//! 3. **Diagonal of the Gramian factorization.** The preconditioner of the
+//!    conjugate gradient iteration for the weights is the factorization
+//!    $L D L^{\ast}$ of the Gramian of the Vandermonde matrix. For a Prony
+//!    root on or next to the unit circle the C++ version computed the
+//!    diagonal $D$ from a quotient that is rounding noise there, and with a
+//!    term that was not yet set; the iteration then failed. The crate uses
+//!    the difference formula of the algorithm for
+//!    $\bigl| 1 - |z|^2 \bigr| < u^{1/3}$, with $u$ the machine epsilon
+//!    (ADR 0004).
+//! 4. **Single precision.** The Gramian of the Vandermonde matrix called
+//!    `std::pow` with an integer exponent, which did not compile for
+//!    `float`; the fits of the C++ version existed in double precision
+//!    only. The crate evaluates the power in the working precision, and all
+//!    of it runs in single precision.
+//! 5. **Weights for a grid that does not start at zero.** The weights of
+//!    the least-squares problem belong to the powers $z_j^k$; those of the
+//!    sum are $w_j \\, e^{+a_j x_0}$. The C++ version multiplied by
+//!    $e^{-a_j x_0}$, which is right for $x_0 = 0$ only. This defect is
+//!    still in the C++ sources of the repository; every case the crate is
+//!    compared with them on has $x_0 = 0$.
+//! 6. **Merging equal exponents.** `uniqueExponents` of the C++ version
+//!    added the weight of the term it kept to the term it dropped, so that
+//!    the weights of merged terms were lost.
+//!    [`ExponentialSum::merge_equal_exponents`] does what was evidently
+//!    meant: the merged term has the sum of the weights. This defect, too,
+//!    is still in the C++ sources of the repository.
+//!
+//! ## Departures
+//!
+//! 1. **Dense solve for the weights.** When the conjugate gradient iteration
+//!    does not converge, the weights come from a column-pivoted QR
+//!    factorization followed by a singular value decomposition of the
+//!    triangular factor, truncated by the rule the C++ version used with the
+//!    Jacobi SVD of Eigen (ADR 0004). [`FitInfo::weights_solve`] tells which
+//!    path a fit took.
+//! 2. **Starting vector of the Lanczos bidiagonalization.** The C++ version
+//!    drew it from the unseeded generator of the C library, with the first
+//!    component set to $1 / \sqrt{u}$, so that two runs gave different
+//!    fits. The crate draws it from a generator of its own with a fixed
+//!    seed, and [`FastEsprit::set_start_vector`] replaces it.
+//! 3. **Validation and errors.** The C++ version checked its input with
+//!    assertions or not at all and reported no failure. The crate validates
+//!    the input and returns an [`Error`], see [Errors](#errors) above; a
+//!    truncation rejects exponents outside the right half-plane and, for a
+//!    real scalar, negative weights, of which the C++ version took the
+//!    square root.
+//! 4. **Libraries.** The linear algebra is faer in place of Eigen and the
+//!    FFT is rustfft and realfft in place of FFTW, with an FFT length that
+//!    is the smallest even number of the form $2^a$ or $3 \cdot 2^a$ that
+//!    suffices. The eigenvalue and singular value decompositions, the QR
+//!    factorizations and the matrix products are those of faer. Results
+//!    therefore differ from those of the C++ version at the level of
+//!    rounding, amplified by the conditioning of the problem: a fit or a
+//!    truncation agrees with the C++ one in its number of terms and, as a
+//!    function, to about the accuracy that was asked for, not digit by
+//!    digit in its exponents and weights (ADR 0001).
+//!
+//! Where the C++ version owes its accuracy to the order of its operations,
+//! the crate reproduces the arithmetic of the C++ build its reference data
+//! comes from (Apple clang on arm64, Eigen 3.4 with NEON), on every platform:
+//! the complex division is a port of the one of compiler-rt, which scales
+//! the divisor; the rank-revealing decomposition of the Gramian is
+//! bit-identical; and the one-sided Jacobi SVD inside the con-eigensolver
+//! adds the terms of its norms and inner products in the order of Eigen's
+//! vectorized reductions, with the fused multiply-adds the compiler
+//! contracts, and takes the modulus of a complex number as that platform's
+//! `hypot` does.
+//!
+//! ## Changes of the interface
+//!
+//! - `FastESPRIT::compute(h, x0, delta, eps)` is [`FastEsprit::fit`] with
+//!   the grid as a [`Grid`]; `ESPRIT` is [`Esprit`];
+//!   `BalancedTruncation::compute` is [`BalancedTruncation::truncate`]. They
+//!   return a `Result`. The functions [`fast_esprit`] and
+//!   [`balanced_truncation`] are new, as are the methods `fit_unchecked` and
+//!   `truncate_unchecked`.
+//! - What a call did is reported by [`FastEsprit::last_fit`] ([`FitInfo`])
+//!   and [`BalancedTruncation::last_truncation`] ([`TruncationInfo`]).
+//! - `ExponentialSum` and its view `ExponentialSumWrapper` are
+//!   [`ExponentialSum`] and [`ExponentialSumRef`]. A sum holds finite
+//!   exponents and weights of one scalar type and equal number; the
+//!   constructors check this. `operator()` is
+//!   [`eval`](ExponentialSumRef::eval), and
+//!   [`eval_into`](ExponentialSumRef::eval_into), which evaluates at many
+//!   points, returns a `Result` because it checks the length of its output.
+//!   `sortByDominanceRatio` and `uniqueExponents` are
+//!   [`sort_by_dominance_ratio`](ExponentialSum::sort_by_dominance_ratio)
+//!   and [`merge_equal_exponents`](ExponentialSum::merge_equal_exponents);
+//!   [`retain`](ExponentialSum::retain) is new; `setRandom`, `resize` and
+//!   `swap` have no counterpart.
+//! - The scalar is one of four types instead of a template parameter, and
+//!   vectors cross the interface as slices and `Vec`s: no type of the linear
+//!   algebra library is part of it (ADR 0002).
+//! - Only the fits and the truncation are ported. The numerical kernels
+//!   (Hankel and Vandermonde operators, Lanczos bidiagonalization,
+//!   quasi-Cauchy decomposition, con-eigensolver, Jacobi SVD) are private,
+//!   and the application modules of the C++ tree (`approx_power`,
+//!   `approx_sph_bessel`, `modified_prony_reduction`, the quadrature and
+//!   special function helpers) are not part of the crate.
+//!
+//! # Limits
+//!
+//! - **Single precision range of the con-eigensolver.** The one-sided
+//!   Jacobi SVD squares the con-eigenvalues. In single precision a
+//!   con-eigenvalue (Hankel singular value) below about `1e-19` is therefore
+//!   computed as zero. Such values belong to the terms a truncation
+//!   discards, and the SVD may then run to its limit of sweeps
+//!   ([`TruncationInfo::sweep_limit_reached`]); the result is accepted all
+//!   the same. The C++ version behaves alike.
+//! - **Reproducibility of a fit.** The default starting vector of
+//!   [`FastEsprit`] is the same within one version of the crate, on every
+//!   platform; it may change between versions. Set the vector with
+//!   [`FastEsprit::set_start_vector`] where a fit must be reproducible
+//!   across versions. Even with one starting vector, a fit close to the
+//!   limit of the working precision is sensitive to rounding: whether the
+//!   iteration for the weights is accepted after one step or two can change
+//!   the error of the fit within the accuracy asked for.
+//! - **Real scalars in a truncation.** The method takes the square roots of
+//!   the weights: a sum with a real scalar must have non-negative weights. A
+//!   real-valued sum with a negative weight, and any fit, is truncated with
+//!   the complex scalar.
+//!
+//! # References
+//!
+//! 1. H. Ikeno, "mxpfit: A library for finding optimal multi-exponential
+//!    approximations", Comput. Phys. Commun. **230** (2018) 135-144.
+//! 2. D. Potts and M. Tasche, "Fast ESPRIT algorithms based on partial
+//!    singular value decompositions", Appl. Numer. Math. **88** (2015)
+//!    31-45.
+//! 3. D. Potts and M. Tasche, "Parameter estimation for nonincreasing
+//!    exponential sums by Prony-like methods", Linear Algebra Appl. **439**
+//!    (2013) 1024-1039.
+//! 4. T. S. Haut and G. Beylkin, "Fast and accurate con-eigenvalue algorithm
+//!    for optimal rational approximations", SIAM J. Matrix Anal. Appl.
+//!    **33** (2012) 1101-1125.
+//! 5. K. Xu and S. Jiang, "A bootstrap method for sum-of-poles
+//!    approximations", J. Sci. Comput. **55** (2013) 16-39.
+//! 6. C. J. Demeure, "Fast QR factorization of Vandermonde matrices",
+//!    Linear Algebra Appl. **122-124** (1989) 165-194.
 
 #![warn(missing_docs)]
+
+// The code examples of the README are compiled and run as doctests.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;
 
 #[cfg(test)]
 mod allocations;

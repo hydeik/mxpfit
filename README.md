@@ -1,107 +1,149 @@
 # mxpfit
 
-mxpfit -- a C++ template library for Multi-eXPonential FIT
+Approximation of functions by sums of exponentials, in Rust.
 
-> **Rust rewrite in progress.** The library is being rewritten as the Rust
-> crate `mxpfit` at the root of this repository. The C++ version described
-> below is under `cpp/`; the paths in this file are relative to that directory.
+An exponential sum is a function
 
-## Description
+$$f(x) = \sum_{j=1}^{M} w_j \, e^{-a_j x}, \qquad x \ge 0,$$
 
-`mxpfit` is a library for finding optimal approximation of a function by a
-multi-exponential sum, which is given as
+with exponents $a_j$ and weights $w_j$, real or complex. The crate provides
 
-<!-- $$                                                                             -->
-<!-- f(t) = \sum_{j=1}^{M} c_{j} e^&{-a_{j}t}, \, (t > 0)                           -->
-<!-- $$                                                                             -->
-<!-- where $a_{j}\in\mathbb{C},\, \mathrm{Re}(a_{j})>0$ and $c_{j} \in \mathbb{C}.$ -->
+- **fitting**: the exponents and weights of a sum that reproduces samples of a function on a uniform grid to a given accuracy, by the fast ESPRIT method of Potts and Tasche (`FastEsprit`, `fast_esprit`; the plain ESPRIT method is `Esprit`);
+- **truncation**: a sum with fewer terms that stays close to a given one, by balanced truncation with the con-eigenvalue algorithm of Haut and Beylkin (`BalancedTruncation`, `balanced_truncation`).
 
-<img src="https://latex.codecogs.com/gif.latex?f(t)=\sum_{j=1}^{M}c_{j}e^{-a_{j}t},\,(t>0)" />
+The algorithms are those of H. Ikeno, "mxpfit: A library for finding optimal multi-exponential approximations", [Comput. Phys. Commun. **230** (2018) 135-144](https://doi.org/10.1016/j.cpc.2018.04.015). The crate is the rewrite of the C++ library of that paper.
 
-where
-<img src="https://latex.codecogs.com/gif.latex?a_{j}\in\mathbb{C},\,&space;\mathrm{Re}(a_{j})>0" />
-and
-<img src="https://latex.codecogs.com/gif.latex?c_{j}&space;\in&space;\mathbb{C}" />
+## Usage
 
-The library provides mainly two application programming interfaces (APIs) for 1)
-recovering exponents and weights in exponential sum from sampled data on a
-uniform grid via modified fast ESPRIT algorithm, and 2) reducing the number of
-terms of a given exponential sum via modified balanced truncation algorithm. The
-library is written in C++ with templates, which enable us to perform the
-simulation using various scalar type in good performance.
-
-
-## Requirement
-
- - A modern C++ compiler that supports the C++11 standard,
-   such as GCC (>= 4.8.0) and Clang (>= 3.2).
- - [Eigen](http://eigen.tuxfamily.org/) -- linear algebra library
- - [FFTW3](http://www.fftw.org/) -- fast Fourier transform library
- - [CMake](https://cmake.org/) (cross-platform make) for building examples and tests
- - [Doxygen](http://doxygen.org/) for generating source code documents [optional]
-
-## Description of Files
-
-- include/
-    - fftw3/
-        - shared_plan.hpp: thread-safe wrapper classes for one-dimensional FFT plans
-    - mxpfit/
-        - balanced_truncation.hpp: Implements modified balanced truncation
-          algorithm for finding exponential sum with smaller order.
-        - exponential_sum.hpp: Container classes holding parameters of exponential
-          sum function.
-        - fast_esprit.hpp: Implements the fast ESPRIT algorithm for finding
-          exponential sum approximation from sampled data on a uniform grid.
-        - esprit.hpp: Implements the original ESPRIT algorithm for finding exponential
-          sum approimxation from sampled data on a uniform grid. This algorithm is much
-          slower than fast ESPRIT method described above. This has been implemented only
-          for testing purpose.
-        - prony_like_method_common.hpp: utility functions internally used for implementing
-          Prony-like methods.
-        - hankel_matrix.hpp: A rectangular Hankel matrix class with fast Hankel
-          matrix-vector product.
-        - jacobi_svd.hpp: One-sided Jacobi singular value decomposition algorithm.
-        - matrix_free_gemv.hpp: provides interface overloading `operator*` for
-          product of Hankel/Vandermonde matrix and any vector type in Eigen.
-        - partial_lanczos_bidiagonalization.hpp: Find a low-rank approximation of a
-          matrix with partial Lanczos bidiagonalization with full reorthogonalization.
-        - quasi_cauchy_rrd.hpp: Computes a rank-revealing Cholesky decomposition of
-          a self-adjoint quasi-Cauchy matrix with high-relative accuracy.
-        - self_adjoint_coneigensolver.hpp: Computes con-eigenvalue decomposition of
-          self-adjoint matrix having rank-revealing decomposition.
-        - vandermonde_least_squares.hpp: Solve least square solution of
-          overdetermined Vandermonde system.
-        - vandermonde_matrix.hpp: Wonderment matrix class with matrix-vector
-          product interface class with matrix-vector product interface.
-- examples
-    - balanced_truncation.cpp: an example program for `BalancedTruncation` class
-    - fast_esprit.cpp: an example program for `FastESPRIT` class
-    - esprit_gauss.cpp: another example program for `FastESPRIT` class
-    - esprit_compare.cpp: compare the performance of `ESPRIT` and `FastESPRIT` classes.
-- tests/: unit tests
-
-
-## Installation
-
-`mxpfit` is a header only library. You can use it by including header files
-under `include` directory.
-
-For building example programs, type the following commands on terminal:
-
-```
-$ cd {mxpfit_root_dir}
-$ mkdir build
-$ cd build
-$ cmake -DBUILD_EXAMPLES=on -DBUILD_TEST=on ../cpp
-$ make
+```toml
+[dependencies]
+mxpfit = "0.1"
 ```
 
-## Usage:
-See `examples/fast_esprit.cpp`, `examples/esprit_gaussian.cpp` and
-`examples/balanced_truncation.cpp`.
+The minimum supported Rust version is 1.85. Everything is generic over the four scalars `f32`, `f64`, `Complex<f32>` and `Complex<f64>` (`Complex` is that of `num-complex`, re-exported by the crate).
 
+### Fitting samples
 
-## Licence
+Given samples $f_k = f(x_0 + k \, \delta)$, $k = 0, \dots, N - 1$, a fit returns a sum with complex exponents and weights that reproduces them to the accuracy `eps`, relative to the size of the samples.
+
+```rust
+use mxpfit::{FastEsprit, Grid};
+
+fn main() -> Result<(), mxpfit::Error> {
+    // 1024 samples of sin(x) / x on [0, 64).
+    let grid = Grid { x0: 0.0, delta: 1.0 / 16.0 };
+    let f = |x: f64| if x == 0.0 { 1.0 } else { x.sin() / x };
+    let samples: Vec<f64> = (0..1024).map(|k| f(grid.delta * k as f64)).collect();
+
+    // A solver for 1024 samples, with a Hankel matrix of 512 rows (the window
+    // length) and at most 100 terms. It can fit any number of sample sets.
+    let mut solver = FastEsprit::new(1024, 512, 100)?;
+    let sum = solver.fit(&samples, grid, 1e-12)?;
+
+    println!("{} terms, {:?}", sum.as_ref().len(), solver.last_fit());
+    for (exponent, weight) in sum.as_ref().terms() {
+        println!("{exponent:.6e}  {weight:.6e}");
+    }
+
+    // The sum of a fit of real samples is real up to rounding.
+    let error = (sum.as_ref().eval(10.03125).re - f(10.03125)).abs();
+    assert!(error < 1e-10);
+    Ok(())
+}
+```
+
+For a single fit with the default window length there is the function `fast_esprit(&samples, grid, eps)`.
+
+### Truncating a sum
+
+A sum whose exponents have positive real parts, for example one obtained from a quadrature of an integral representation, is reduced to the number of terms its accuracy needs. The accuracy `eps` is relative to the largest Hankel singular value of the sum.
+
+```rust
+use mxpfit::{balanced_truncation, ExponentialSum};
+
+fn main() -> Result<(), mxpfit::Error> {
+    // 1 / (1 + x) as the integral of exp(-t) exp(-x t) over t > 0, by the
+    // trapezoidal rule in the variable log(t): a sum of 400 terms.
+    let h = 0.05;
+    let nodes: Vec<f64> = (0..400).map(|i| (h * (i as f64 - 320.0)).exp()).collect();
+    let weights: Vec<f64> = nodes.iter().map(|t| h * t * (-t).exp()).collect();
+    let sum = ExponentialSum::new(nodes, weights)?;
+
+    let truncated = balanced_truncation(sum.as_ref(), 1e-8)?;
+
+    assert!(truncated.as_ref().len() <= 50);
+    for x in [0.0, 0.5, 3.0, 100.0] {
+        let difference = truncated.as_ref().eval(x) - sum.as_ref().eval(x);
+        assert!(difference.abs() < 1e-7);
+    }
+    Ok(())
+}
+```
+
+`BalancedTruncation` is the reusable form. With a real scalar the weights must not be negative; a real sum with a negative weight, and the result of a fit, is truncated with the complex scalar.
+
+### Errors and threads
+
+Invalid input is reported as an `mxpfit::Error`, never by a panic, and a sum that is returned has finite exponents and weights.
+
+The crate is single-threaded. `FastEsprit`, `Esprit`, `BalancedTruncation` and `ExponentialSum` are `Send`; a solver holds the work space of its fits, so hold one solver per thread.
+
+## Examples
+
+The examples of the C++ library, ported:
+
+```text
+cargo run --release --example fast_esprit          # sinc(x), N = 2^8 ... 2^14 samples
+cargo run --release --example esprit_gaussian      # x^2 exp(-x^2 / 2)
+cargo run --release --example balanced_truncation  # random sums of 500 terms
+```
+
+## Documentation
+
+The API documentation has the mathematics of both methods, the list of differences from the C++ version and the documented limits. It is rendered with KaTeX:
+
+```text
+cargo doc --no-deps --open
+```
+
+## Differences from the C++ version
+
+The crate keeps the algorithms of the C++ library and, where the accuracy depends on it, its order of operations. The complete list of differences is the section "Differences from the C++ version" of the crate documentation ([`src/lib.rs`](src/lib.rs)); the decisions are recorded in [`docs/adr/`](docs/adr/). In short:
+
+- **Corrections** of defects of the C++ version:
+  - a fit of complex samples returned the complex conjugates of the exponents;
+  - when the Lanczos rank exceeded the maximum number of terms, the Prony roots that were kept depended on the order of the eigenvalue solver; the Lanczos subspace is now truncated to its dominant directions ([ADR 0003](docs/adr/0003-truncate-the-lanczos-subspace-to-the-maximum-number-of-terms.md));
+  - the preconditioner of the weights solve was wrong for Prony roots on or next to the unit circle ([ADR 0004](docs/adr/0004-weights-solve-corrected-gramian-diagonal-and-dense-solve-by-pivoted-qr.md));
+  - the fits did not compile in single precision;
+  - the weights were scaled with the wrong sign of the exponent for a grid that does not start at $x_0 = 0$;
+  - merging terms of equal exponents (`uniqueExponents`) lost the weights of the merged terms.
+- **Departures**, where the crate deliberately takes another path:
+  - the dense fallback of the weights solve is a column-pivoted QR factorization followed by a truncated singular value decomposition ([ADR 0004](docs/adr/0004-weights-solve-corrected-gramian-diagonal-and-dense-solve-by-pivoted-qr.md));
+  - the starting vector of the Lanczos bidiagonalization is drawn from a fixed seed, so that a fit is reproducible, and can be replaced;
+  - the input is validated and failures are returned as `Error`;
+  - the libraries are [faer](https://crates.io/crates/faer) and [rustfft](https://crates.io/crates/rustfft) / [realfft](https://crates.io/crates/realfft) in place of Eigen and FFTW, so results agree with those of the C++ version to about the accuracy asked for, not digit by digit ([ADR 0001](docs/adr/0001-oracle-comparison-in-two-layers.md)).
+- **Interface**: solvers return `Result`, vectors cross the interface as slices and `Vec`s and no type of faer is public ([ADR 0002](docs/adr/0002-faer-is-not-part-of-the-public-api.md)); the numerical kernels are private; the application modules of the C++ tree are not ported.
+
+## Development
+
+```text
+cargo test                  # unit tests, oracle comparisons, doctests (this file included)
+cargo bench --bench fit     # Examples 1 and 3 of the paper
+```
+
+The crate is tested against the results of the C++ implementation, stored as fixtures under `tests/fixtures/` (see [`tests/fixtures/README.md`](tests/fixtures/README.md)). The fixtures are not part of the package on crates.io; the tests that need them are skipped there.
+
+## The C++ library
+
+The C++ library is kept under [`cpp/`](cpp/) until the Rust crate has replaced it. It is header-only and needs a C++14 compiler, [Eigen](https://eigen.tuxfamily.org/) 3.3 or 3.4, [FFTW3](https://www.fftw.org/), Boost and [CMake](https://cmake.org/); its examples are built with
+
+```text
+cmake -S cpp -B build -DBUILD_EXAMPLES=ON -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+```
+
+## License
+
 Copyright (c) 2017-2018 Hidekazu Ikeno
 
-Released under the [MIT license](http://opensource.org/licenses/mit-license.php)
+Released under the [MIT license](LICENSE).
