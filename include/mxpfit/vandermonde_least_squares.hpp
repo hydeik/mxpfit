@@ -5,6 +5,8 @@
 #define MXPFIT_VANDERMONDE_LEAST_SQUARES_HPP
 
 #include <cassert>
+#include <cmath>
+#include <limits>
 
 #include <Eigen/Core>
 #include <Eigen/IterativeLinearSolvers>
@@ -54,9 +56,11 @@ void cholesky_vandermonde_gramian(const VandermondeMatrix<T>& V, MatrixT& ldlt,
     using Eigen::numext::abs2;
     using Eigen::numext::conj;
     using Eigen::numext::real;
-    using Eigen::numext::sqrt;
 
-    static const auto tiny   = sqrt(std::numeric_limits<RealScalar>::min());
+    // Roots with |1 - |z_k|^2| below this threshold take formula (4.14) of
+    // Demeure (1989) for the diagonal; see the loop below.
+    static const auto near_unit_circle =
+        std::cbrt(std::numeric_limits<RealScalar>::epsilon());
     constexpr const auto one = Scalar(1);
 
     auto z        = V.coeffs();
@@ -112,14 +116,21 @@ void cholesky_vandermonde_gramian(const VandermondeMatrix<T>& V, MatrixT& ldlt,
         auto zk_inv = one / z(k);
         auto denom  = conj(zk_inv) - z(k);
 
-        if (abs(denom) < tiny)
+        if (abs(RealScalar(1) - abs2(z(k))) < near_unit_circle)
         {
-            sigma2         = RealScalar(m);
-            const auto bkk = real(ldlt(k, k));
+            //
+            // On and next to the unit circle the quotient below is rounding
+            // noise (`denom` vanishes). The diagonal is computed from the
+            // factorization itself instead,
+            //
+            //   sigma_k^2 = h_kk - sum_{j<k} |L(k,j)|^2 sigma_j^2,
+            //
+            // with h_kk the diagonal entry of the Gramian.
+            //
+            sigma2 = gramian(k, k);
             for (Index j = 0; j < k; ++j)
             {
-                const auto bkj = ldlt(k, j);
-                sigma2 -= abs2(bkj) * bkk;
+                sigma2 -= abs2(ldlt(k, j)) * real(ldlt(j, j));
             }
         }
         else
