@@ -146,7 +146,8 @@ impl<T: Scalar> BalancedTruncation<T> {
     ///   projected matrix does not converge;
     /// - [`Error::NumericalBreakdown`] when the computation leaves the
     ///   finite numbers although the input is finite, as it does when an
-    ///   element of the Gramian overflows. A sum that is returned has finite
+    ///   element of the Gramian or the square of a Hankel singular value
+    ///   overflows. A sum that is returned has finite
     ///   exponents and weights only.
     ///
     /// The stage of the last two is [`Stage::Truncation`]. After an error
@@ -294,6 +295,13 @@ fn truncate_sum<T: Scalar>(
     // The order k of the reduced system, from the bound
     // 2 (sigma(k + 1) + ... + sigma(n)) on the error of the truncation.
     let sigma = &coneigen.values;
+    // A con-eigenvalue that is not finite (the con-eigensolver squares them,
+    // which can overflow) would make the bound below hold for every k, an
+    // infinite or NaN tail not being larger than an infinite or NaN
+    // tolerance, and the sum come out empty.
+    if !sigma.iter().all(|&value| Float::is_finite(value)) {
+        return Err(BREAKDOWN);
+    }
     let sigma_tol = eps * sigma[0];
     let mut sum_sigma: Real<T> = Zero::zero();
     let mut k = sigma.len();

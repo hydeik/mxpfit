@@ -29,6 +29,7 @@ for_all_scalars!(
     an_exponent_outside_the_right_half_plane_is_rejected,
     a_negative_weight_is_rejected_for_a_real_scalar_only,
     a_gramian_that_overflows_is_a_numerical_breakdown,
+    hankel_singular_values_that_overflow_are_a_numerical_breakdown,
     the_solver_stays_usable_after_an_error,
     the_unchecked_truncation_agrees_with_the_checked_one_on_valid_input,
     the_unchecked_truncation_still_checks_eps,
@@ -293,6 +294,38 @@ fn a_gramian_that_overflows_is_a_numerical_breakdown<T: Literal>() {
     assert_eq!(solver.last_truncation(), None);
     assert_eq!(solver.truncate_unchecked(sum.as_ref(), eps), expected);
     assert_eq!(balanced_truncation(sum.as_ref(), eps), expected);
+}
+
+/// Sums whose Gramian is finite and whose Hankel singular values are not:
+/// the con-eigensolver squares them. Such a sum is not the empty sum.
+fn hankel_singular_values_that_overflow_are_a_numerical_breakdown<T: Literal>() {
+    let large = if T::EPSILON > 1.0e-10 {
+        1.0e30
+    } else {
+        1.0e200
+    };
+    let expected = Err(Error::NumericalBreakdown {
+        stage: Stage::Truncation,
+    });
+    let mut solver = BalancedTruncation::<T>::new();
+    let sums = [
+        sum_of::<T>(&[((1.0, 0.0), (large, 0.0))]),
+        sum_of::<T>(&[((1.0, 0.5), (large, 0.0)), ((2.0, -1.0), (1.0, 0.0))]),
+        sum_of::<T>(&[
+            ((1.0, 0.5), (large, 0.0)),
+            ((2.0, -1.0), (0.5 * large, 0.0)),
+            ((3.0, 0.0), (1.0, 0.0)),
+        ]),
+    ];
+    for sum in &sums {
+        for eps in [1.0e-8, 1.0e-3, 0.5, 10.0] {
+            let eps = T::real_of(eps);
+            assert_eq!(solver.truncate(sum.as_ref(), eps), expected, "{sum:?}");
+            assert_eq!(solver.last_truncation(), None);
+            assert_eq!(solver.truncate_unchecked(sum.as_ref(), eps), expected);
+            assert_eq!(balanced_truncation(sum.as_ref(), eps), expected);
+        }
+    }
 }
 
 fn the_solver_stays_usable_after_an_error<T: Literal>() {

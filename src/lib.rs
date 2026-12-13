@@ -246,6 +246,10 @@
 //!    $\varepsilon \\, u^2$ has underflowed to zero; the C++ version then
 //!    divided by the pivot, and a sum with a weight that is zero came out
 //!    as NaN.
+//!    A truncation whose Hankel singular values overflow is an
+//!    [`Error::NumericalBreakdown`]; the C++ version returned the empty sum
+//!    for it, its test of the discarded tail comparing infinity with
+//!    infinity.
 //!
 //! Where the C++ version owes its accuracy to the order of its operations,
 //! the crate reproduces the arithmetic of the C++ build its fixtures come
