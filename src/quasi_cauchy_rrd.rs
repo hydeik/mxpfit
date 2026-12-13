@@ -61,7 +61,8 @@ impl<T: Scalar> QuasiCauchyRrd<T> {
 /// quasi-Cauchy matrix $C_{ij} = a_i \overline{a_j} / (x_i + \overline{x_j})$.
 ///
 /// The elimination stops as soon as the largest diagonal element of the
-/// Schur complement, which is an element of $D^2$, is below `threshold`.
+/// Schur complement, which is an element of $D^2$, is below `threshold`,
+/// or exactly zero.
 ///
 /// # Panics
 ///
@@ -133,7 +134,11 @@ fn pivot_order<T: Scalar>(
             }
         }
 
-        if max_diag < threshold {
+        // A pivot that is exactly zero ends the elimination whatever the
+        // threshold, which can be zero (a product that underflowed): the
+        // remaining Schur complement is zero, and `factorize` would divide
+        // by the pivot. The oracle has the first test only.
+        if max_diag < threshold || max_diag == Zero::zero() {
             break;
         }
 

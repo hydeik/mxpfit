@@ -241,6 +241,11 @@
 //!    truncation agrees with the C++ one in its number of terms and, as a
 //!    function, to about the accuracy that was asked for, not digit by
 //!    digit in its exponents and weights (ADR 0001).
+//! 6. **Guards of the truncation.** The decomposition of the Gramian stops
+//!    at a pivot that is exactly zero, also when its threshold
+//!    $\varepsilon \\, u^2$ has underflowed to zero; the C++ version then
+//!    divided by the pivot, and a sum with a weight that is zero came out
+//!    as NaN.
 //!
 //! Where the C++ version owes its accuracy to the order of its operations,
 //! the crate reproduces the arithmetic of the C++ build its fixtures come

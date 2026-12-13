@@ -24,6 +24,7 @@ for_all_scalars!(
     a_sum_with_redundant_terms_is_truncated_to_a_shorter_sum_within_eps,
     the_diagnostics_describe_the_last_truncation,
     a_sum_without_terms_or_without_weight_is_truncated_to_no_terms,
+    weightless_terms_are_dropped_when_the_threshold_of_the_pivots_underflows,
     an_eps_that_is_not_positive_and_finite_is_rejected,
     an_exponent_outside_the_right_half_plane_is_rejected,
     a_negative_weight_is_rejected_for_a_real_scalar_only,
@@ -149,6 +150,47 @@ fn a_sum_without_terms_or_without_weight_is_truncated_to_no_terms<T: Literal>() 
             (0, 0, 0, false)
         );
     }
+}
+
+/// The decomposition of the Gramian stops at the pivot below `eps u^2`, with
+/// `u` the machine epsilon. For an `eps` this small the product underflows
+/// to zero; a pivot that is exactly zero, that of a term without weight, ends
+/// the decomposition all the same.
+fn weightless_terms_are_dropped_when_the_threshold_of_the_pivots_underflows<T: Literal>() {
+    let eps = T::real_of(if T::EPSILON > 1.0e-10 {
+        1.0e-32
+    } else {
+        1.0e-300
+    });
+    let mut solver = BalancedTruncation::<T>::new();
+
+    let weightless = sum_of::<T>(&[((1.0, 0.5), (0.0, 0.0)), ((2.0, -1.0), (0.0, 0.0))]);
+    for truncated in [
+        solver.truncate(weightless.as_ref(), eps),
+        solver.truncate_unchecked(weightless.as_ref(), eps),
+        balanced_truncation(weightless.as_ref(), eps),
+    ] {
+        assert!(truncated.unwrap().as_ref().is_empty());
+    }
+    let info = solver.last_truncation().unwrap();
+    assert_eq!((info.rrd_rank, info.retained_terms), (0, 0));
+
+    // Two terms with a weight and two without: the sum of the two.
+    let terms = [((1.0, 0.5), (1.0, 0.25)), ((3.0, -1.0), (0.5, 0.0))];
+    let padded = sum_of::<T>(&[
+        terms[0],
+        ((2.0, -1.0), (0.0, 0.0)),
+        terms[1],
+        ((4.0, 0.0), (0.0, 0.0)),
+    ]);
+    let truncated = solver.truncate(padded.as_ref(), eps).unwrap();
+    let info = solver.last_truncation().unwrap();
+    assert_eq!((info.rrd_rank, info.retained_terms), (2, 2));
+    let difference = largest_difference(sum_of::<T>(&terms).as_ref(), truncated.as_ref());
+    assert!(
+        difference <= 1.0e3 * T::EPSILON,
+        "the sums differ by {difference:e}"
+    );
 }
 
 fn an_eps_that_is_not_positive_and_finite_is_rejected<T: Literal>() {
