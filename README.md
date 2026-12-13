@@ -118,8 +118,9 @@ The crate keeps the algorithms of the C++ library and, where the accuracy depend
   - the weights were scaled with the wrong sign of the exponent for a grid that does not start at $x_0 = 0$;
   - merging terms of equal exponents (`uniqueExponents`) lost the weights of the merged terms.
 - **Departures**, where the crate deliberately takes another path:
-  - the dense fallback of the weights solve is a column-pivoted QR factorization followed by a truncated singular value decomposition ([ADR 0004](docs/adr/0004-weights-solve-corrected-gramian-diagonal-and-dense-solve-by-pivoted-qr.md));
+  - the dense solve for the weights, which is the fallback of the fast method and the only path of `Esprit`, is a column-pivoted QR factorization followed by a truncated singular value decomposition ([ADR 0004](docs/adr/0004-weights-solve-corrected-gramian-diagonal-and-dense-solve-by-pivoted-qr.md));
   - the starting vector of the Lanczos bidiagonalization is drawn from a fixed seed, so that a fit is reproducible, and can be replaced;
+  - a fit by `FastEsprit` of samples that are all zero, or with an accuracy `eps >= 1`, is the empty sum;
   - the input is validated and failures are returned as `Error`;
   - the libraries are [faer](https://crates.io/crates/faer) and [rustfft](https://crates.io/crates/rustfft) / [realfft](https://crates.io/crates/realfft) in place of Eigen and FFTW, so results agree with those of the C++ version to about the accuracy asked for, not digit by digit ([ADR 0001](docs/adr/0001-oracle-comparison-in-two-layers.md)).
 - **Interface**: solvers return `Result`, vectors cross the interface as slices and `Vec`s and no type of faer is public ([ADR 0002](docs/adr/0002-faer-is-not-part-of-the-public-api.md)); the numerical kernels are private; the application modules of the C++ tree are not ported.

@@ -195,28 +195,42 @@
 //!
 //! ## Departures
 //!
-//! 1. **Dense solve for the weights.** When the conjugate gradient iteration
-//!    does not converge, the weights come from a column-pivoted QR
-//!    factorization followed by a singular value decomposition of the
-//!    triangular factor, truncated by the rule the C++ version used with the
-//!    Jacobi SVD of Eigen (ADR 0004). [`FitInfo::weights_solve`] tells which
-//!    path a fit took.
+//! 1. **Dense solve for the weights.** Where the C++ version solved the
+//!    least-squares problem for the weights with the Jacobi SVD of Eigen,
+//!    the crate takes a column-pivoted QR factorization followed by a
+//!    singular value decomposition of the triangular factor, truncated by
+//!    the rule the C++ version used with its SVD (ADR 0004). In the fast
+//!    method that is the fallback when the conjugate gradient iteration does
+//!    not converge, and [`FitInfo::weights_solve`] tells which path a fit
+//!    took. In the plain method ([`Esprit`]) it is the only path, of every
+//!    fit, as the Jacobi SVD was in the C++ version.
 //! 2. **Starting vector of the Lanczos bidiagonalization.** The C++ version
 //!    drew it from the unseeded generator of the C library, with the first
 //!    component set to $1 / \sqrt{u}$, so that two runs gave different
 //!    fits. The crate draws it from a generator of its own with a fixed
 //!    seed, and [`FastEsprit::set_start_vector`] replaces it.
-//! 3. **Validation and errors.** The C++ version checked its input with
+//! 3. **The empty sum of the fast method.** A fit by [`FastEsprit`] of
+//!    samples that are all zero, and a fit with an accuracy
+//!    $\varepsilon \ge 1$, is the empty sum. The C++ version returned the
+//!    empty sum for a Lanczos rank of zero only, which its bidiagonalization
+//!    never reported: its result for samples that are all zero was not
+//!    defined, and it required $\varepsilon < 1$ without checking it.
+//! 4. **Validation and errors.** The C++ version checked its input with
 //!    assertions or not at all and reported no failure. The crate validates
 //!    the input and returns an [`Error`], see [Errors](#errors) above; a
 //!    truncation rejects exponents outside the right half-plane and, for a
 //!    real scalar, negative weights, of which the C++ version took the
 //!    square root.
-//! 4. **Libraries.** The linear algebra is faer in place of Eigen and the
+//! 5. **Libraries.** The linear algebra is faer in place of Eigen and the
 //!    FFT is rustfft and realfft in place of FFTW, with an FFT length that
 //!    is the smallest even number of the form $2^a$ or $3 \cdot 2^a$ that
-//!    suffices. The eigenvalue and singular value decompositions, the QR
-//!    factorizations and the matrix products are those of faer. Results
+//!    suffices. The eigenvalue decompositions, the singular value
+//!    decompositions of the fits, the column-pivoted QR factorization of
+//!    the dense solve for the weights and the matrix products are those of
+//!    faer. The Householder QR factorization of the con-eigensolver is
+//!    written in the crate, in the unblocked form of Eigen's, where the C++
+//!    version ran the blocked form; the QR factorization of faer would
+//!    return zeros for the small con-eigenvalues. Results
 //!    therefore differ from those of the C++ version at the level of
 //!    rounding, amplified by the conditioning of the problem: a fit or a
 //!    truncation agrees with the C++ one in its number of terms and, as a
