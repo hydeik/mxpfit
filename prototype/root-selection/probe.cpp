@@ -1,7 +1,7 @@
 // Throwaway probe for the selection of Prony roots when the Lanczos rank
 // exceeds the maximum number of terms (see docs/adr/0003). Build from the
 // repository root:
-//   c++ -std=c++14 -O2 -DNDEBUG -Iinclude -I"$(brew --prefix eigen@3)/include/eigen3" \
+//   c++ -std=c++14 -O2 -DNDEBUG -Icpp/include -I"$(brew --prefix eigen@3)/include/eigen3" \
 //       -I"$(brew --prefix)/include" prototype/root-selection/probe.cpp \
 //       -L"$(brew --prefix)/lib" -lfftw3 -o probe
 #include <algorithm>

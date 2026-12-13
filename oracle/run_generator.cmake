@@ -1,7 +1,7 @@
 # Runs the fixture generator, recording the commit the fixtures are generated
 # from. Invoked by the `oracle_fixtures` target.
 #
-#   cmake -DGENERATOR=<path> -DSOURCE_DIR=<path> -P run_generator.cmake
+#   cmake -DGENERATOR=<path> -DSOURCE_DIR=<repository root> -P run_generator.cmake
 
 execute_process(
   COMMAND git describe --always --dirty --abbrev=40 --exclude=*

@@ -2,6 +2,10 @@
 
 mxpfit -- a C++ template library for Multi-eXPonential FIT
 
+> **Rust rewrite in progress.** The library is being rewritten as the Rust
+> crate `mxpfit` at the root of this repository. The C++ version described
+> below is under `cpp/`; the paths in this file are relative to that directory.
+
 ## Description
 
 `mxpfit` is a library for finding optimal approximation of a function by a
@@ -88,7 +92,7 @@ For building example programs, type the following commands on terminal:
 $ cd {mxpfit_root_dir}
 $ mkdir build
 $ cd build
-$ cmake -DBUILD_EXAMPLES=on -DBUILD_TEST=on ..
+$ cmake -DBUILD_EXAMPLES=on -DBUILD_TEST=on ../cpp
 $ make
 ```
 

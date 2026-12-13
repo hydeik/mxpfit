@@ -1,13 +1,13 @@
 # Generator of the oracle fixtures for the Rust port.
 #
-#   cmake -S . -B build -DBUILD_ORACLE=ON -DCMAKE_BUILD_TYPE=Release
+#   cmake -S cpp -B build -DBUILD_ORACLE=ON -DCMAKE_BUILD_TYPE=Release
 #   cmake --build build --target oracle_fixtures
 #
 # The fixtures are frozen once committed: run the `oracle_fixtures` target only
 # when they are regenerated on purpose.
 
 # The single precision FFTW library is needed in addition to the double
-# precision one found by the top-level CMakeLists.txt.
+# precision one found by cpp/CMakeLists.txt, which adds this directory.
 find_package(FFTW3 REQUIRED COMPONENTS single)
 
 add_executable(oracle_generate_fixtures generate_fixtures.cpp)
@@ -20,10 +20,14 @@ target_compile_definitions(oracle_generate_fixtures PRIVATE
   MXPFIT_ORACLE_BUILD="${CMAKE_BUILD_TYPE}: ${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_${_build_type}}"
   )
 
+# The fixtures are written to tests/fixtures at the repository root, one level
+# above this directory.
+get_filename_component(_repository_root "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
+
 add_custom_target(oracle_fixtures
   COMMAND ${CMAKE_COMMAND}
     -DGENERATOR=$<TARGET_FILE:oracle_generate_fixtures>
-    -DSOURCE_DIR=${PROJECT_SOURCE_DIR}
+    -DSOURCE_DIR=${_repository_root}
     -P ${CMAKE_CURRENT_SOURCE_DIR}/run_generator.cmake
   DEPENDS oracle_generate_fixtures
   COMMENT "Generating the oracle fixtures in tests/fixtures" VERBATIM
