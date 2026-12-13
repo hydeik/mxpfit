@@ -71,3 +71,36 @@ jobs:
         run: time cargo test --locked --lib -- --exact --test-threads 1 "${SLOW_TEST/c32/c64}"
         env:
           RUSTFLAGS: ${{ matrix.variant.rustflags }}
+
+  # Second round. The c32 test of the Jacobi SVD alone takes 41 s, not the 19
+  # minutes of the unit tests in CI, so the whole suite is timed test by test,
+  # on several runners since their processors differ.
+  whole-suite:
+    name: Unit tests, timed one by one (${{ matrix.threads.name }}, runner ${{ matrix.replica }})
+    strategy:
+      fail-fast: false
+      matrix:
+        replica: [1, 2, 3]
+        threads:
+          - { name: default threads, args: "" }
+          - { name: one thread, args: "--test-threads 1" }
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Processor
+        run: |
+          lscpu | grep -E 'Model name|^CPU\(s\)|Thread|L3'
+          free -g | head -2
+      - name: Build the unit tests
+        run: cargo test --locked --lib --no-run
+      # RUSTC_BOOTSTRAP lets the test harness of the stable toolchain report
+      # the time of each test.
+      - name: Run the unit tests
+        run: |
+          time cargo test --locked --lib -- -Z unstable-options --report-time ${{ matrix.threads.args }} 2>&1 | tee /tmp/tests.log
+          echo "== slowest tests"
+          grep -E ' \.\.\. ok <' /tmp/tests.log | sed -E 's/^test (.*) \.\.\. ok <([0-9.]+)s>/\2 \1/' | sort -rn | head -15
+        env:
+          RUSTC_BOOTSTRAP: 1
