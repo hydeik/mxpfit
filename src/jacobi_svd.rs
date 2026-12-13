@@ -24,14 +24,6 @@
 //! by the singular value componentwise, where Eigen divides by a complex
 //! number; the difference is of the order of ε and is not amplified.
 
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the con-eigensolver, the caller of the kernel, is not ported yet"
-    )
-)]
-
 use std::ops::Add;
 
 use faer::{ColMut, MatMut};

@@ -39,3 +39,16 @@ The kernel-level cases `vandermonde_least_squares_*` are not compared on the wei
 - **The path is not compared on `disk_c32`, `disk_tight_c32` and `clustered_noisy_c64`.** There the verdict of the iteration is not determined to rounding level: the Gramian is singular to working precision, and the verdict of the port changes when entries of the right-hand side are moved by one unit in the last place (in 1, 6 and 1 of 40 trials). On `disk_tight_c32` the port converges after 26 iterations where the oracle gives up after 100; on the other two it agrees with the oracle on the machine the bounds were measured on. On all other fixtures the verdict was the same in every trial.
 - The dense solve is compared by its residual from a condition number of `1e13`, not `9e13`: `close_pair_c64` has `1.1e13`, full rank, and `dFit = 2.3e8 eps`.
 - The bound on the residual in single precision is not taken below `4 eps`: a single rounding moves the quantity by that order.
+
+### Con-eigensolver
+
+The kernel-level cases `coneigensolver_*` are compared on the con-eigenvalues and the con-eigenvectors only, and not to `100·ε`. The port factors `G = D (X^T X) D` by the unblocked Householder QR and forms its matrix products with faer, where the oracle runs Eigen's blocked QR and products; the intermediate `R^H` handed to the one-sided Jacobi SVD therefore differs from the oracle's in the last digits and is not compared. Those differences reach the results multiplied by the condition number of `X` and, for the con-eigenvectors, by the inverse of the relative gaps between the con-eigenvalues. Measured over the eight fixtures (arm64 macOS, faer 0.24.4), in units of the machine epsilon `ε` of the scalar; each bound is about four times the largest measured value:
+
+| Quantity | `random` (`f32` / `c32` / `f64` / `c64`) | `example3` (`f32` / `c32` / `f64` / `c64`) | Bound |
+| --- | --- | --- | --- |
+| Con-eigenvalue, relative to itself | 6.1 / 64.1 / 17.5 / 200.1 | 105.0 / 130.3 / 191.0 / 246.1 | `1000·ε` |
+| Con-eigenvector, relative to its norm | 24.3 / 114.4 / 22.0 / 483.2 | 158.7 / 1102.4 / 206.4 / 1736.9 | `7000·ε` |
+
+- Only the sign of a con-eigenvector is aligned before the comparison, not its phase: the normalization `u^T u = 1` leaves nothing else open. With the phase aligned the largest deviation is `1341.8·ε`.
+- The deviations are spread over the whole spectrum, from the largest con-eigenvalue down to `1e-43`; they do not grow as the con-eigenvalues fall.
+- The accuracy of the kernel itself does not rest on this comparison: a test without the oracle checks the con-eigen relation `A u = σ conj(u)`, projected on the con-eigenvectors (`U^H A U = Σ` with `U^T U = I`), relative to each con-eigenvalue down to `σ / σ_max ≈ ε`; the largest residual measured is `6.5·ε`, the bound `32·ε`.

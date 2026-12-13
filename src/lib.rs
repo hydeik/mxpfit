@@ -16,6 +16,7 @@
 
 #[cfg(test)]
 mod allocations;
+mod coneigensolver;
 mod error;
 mod exponential_sum;
 #[cfg(test)]
