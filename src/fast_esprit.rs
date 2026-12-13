@@ -102,6 +102,35 @@ pub struct FitInfo {
 /// `max_terms`, the Lanczos subspace is truncated to its `max_terms` dominant
 /// directions before the roots are computed.
 ///
+/// # Limits
+///
+/// Samples that are constant, or one undamped mode at a frequency the FFT
+/// represents exactly ($f_k = c$, $c \\, (-1)^k$, $c \\, i^k$), are not
+/// fitted reliably when their number $N$ is the FFT length of the solver,
+/// so that the FFTs are not zero-padded: an even $N$ of the form $2^a$ or
+/// $3 \cdot 2^a$. Every product of the Hankel matrix with a vector is then
+/// proportional to one and the same vector exactly, without a rounding
+/// error. The second left Lanczos vector, zero in exact arithmetic, is the
+/// rounding error of the one orthogonalization the bidiagonalization makes,
+/// and it is exactly parallel to the first. Unless that error happens to be
+/// exactly zero, the Lanczos vectors are no longer orthogonal, and the
+/// bidiagonalization takes all the steps it is allowed without reaching
+/// the accuracy. The fit then returns a sum that misses the samples, the
+/// Prony root of the mode not being among its roots, or
+/// [`Error::NumericalBreakdown`]. Whether a fit succeeds, and how it fails
+/// otherwise, depends on rounding: on the scalar, the starting vector and
+/// the platform. Another starting vector does not avoid the failure.
+///
+/// A fit that failed in this way has a [`FitInfo::lanczos_rank`] equal to
+/// the number of steps allowed, the smallest of `max_terms + 5`,
+/// `window_len` and `n_samples - window_len + 1`, where a fit of one term
+/// has the Lanczos rank 2. [`Esprit`](crate::Esprit) fits such samples. So
+/// does the fast method with a number of samples that is not an FFT length
+/// (63, 65 or 100 in place of 64), and for samples that hold anything
+/// besides the mode: a second term of relative size $10^{-12}$ is enough.
+/// The C++ version behaves alike; its FFT has the length $N$ for every even
+/// $N$, where it fails in the same way.
+///
 /// # Reference
 ///
 /// D. Potts and M. Tasche, "Fast ESPRIT algorithms based on partial singular

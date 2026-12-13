@@ -300,6 +300,17 @@
 //!   limit of the working precision is sensitive to rounding: whether the
 //!   iteration for the weights is accepted after one step or two can change
 //!   the error of the fit within the accuracy asked for.
+//! - **Constant samples in the fast method.** [`FastEsprit`] does not fit
+//!   reliably samples that are constant, or one undamped mode at a
+//!   frequency the FFT represents exactly, when their number is the FFT
+//!   length: an even number of the form $2^a$ or $3 \cdot 2^a$. The
+//!   products with the Hankel matrix are then exactly proportional to one
+//!   vector, the Lanczos vectors lose their orthogonality, and the fit is a
+//!   sum that misses the samples or [`Error::NumericalBreakdown`], with a
+//!   Lanczos rank ([`FitInfo::lanczos_rank`]) equal to the number of steps
+//!   allowed. [`Esprit`] fits such samples, and so does the fast method with
+//!   another number of them; see the limits of [`FastEsprit`]. The C++
+//!   version behaves alike, for every even number of samples.
 //! - **Real scalars in a truncation.** The method takes the square roots of
 //!   the weights: a sum with a real scalar must have non-negative weights. A
 //!   real-valued sum with a negative weight, and any fit, is truncated with

@@ -121,6 +121,8 @@ for_all_scalars!(
     the_default_starting_vector_is_reproducible,
     a_fit_capped_by_the_maximum_number_of_terms_keeps_the_roots_of_the_signal,
     a_negative_real_root_is_split_by_esprit_and_dropped_by_fast_esprit_for_real_samples,
+    constant_samples_are_fitted_when_the_fft_is_zero_padded,
+    constant_samples_whose_number_is_the_fft_length_are_a_documented_limit,
 );
 
 /// The terms `(exponent, weight)` of the sum the recovery tests sample: free
@@ -1082,4 +1084,108 @@ fn a_negative_real_root_is_split_by_esprit_and_dropped_by_fast_esprit_for_real_s
         assert!(fast.exponents.iter().all(|a| a.im.abs() < 1.0), "{fast:?}");
         assert!(fast.max_error(&wide, 0.0, 1.0) > 1.0, "{fast:?}");
     }
+}
+
+/// The largest error of `sum`, a fit of `n_samples` samples that are all one
+/// on the grid of [`unit_grid`], on those samples.
+fn constant_fit_error<T: Sample>(sum: ExponentialSum<Complex<Real<T>>>, n_samples: usize) -> f64 {
+    let ones = vec![C64::new(1.0, 0.0); n_samples];
+    T::widen(sum).max_error(&ones, 0.0, 1.0)
+}
+
+fn unit_grid<T: Sample>() -> Grid<Real<T>> {
+    Grid {
+        x0: T::real_of(0.0),
+        delta: T::real_of(1.0),
+    }
+}
+
+/// Samples that are all one are the sum of one term, with the Prony root 1.
+/// Their Hankel matrix has rank one, and the Lanczos rank is two: the
+/// starting vector is not in its row space. These numbers of samples are
+/// not FFT lengths of the solver, so that its FFTs are zero-padded.
+fn constant_samples_are_fitted_when_the_fft_is_zero_padded<T: Sample>() {
+    let accuracy = T::real_of(eps::<T>());
+    let tolerance = if T::SINGLE { 1.0e-3 } else { 1.0e-9 };
+    for n in [63, 65, 100, 200] {
+        let samples = vec![T::of(1.0, 0.0); n];
+        let mut solver = FastEsprit::<T>::new(n, n / 2, 6).unwrap();
+
+        let sum = solver.fit(&samples, unit_grid::<T>(), accuracy).unwrap();
+
+        let info = *solver.last_fit().unwrap();
+        assert_eq!((info.lanczos_rank, info.capped), (2, false), "N = {n}");
+        let fitted = T::widen(sum.clone());
+        assert!(
+            fitted
+                .exponents
+                .iter()
+                .zip(&fitted.weights)
+                .any(|(a, w)| a.norm() <= tolerance && (w - 1.0).norm() <= tolerance),
+            "N = {n}: {fitted:?}"
+        );
+        let error = constant_fit_error::<T>(sum, n);
+        assert!(error <= tolerance, "N = {n}: error {error:e}");
+    }
+}
+
+/// The documented limit of the fast method (`FastEsprit`, "Limits"), which
+/// the oracle shares: when the number of constant samples is the FFT length,
+/// a power of two here, every product with the Hankel matrix is exactly
+/// proportional to one vector, the second left Lanczos vector is the
+/// rounding error of an orthogonalization and exactly parallel to the first,
+/// and the bidiagonalization runs through all the steps it is allowed.
+///
+/// Whether that happens in one fit depends on rounding (not if the rounding
+/// error is exactly zero), so the test pins what holds in every case: a fit
+/// is right with the Lanczos rank two, or it fails and shows it by a Lanczos
+/// rank that is the number of steps allowed, or by a breakdown. The plain
+/// method fits the same samples.
+fn constant_samples_whose_number_is_the_fft_length_are_a_documented_limit<T: Sample>() {
+    let accuracy = T::real_of(eps::<T>());
+    let tolerance = if T::SINGLE { 1.0e-3 } else { 1.0e-9 };
+    let max_terms = 6;
+    let mut failed = Vec::new();
+    for n in [16, 32, 64, 128, 256] {
+        let samples = vec![T::of(1.0, 0.0); n];
+        let steps_allowed = (n / 2).min(max_terms + 5);
+
+        let plain = Esprit::<T>::new(n, n / 2, max_terms)
+            .unwrap()
+            .fit(&samples, unit_grid::<T>(), accuracy)
+            .unwrap();
+        let error = constant_fit_error::<T>(plain, n);
+        assert!(error <= tolerance, "ESPRIT, N = {n}: error {error:e}");
+
+        let mut solver = FastEsprit::<T>::new(n, n / 2, max_terms).unwrap();
+        match solver.fit(&samples, unit_grid::<T>(), accuracy) {
+            Ok(sum) => {
+                let info = *solver.last_fit().unwrap();
+                let error = constant_fit_error::<T>(sum, n);
+                if info.lanczos_rank == 2 {
+                    assert!(error <= tolerance, "N = {n}: error {error:e}");
+                } else {
+                    // A sum is returned, and it misses the samples.
+                    assert_eq!(info.lanczos_rank, steps_allowed, "N = {n}");
+                    assert_eq!(info.capped, steps_allowed > max_terms, "N = {n}");
+                    assert!(error > tolerance, "N = {n}: error {error:e}");
+                    failed.push(n);
+                }
+            }
+            Err(error) => {
+                assert_eq!(
+                    error,
+                    Error::NumericalBreakdown {
+                        stage: Stage::PronyRoots
+                    },
+                    "N = {n}"
+                );
+                failed.push(n);
+            }
+        }
+    }
+    // If no fit fails any more, the limit is gone: remove it from the
+    // documentation of `FastEsprit` and of the crate, and make this test
+    // one that the fits are right.
+    assert!(!failed.is_empty(), "the documented limit does not show");
 }
