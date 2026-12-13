@@ -32,3 +32,12 @@ add_custom_target(oracle_fixtures
   DEPENDS oracle_generate_fixtures
   COMMENT "Generating the oracle fixtures in tests/fixtures" VERBATIM
   )
+
+# Timing of the C++ implementation on the benchmark cases of the Rust port
+# (`benches/fit.rs`): Examples 1 and 3 of the paper.
+#
+#   cmake --build build --target oracle_benchmark
+#   build/oracle/oracle_benchmark
+add_executable(oracle_benchmark benchmark.cpp)
+target_include_directories(oracle_benchmark PRIVATE ${FFTW3_INCLUDE_DIR})
+target_link_libraries(oracle_benchmark Eigen3::Eigen ${FFTW3_LIBRARIES})
