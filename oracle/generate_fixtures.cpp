@@ -1124,16 +1124,13 @@ void emit_balanced_truncation(Context& ctx)
 // samples by the size of the samples; `max_error` guards against freezing
 // such a result.
 //
-// `with_fast_esprit` is false for the noisy case: the noise lets the Lanczos
-// bidiagonalization run to `M + 5` steps, and the fast ESPRIT method then
-// keeps the first `M` eigenvalues of the spectral matrix in the order the
-// eigenvalue solver returns them, which loses roots of the signal. That case
-// is to be added once the Lanczos subspace is truncated to `M` dimensions.
+// With noise the Lanczos bidiagonalization runs to `M + 5` steps, so the fast
+// ESPRIT method truncates the Lanczos subspace to its `M` dominant
+// directions before it computes the Prony roots.
 //------------------------------------------------------------------------------
 template <typename R>
 void emit_complex_fits(Context& ctx, const std::string& name, Index N, Index M,
-                       R eps, R noise_magnitude, unsigned seed, R max_error,
-                       bool with_fast_esprit)
+                       R eps, R noise_magnitude, unsigned seed, R max_error)
 {
     using Complex = std::complex<R>;
     using ExpSum  = mxpfit::ExponentialSum<Complex, Complex>;
@@ -1202,7 +1199,6 @@ void emit_complex_fits(Context& ctx, const std::string& name, Index N, Index M,
         w.end_object();
     }
 
-    if (with_fast_esprit)
     {
         Vec<Complex> q0;
         Index lanczos_rank;
@@ -1270,10 +1266,10 @@ void end_to_end_cases(Context& ctx)
     {
         const R eps = Params<R>::complex_eps;
         emit_complex_fits<R>(ctx, "complex", 256, 8, eps, R(), 4256u,
-                             R(100) * eps, true);
+                             R(100) * eps);
         const R noise = R(1.0e-3);
         emit_complex_fits<R>(ctx, "complex_noisy", 1024, 8, eps, noise, 5024u,
-                             R(4) * noise, false);
+                             R(4) * noise);
     }
 }
 

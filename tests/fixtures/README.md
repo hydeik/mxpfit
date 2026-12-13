@@ -74,7 +74,7 @@ Notes:
 | `balanced_truncation` | all four | Example 3 of the paper, `examples/balanced_truncation.cpp` |
 | `fast_esprit_gaussian` | `f32`, `f64` | `examples/esprit_gaussian.cpp` |
 | `esprit_complex_n256`, `fast_esprit_complex_n256` | `c32`, `c64` | complex-valued samples, noise-free (see below) |
-| `esprit_complex_noisy_n1024` | `c32`, `c64` | the same samples with complex noise (see below) |
+| `esprit_complex_noisy_n1024`, `fast_esprit_complex_noisy_n1024` | `c32`, `c64` | the same samples with complex noise (see below) |
 
 The fits take `N`, `L`, `M`, `x0`, `delta`, `eps`, `samples` and `lanczos_start_vector` as input and give `n_terms`, `exponents`, `weights`. The truncation takes `threshold` and the original sum (`n_terms`, `exponents`, `weights`) and gives the truncated sum.
 
@@ -86,7 +86,7 @@ Accuracy parameters:
 | `esprit_noisy` (`eps`) | `1e-5` | `1e-5` |
 | `balanced_truncation` (`threshold`) | `1e-12` | `1e-4` |
 | `fast_esprit_gaussian` (`eps`) | `1e-14` | `1e-5` |
-| `esprit_complex`, `fast_esprit_complex`, `esprit_complex_noisy` (`eps`) | `1e-10` | `1e-4` |
+| `esprit_complex`, `fast_esprit_complex`, `esprit_complex_noisy`, `fast_esprit_complex_noisy` (`eps`) | `1e-10` | `1e-4` |
 
 The double precision values are those of the example programs. The single precision values were chosen for these fixtures.
 
@@ -103,11 +103,15 @@ The samples are those of the sum of three exponentials `sum_j w_j exp(-a_j x)` a
 The exponents are free of conjugate pairs, so a fit that returned their complex conjugates would miss the samples by the size of the samples. `M = 8` in every case. The exact sum is stored under `diagnostics.exact`.
 
 - `esprit_complex_n256`, `fast_esprit_complex_n256`: noise-free, `N = 256`. ESPRIT finds the three terms. Fast ESPRIT returns four: the Lanczos bidiagonalization stops at rank 4, and the fourth term is rounding noise (a weight of `1e-14` in double precision, `1e-4` in single precision).
-- `esprit_complex_noisy_n1024`: `N = 1024`, with noise drawn uniformly from `[-1e-3, 1e-3] + i[-1e-3, 1e-3]` added to every sample. ESPRIT returns `M = 8` terms, the three of the signal and five that fit the noise.
+- `esprit_complex_noisy_n1024`, `fast_esprit_complex_noisy_n1024`: `N = 1024`, with noise drawn uniformly from `[-1e-3, 1e-3] + i[-1e-3, 1e-3]` added to every sample; both files hold the same samples. Each method returns `M = 8` terms, the three of the signal and five that fit the noise. The five differ between the two methods. In fast ESPRIT the Lanczos rank is `M + 5 = 13`, so the Lanczos subspace is truncated (see below).
 
 These fixtures come from the oracle **after** the correction of the conjugated exponents: `ESPRIT` and `FastESPRIT` conjugate the eigenvalues of the spectral matrix for complex scalars, because the columns of the right-hand basis span `conj(z)^k`. Before the correction the oracle returned the complex conjugates of the exponents for complex samples. Real samples are not affected. `metadata.commit` tells which state of the oracle a file comes from.
 
-There is no `fast_esprit_complex_noisy_n1024` yet. The noise lets the Lanczos bidiagonalization run to rank `M + 5 = 13`, and fast ESPRIT then keeps the first `M` eigenvalues of the spectral matrix in the order the eigenvalue solver returns them, which loses roots of the signal (the fit misses the samples by their own size). The case is generated once the oracle truncates the Lanczos subspace to `M` dimensions; `emit_complex_fits` in the generator has a switch for it.
+### Truncation of the Lanczos subspace
+
+Fast ESPRIT runs the Lanczos bidiagonalization for up to `M + 5` steps. When the Lanczos rank `k` exceeds `M`, the oracle computes the SVD of the `k × k` bidiagonal matrix, keeps its `M` dominant right singular vectors `V_M`, and forms the spectral matrix from `Q V_M`, so that exactly `M` Prony roots are computed. When `k <= M` nothing changes. Before this correction the oracle computed all `k` eigenvalues and kept the first `M` in the order the eigenvalue solver returned them.
+
+The fixtures with `k > M` are the `fast_esprit` results of the 20 files `esprit_noisy_*` (`k = 10`, `M = 5`) and the two files `fast_esprit_complex_noisy_n1024_*` (`k = 13`, `M = 8`). They come from the oracle **after** the correction; the `esprit_noisy_*` files were regenerated for it, with inputs, starting vectors and `esprit` results unchanged. All other fixtures have `k <= M` and were left as they were.
 
 ## Regenerating
 
