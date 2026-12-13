@@ -22,6 +22,14 @@ _Avoid_: Unit case, intermediate case
 A case that runs a complete fit or truncation from sampled input to the resulting exponential sum.
 _Avoid_: Integration case, example case
 
+**Correction**:
+A defect of the original C++ implementation that is repaired in the oracle and in the Rust port alike, so that fixtures check it.
+_Avoid_: Fix, patch, bug fix
+
+**Departure**:
+A place where the Rust port deliberately takes another path than the oracle, so that the oracle cannot check it there.
+_Avoid_: Deviation, difference, divergence
+
 ### Fitting sampled data
 
 **Prony root**:
