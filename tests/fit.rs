@@ -110,6 +110,7 @@ for_all_scalars!(
     a_non_finite_sample_is_rejected_with_its_index,
     fit_unchecked_skips_only_the_scan_of_the_samples,
     fit_unchecked_ends_in_a_breakdown_on_non_finite_samples,
+    fit_unchecked_ends_in_a_breakdown_on_non_finite_samples_for_an_accuracy_of_one_or_more,
     a_result_that_is_not_finite_is_a_breakdown,
     an_invalid_starting_vector_is_rejected,
     a_starting_vector_of_the_caller_is_used,
@@ -534,6 +535,37 @@ fn fit_unchecked_ends_in_a_breakdown_on_non_finite_samples<T: Sample>() {
         plain.fit_unchecked(&all_nan, grid::<T>(), accuracy),
         Err(Error::NumericalBreakdown { .. })
     ));
+}
+
+/// With `eps >= 1` the fast method returns the empty sum without computing
+/// anything; samples that are not finite are a breakdown there as well.
+fn fit_unchecked_ends_in_a_breakdown_on_non_finite_samples_for_an_accuracy_of_one_or_more<
+    T: Sample,
+>() {
+    let mut fast = FastEsprit::<T>::new(N, N / 2, 6).unwrap();
+    let mut plain = Esprit::<T>::new(N, N / 2, 6).unwrap();
+    let mut all_bad: Vec<Vec<T>> = non_finite_samples::<T>()
+        .into_iter()
+        .map(|(samples, _)| samples)
+        .collect();
+    all_bad.push(vec![T::of(f64::NAN, f64::NAN); N]);
+    for samples in &all_bad {
+        for accuracy in [1.0, 1.5, 1.0e30] {
+            let accuracy = T::real_of(accuracy);
+            // A fit that succeeded, so that `last_fit` is seen to be reset.
+            fast.fit(&known_samples::<T>(), grid::<T>(), accuracy)
+                .unwrap();
+            assert!(matches!(
+                fast.fit_unchecked(samples, grid::<T>(), accuracy),
+                Err(Error::NumericalBreakdown { .. })
+            ));
+            assert_eq!(fast.last_fit(), None);
+            assert!(matches!(
+                plain.fit_unchecked(samples, grid::<T>(), accuracy),
+                Err(Error::NumericalBreakdown { .. })
+            ));
+        }
+    }
 }
 
 fn a_result_that_is_not_finite_is_a_breakdown<T: Sample>() {

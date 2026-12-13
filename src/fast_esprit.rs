@@ -342,6 +342,8 @@ impl<T: Scalar> FastEsprit<T> {
     /// With a sample that is not finite the call neither panics nor fails to
     /// return; it ends with [`Error::NumericalBreakdown`]. A sum that is
     /// returned has finite exponents and weights.
+    /// With `eps >= 1`, where the fit is the empty sum and nothing is
+    /// computed, the samples are scanned after all, to the same end.
     ///
     /// # Errors
     ///
@@ -386,7 +388,12 @@ impl<T: Scalar> FastEsprit<T> {
         };
         if eps >= Real::<T>::one() {
             // The zero function is within `eps` of the samples, relative to
-            // their size.
+            // their size. Nothing is computed that samples which are not
+            // finite would break, so they are looked for here: an `Ok` of
+            // `fit_unchecked` is a fit of finite samples.
+            if !samples.iter().all(|x| x.is_finite()) {
+                return Err(prony_breakdown);
+            }
             self.last_fit = Some(empty(0));
             return Ok(prony::empty_sum::<T>());
         }
