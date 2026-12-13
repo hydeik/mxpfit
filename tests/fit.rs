@@ -287,6 +287,9 @@ fn dimensions_out_of_range_are_rejected<T: Sample>() {
         (10, 0, 1),
         (0, 0, 0),
         (0, 0, 1),
+        // `n_samples - window_len + 1` is not a `usize`.
+        (usize::MAX, 0, 1),
+        (usize::MAX, 0, 0),
     ];
     for (n_samples, window_len, max_terms) in invalid {
         let expected = Error::InvalidDimensions {
@@ -302,6 +305,8 @@ fn dimensions_out_of_range_are_rejected<T: Sample>() {
             Esprit::<T>::new(n_samples, window_len, max_terms).unwrap_err(),
             expected
         );
+        // The message names the inequality, not the storage.
+        assert!(expected.to_string().ends_with("is required"), "{expected}");
     }
     for (n_samples, window_len, max_terms) in [(10, 5, 5), (10, 8, 3), (10, 3, 3), (1, 1, 1)] {
         assert!(FastEsprit::<T>::new(n_samples, window_len, max_terms).is_ok());

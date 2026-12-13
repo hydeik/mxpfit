@@ -60,7 +60,9 @@ impl Dimensions {
             window_len,
             max_terms,
         };
-        if window_len > n_samples {
+        // A window of no rows first: `n_samples - window_len + 1` overflows
+        // for it when `n_samples` is `usize::MAX`.
+        if window_len < 1 || window_len > n_samples {
             return Err(invalid);
         }
         let cols = n_samples - window_len + 1;
