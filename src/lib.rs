@@ -18,6 +18,7 @@ mod error;
 mod exponential_sum;
 #[cfg(test)]
 mod fixtures;
+mod quasi_cauchy_rrd;
 mod scalar;
 
 pub use error::{Error, Parameter, Stage};
