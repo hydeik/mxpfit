@@ -366,9 +366,6 @@ impl<T: Scalar> GramianLdlt<T> {
 pub(crate) struct Iteration<T: Scalar> {
     /// The last iterate.
     pub(crate) weights: Vec<T>,
-    /// The number of completed iterations; zero when the first step, a solve
-    /// of the normal equations with the preconditioner, was accepted.
-    pub(crate) iterations: usize,
     /// Whether the error estimate reached the tolerance.
     pub(crate) converged: bool,
 }
@@ -589,7 +586,6 @@ pub(crate) fn conjugate_gradient<T: Scalar>(
     let outcome = workspace.conjugate_gradient(roots, rhs, eps, max_iterations);
     Iteration {
         weights: workspace.weights,
-        iterations: outcome.iterations,
         converged: outcome.converged,
     }
 }
@@ -1433,14 +1429,32 @@ mod tests {
 
     /// Fixtures whose verdict of the iteration (converged or not) is not
     /// determined to rounding level: it changes when entries of the
-    /// right-hand side are moved by one unit in the last place. The Gramian
-    /// is singular to working precision there and the preconditioner is
-    /// rounding noise. The path is not compared on them (ADR 0001).
-    const UNSTABLE_VERDICT: [&str; 3] = [
+    /// right-hand side or the roots are moved by one unit in the last place.
+    /// In the first three the Gramian is singular to working precision and
+    /// the preconditioner is rounding noise; in the last the first step
+    /// meets a tolerance of four units in the last place or misses it, and
+    /// there is no second step. The path is not compared on them (ADR 0001).
+    const UNSTABLE_VERDICT: [&str; 4] = [
         "vandermonde_least_squares_disk_c32",
         "vandermonde_least_squares_disk_tight_c32",
         "vandermonde_least_squares_clustered_noisy_c64",
+        "vandermonde_least_squares_disk_tight_maxit1_c64",
     ];
+
+    /// The number of iterations of the oracle from which the course of the
+    /// iteration is not determined to rounding level.
+    ///
+    /// Which bound applies to the fitted values is decided by this number,
+    /// which is stored in the fixture, and not by the number of iterations
+    /// of the port, which rounding changes. The oracle accepts the first
+    /// step, or the one after it, wherever the preconditioner is accurate:
+    /// the port then stops after no iteration or after one, whatever the
+    /// last bits of its input (ADR 0001). Where the oracle needs more
+    /// (`close_pair_c64`: 4, `clustered_c64`: 16, `disk_c32`: 51), the port
+    /// stops after anything from 2 iterations to the limit, and it meets the
+    /// count of the oracle by accident, with fitted values as far off as when it
+    /// misses it.
+    const UNSETTLED_COURSE: usize = 2;
 
     /// The condition number from which the dense solve is compared by its
     /// residual instead of the fitted values.
@@ -1448,13 +1462,14 @@ mod tests {
 
     /// The bounds of the comparison with the oracle, in units of the machine
     /// epsilon; about four times the largest deviation measured over all
-    /// fixtures (ADR 0001).
+    /// fixtures, with their roots and right-hand sides as stored and moved
+    /// by one unit in the last place (ADR 0001).
     struct Bounds {
-        /// Fitted values of the iteration when it takes as many iterations
-        /// as in the oracle.
-        iteration_same_course: f64,
-        /// The same when the numbers of iterations differ.
-        iteration_other_course: f64,
+        /// Fitted values of the iteration where the oracle takes fewer than
+        /// [`UNSETTLED_COURSE`] iterations.
+        iteration_settled_course: f64,
+        /// The same where the oracle takes that many or more.
+        iteration_unsettled_course: f64,
         /// Fitted values of the dense solve.
         dense_fit: f64,
         /// Relative residual of the dense solve of an ill-conditioned system.
@@ -1464,18 +1479,83 @@ mod tests {
     fn bounds<T: TestScalar>() -> Bounds {
         if T::EPSILON > 1e-10 {
             Bounds {
-                iteration_same_course: 8e3,
-                iteration_other_course: 4e6,
+                iteration_settled_course: 2.5e4,
+                iteration_unsettled_course: 1e7,
                 dense_fit: 80.0,
                 dense_residual: 4.0,
             }
         } else {
             Bounds {
-                iteration_same_course: 3e4,
-                iteration_other_course: 4e9,
+                iteration_settled_course: 1.6e5,
+                iteration_unsettled_course: 1.2e10,
                 dense_fit: 80.0,
                 dense_residual: 5e5,
             }
+        }
+    }
+
+    /// What a fixture records of the iteration of the oracle.
+    struct OracleIteration {
+        converged: bool,
+        iterations: usize,
+        /// `None` when the fixture does not hold the weights.
+        weights: Option<Vec<C64>>,
+    }
+
+    /// `value` with its real and its imaginary part moved by the given
+    /// numbers of units in the last place of the real type of `T`.
+    fn one_ulp_away<T: TestScalar>(value: T, re: i64, im: i64) -> T {
+        let single = T::EPSILON > 1e-10;
+        let moved = |x: f64, by: i64| {
+            if x == 0.0 {
+                x
+            } else if single {
+                f32::from_bits(((x as f32).to_bits() as i64 + by) as u32) as f64
+            } else {
+                f64::from_bits((x.to_bits() as i64 + by) as u64)
+            }
+        };
+        let value = value.to_c64();
+        T::from_parts(moved(value.re, re), moved(value.im, im))
+    }
+
+    /// Runs the iteration on the given right-hand side and compares it with
+    /// the oracle (ADR 0001): the verdict, where it is determined to
+    /// rounding level, and the fitted values where both converged (the
+    /// result of an iteration that did not converge is discarded).
+    fn iteration_agrees_with_the_oracle<T: TestScalar>(
+        name: &str,
+        roots: &[T],
+        rhs: &[T],
+        eps: Real<T>,
+        max_iterations: usize,
+        oracle: &OracleIteration,
+        stable_verdict: bool,
+    ) {
+        let iteration = conjugate_gradient(roots, rhs, eps, max_iterations);
+        if stable_verdict {
+            assert_eq!(iteration.converged, oracle.converged, "{name}");
+        }
+        if let (true, true, Some(oracle_weights)) =
+            (iteration.converged, oracle.converged, &oracle.weights)
+        {
+            let deviation = fit_deviation(
+                &to_c64(roots),
+                &to_c64(&iteration.weights),
+                oracle_weights,
+                &to_c64(rhs),
+            );
+            let bounds = bounds::<T>();
+            let bound = if oracle.iterations < UNSETTLED_COURSE {
+                bounds.iteration_settled_course
+            } else {
+                bounds.iteration_unsettled_course
+            };
+            assert!(
+                deviation < bound * T::EPSILON,
+                "{name}: the fitted values of the iteration deviate by {:e} eps",
+                deviation / T::EPSILON
+            );
         }
     }
 
@@ -1483,7 +1563,11 @@ mod tests {
     /// compares it with the oracle (ADR 0001): the iteration on the path
     /// taken and the fitted values, the dense solve on the rank and the
     /// fitted values or, for an ill-conditioned system, the residual.
-    fn agrees_with_the_oracle<T: TestScalar>(fixture: &fixtures::Fixture) {
+    ///
+    /// With `perturbed_trials` above zero the iteration alone is compared,
+    /// on the stored right-hand side and on that many copies of it with
+    /// every entry moved by at most one unit in the last place.
+    fn agrees_with_the_oracle<T: TestScalar>(fixture: &fixtures::Fixture, perturbed_trials: usize) {
         let name = format!("{}_{}", fixture.case, fixture.scalar);
         let (input, output, diagnostics) = (&fixture.input, &fixture.output, &fixture.diagnostics);
         let cast = |values: &[C64]| -> Vec<T> {
@@ -1513,32 +1597,49 @@ mod tests {
             fixture_vector(&output["weights"])
         };
         let stable_verdict = !UNSTABLE_VERDICT.contains(&name.as_str());
+        let oracle = OracleIteration {
+            converged: oracle_converged,
+            iterations: oracle_iterations,
+            weights: oracle_cgls_weights,
+        };
 
-        // The iteration: the path, and the fitted values where both
-        // converged (otherwise its result is discarded).
-        let iteration = conjugate_gradient(&roots, &rhs, eps, max_iterations);
-        if stable_verdict {
-            assert_eq!(iteration.converged, oracle_converged, "{name}");
-        }
-        if let (true, true, Some(oracle_weights)) =
-            (iteration.converged, oracle_converged, &oracle_cgls_weights)
-        {
-            let deviation = fit_deviation(
-                &roots64,
-                &to_c64(&iteration.weights),
-                oracle_weights,
-                &rhs64,
-            );
-            let bound = if iteration.iterations == oracle_iterations {
-                bounds.iteration_same_course
-            } else {
-                bounds.iteration_other_course
+        iteration_agrees_with_the_oracle(
+            &name,
+            &roots,
+            &rhs,
+            eps,
+            max_iterations,
+            &oracle,
+            stable_verdict,
+        );
+
+        if perturbed_trials > 0 {
+            // The comparison of the iteration must not depend on the last
+            // bit of the right-hand side.
+            let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+            // -1, 0 or 1 from a linear congruential generator.
+            let mut step = || {
+                state = state
+                    .wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1_442_695_040_888_963_407);
+                ((state >> 33) % 3) as i64 - 1
             };
-            assert!(
-                deviation < bound * T::EPSILON,
-                "{name}: the fitted values of the iteration deviate by {:e} eps",
-                deviation / T::EPSILON
-            );
+            for trial in 0..perturbed_trials {
+                let perturbed: Vec<T> = rhs
+                    .iter()
+                    .map(|&value| one_ulp_away(value, step(), step()))
+                    .collect();
+                iteration_agrees_with_the_oracle(
+                    &format!("{name}, perturbed right-hand side {trial}"),
+                    &roots,
+                    &perturbed,
+                    eps,
+                    max_iterations,
+                    &oracle,
+                    stable_verdict,
+                );
+            }
+            return;
         }
 
         // The dense solve.
@@ -1586,8 +1687,8 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_weights_solve_agrees_with_every_fixture_of_the_oracle() {
+    /// Compares the port with every fixture of the weights solve.
+    fn compare_with_every_fixture(perturbed_trials: usize) {
         let Some(manifest) = fixtures::manifest() else {
             return;
         };
@@ -1599,12 +1700,29 @@ mod tests {
             let fixture = fixtures::load(&name).unwrap();
             // The solve runs in the complex type, also for real samples.
             match fixture.scalar.as_str() {
-                "f32" | "c32" => agrees_with_the_oracle::<Complex<f32>>(&fixture),
-                "f64" | "c64" => agrees_with_the_oracle::<Complex<f64>>(&fixture),
+                "f32" | "c32" => {
+                    agrees_with_the_oracle::<Complex<f32>>(&fixture, perturbed_trials);
+                }
+                "f64" | "c64" => {
+                    agrees_with_the_oracle::<Complex<f64>>(&fixture, perturbed_trials);
+                }
                 other => panic!("unknown scalar {other}"),
             }
             compared += 1;
         }
         assert_eq!(compared, 44);
+    }
+
+    #[test]
+    fn the_weights_solve_agrees_with_every_fixture_of_the_oracle() {
+        compare_with_every_fixture(0);
+    }
+
+    /// The comparison must hold on every platform, so it must not depend on
+    /// how the last bit of an operation is rounded. The proxy for another
+    /// rounding is another last bit of the right-hand side.
+    #[test]
+    fn the_comparison_of_the_iteration_does_not_depend_on_the_last_bit_of_the_right_hand_side() {
+        compare_with_every_fixture(40);
     }
 }
