@@ -55,6 +55,7 @@ use crate::error::{Error, Parameter, Stage};
 use crate::exponential_sum::{ExponentialSum, ExponentialSumRef};
 use crate::quasi_cauchy_rrd::self_adjoint_quasi_cauchy_rrd;
 use crate::scalar::{Field, Real, Scalar};
+use crate::storage::Storage;
 
 /// What the last truncation of a [`BalancedTruncation`] did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -149,6 +150,9 @@ impl<T: Scalar> BalancedTruncation<T> {
     ///
     /// - [`Error::InvalidParameter`] with [`Parameter::Eps`] when `eps` is
     ///   not a positive finite number;
+    /// - [`Error::StorageTooLarge`] when the matrices of a truncation that
+    ///   discards no term, of the order of the number of terms of `sum`,
+    ///   have more than `isize::MAX` bytes together;
     /// - [`Error::ExponentNotInRightHalfPlane`] when the real part of an
     ///   exponent is not positive, and [`Error::NegativeWeight`] when a
     ///   weight of a sum with a real scalar is negative; each with the index
@@ -161,6 +165,11 @@ impl<T: Scalar> BalancedTruncation<T> {
     ///   overflows. A sum that is returned has finite
     ///   exponents and weights only.
     ///
+    /// The bound on the storage is one on the address space and does not
+    /// promise that the memory exists: a truncation within the bound and
+    /// beyond the memory ends in an abort of the process, as any failed
+    /// allocation in Rust does.
+    ///
     /// The stage of the last two is [`Stage::Truncation`]. After an error
     /// the value can be used again, and
     /// [`last_truncation`](Self::last_truncation) returns `None`.
@@ -170,7 +179,7 @@ impl<T: Scalar> BalancedTruncation<T> {
         eps: Real<T>,
     ) -> Result<ExponentialSum<T>, Error> {
         self.last = None;
-        check_eps::<T>(eps)?;
+        check_parameters::<T>(sum.len(), eps)?;
         check_terms(sum)?;
         self.run(sum, eps)
     }
@@ -188,13 +197,16 @@ impl<T: Scalar> BalancedTruncation<T> {
     ///
     /// Those of [`truncate`](Self::truncate) except
     /// [`Error::ExponentNotInRightHalfPlane`] and [`Error::NegativeWeight`].
+    /// The storage is checked as in `truncate`, with
+    /// [`Error::StorageTooLarge`], and here as well a truncation within the
+    /// bound for which there is no memory ends in an abort of the process.
     pub fn truncate_unchecked(
         &mut self,
         sum: ExponentialSumRef<'_, T>,
         eps: Real<T>,
     ) -> Result<ExponentialSum<T>, Error> {
         self.last = None;
-        check_eps::<T>(eps)?;
+        check_parameters::<T>(sum.len(), eps)?;
         self.run(sum, eps)
     }
 
@@ -230,13 +242,23 @@ pub fn balanced_truncation<T: Scalar>(
     BalancedTruncation::new().truncate(sum, eps)
 }
 
-/// `eps` must be a positive finite number.
-fn check_eps<T: Scalar>(eps: Real<T>) -> Result<(), Error> {
-    if eps > Zero::zero() && Float::is_finite(eps) {
-        Ok(())
-    } else {
-        Err(Error::InvalidParameter(Parameter::Eps))
+/// The checks of a truncation of `n_terms` terms that do not look at the
+/// terms: `eps` must be a positive finite number, and the matrices must not
+/// have more bytes together than an allocation can have.
+fn check_parameters<T: Scalar>(n_terms: usize, eps: Real<T>) -> Result<(), Error> {
+    if !(eps > Zero::zero() && Float::is_finite(eps)) {
+        return Err(Error::InvalidParameter(Parameter::Eps));
     }
+    // The matrices held at the same time at the end of a truncation that
+    // discards no term: the factor of the Gramian, the con-eigenvectors, the
+    // two of the projection and the eigenvectors, and three for the
+    // eigenvalue decomposition. For a complex scalar that decomposition has
+    // its argument and its result in two matrices more. The con-eigensolver
+    // before it holds fewer.
+    let count = if T::IS_REAL { 8 } else { 10 };
+    Storage::new()
+        .matrices::<T>(count, n_terms, n_terms)
+        .check()
 }
 
 /// The preconditions of the truncation on the terms of the sum: exponents
@@ -505,8 +527,43 @@ mod tests {
     use serde_json::Value;
 
     use super::*;
-    use crate::fixtures;
     use crate::test_support::TestScalar;
+    use crate::{allocations, fixtures};
+
+    /// The check both entry points begin with, on a number of terms alone:
+    /// a sum of so many terms is not created here.
+    fn a_number_of_terms_whose_matrices_are_too_large_is_refused<T: TestScalar>() {
+        let eps = <Real<T> as Float>::epsilon();
+        // A matrix of this order has fewer bytes than an allocation can
+        // have, and the truncation holds more than one.
+        let order = (0.9 * (isize::MAX as f64 / size_of::<T>() as f64).sqrt()) as usize;
+        assert!(order * order * size_of::<T>() < isize::MAX as usize);
+        // The square of the second is not a `usize`.
+        let too_large = [order, 1 << (usize::BITS / 2), usize::MAX];
+        let accepted = [0, 1, order / 4];
+
+        let allocations = allocations::count(|| {
+            for n_terms in too_large {
+                assert_eq!(
+                    check_parameters::<T>(n_terms, eps),
+                    Err(Error::StorageTooLarge)
+                );
+            }
+            for n_terms in accepted {
+                assert_eq!(check_parameters::<T>(n_terms, eps), Ok(()));
+            }
+        });
+
+        assert_eq!(allocations, 0);
+    }
+
+    #[test]
+    fn a_number_of_terms_whose_matrices_are_too_large_is_refused_in_all_scalars() {
+        a_number_of_terms_whose_matrices_are_too_large_is_refused::<f32>();
+        a_number_of_terms_whose_matrices_are_too_large_is_refused::<Complex<f32>>();
+        a_number_of_terms_whose_matrices_are_too_large_is_refused::<f64>();
+        a_number_of_terms_whose_matrices_are_too_large_is_refused::<Complex<f64>>();
+    }
 
     fn to_f64<R: ToPrimitive>(x: R) -> f64 {
         x.to_f64().unwrap()
