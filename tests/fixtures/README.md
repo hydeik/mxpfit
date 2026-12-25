@@ -202,3 +202,10 @@ cmake --build build --target oracle_fixtures
 ```
 
 The target writes **every** fixture and `MANIFEST` anew and records the current commit in `metadata.commit`, so commit the generator first. To add cases without touching the frozen files, run the generator on another directory (`oracle_generate_fixtures <directory> <commit>`) and copy the new files and `MANIFEST` only. Two runs do not give identical files: the FFTW plans are created with `FFTW_MEASURE`, so everything that goes through the Hankel matrix-vector product is reproduced to rounding level only.
+
+The C++ sources at `cpp-final` keep two defects that the crate does not copy (items 5 and 6 of the list under "Differences from the C++ version" in `src/lib.rs`):
+
+- `ESPRIT` and `FastESPRIT` scale the weights by `exp(-x0 * a)` instead of `exp(+x0 * a)`, which is right for `x0 = 0` only;
+- `ExponentialSum::uniqueExponents` adds the weight of the term it keeps to the term it drops, so the weights of merged terms are lost.
+
+No fixture exercises either: every fit has `x0 = 0`, and the generator never calls `uniqueExponents`. A new case with `x0 != 0`, or one that calls `uniqueExponents`, would take wrong reference values from the C++ code.

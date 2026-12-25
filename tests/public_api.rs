@@ -346,16 +346,21 @@ fn retain_keeps_the_terms_the_predicate_accepts<T: Literal>() {
 
 #[test]
 fn errors_describe_themselves() {
-    let cases: [(Error, &str); 10] = [
+    let cases: [(Error, &str); 11] = [
+        (
+            Error::StorageTooLarge,
+            "the storage of the computation has more bytes than an allocation can have",
+        ),
         (
             Error::InvalidDimensions {
                 n_samples: usize::MAX,
                 window_len: 1,
                 max_terms: 1,
             },
+            // The inequality, also for dimensions that satisfy it.
             &format!(
                 "invalid dimensions (n_samples = {}, window_len = 1, max_terms = 1): \
-                 the storage of a solver of these dimensions cannot be allocated",
+                 1 <= max_terms <= min(window_len, n_samples - window_len + 1) is required",
                 usize::MAX
             ),
         ),

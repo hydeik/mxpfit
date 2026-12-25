@@ -118,6 +118,10 @@
 //! the input, for a caller who knows it to be valid; they keep these
 //! guarantees.
 //!
+//! A solver or a truncation whose storage would have more bytes than an
+//! allocation can have is [`Error::StorageTooLarge`]. A lack of memory is not
+//! an error of the crate, see [Memory](#memory).
+//!
 //! # Threads
 //!
 //! The crate is single-threaded: no part of a fit or of a truncation runs in
@@ -141,14 +145,27 @@
 //! the singular value decomposition in a fit by [`Esprit`] allocate as
 //! well. A [`BalancedTruncation`] keeps only a small buffer between calls.
 //!
+//! The constructors of the solvers and the truncation add up the bytes of
+//! their large buffers before they allocate any, and return
+//! [`Error::StorageTooLarge`] when the sum exceeds `isize::MAX`, the largest
+//! size of an allocation in Rust. The sum is an upper estimate and not the
+//! exact need: it is that of the largest fit the solver can be asked for, or
+//! of a truncation that discards no term, it counts buffers that are not all
+//! held at the same time, and it leaves out small ones. A computation that
+//! would need less than the bound can therefore be refused. The sum is the
+//! same on every machine with the same width of `usize`. This is a
+//! bound on the address space and not on the memory: a computation within
+//! the bound whose memory does not exist ends in an abort of the process, as
+//! any failed allocation in Rust does.
+//!
 //! # Differences from the C++ version
 //!
 //! The crate is a port of the C++ library that keeps its algorithms and, in
 //! the kernels that need high relative accuracy, its order of operations.
 //! This section is the complete list of where the two differ. A
 //! *correction* repairs a defect of the C++ version; a *departure* is a place
-//! where the crate deliberately takes another path. The decisions are
-//! recorded in `docs/adr/` of the repository.
+//! where the crate deliberately takes another path. Where a decision is
+//! recorded in `docs/adr/` of the repository, its number is cited (ADR).
 //!
 //! ## Corrections
 //!
@@ -415,6 +432,7 @@ mod prony;
 mod quasi_cauchy_rrd;
 mod scalar;
 mod scratch;
+mod storage;
 #[cfg(test)]
 mod test_support;
 mod weights_solve;
