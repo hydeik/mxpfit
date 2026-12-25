@@ -267,7 +267,8 @@ pub struct FitInfo {
 /// `1e-4`.
 ///
 /// Errors measured on arm64, relative to the largest sample, with
-/// `window_len = N / 2`:
+/// `window_len = N / 2`; for the modes with noise the median of several
+/// draws of the noise:
 ///
 /// | samples | scalar | $N = 2^{14}$ | $N = 2^{16}$ | $N = 2^{18}$ |
 /// |---|---|---|---|---|
@@ -548,7 +549,7 @@ impl<T: Scalar> FastEsprit<T> {
     /// A fit of finite samples is never an error because it is poor: a sum
     /// that misses the samples is an `Ok`, and [`FitInfo::residual`] tells.
     ///
-    /// The known causes of a breakdown, and what to do:
+    /// The known causes of [`Error::NumericalBreakdown`], and what to do:
     ///
     /// - At the stage [`Stage::PronyRoots`], the Hankel matrix has too few
     ///   columns, as with `window_len = n_samples`, or the samples are
@@ -795,20 +796,20 @@ impl<T: Scalar> FastEsprit<T> {
         // samples have such a root, the fit misses them, and the fit with
         // the roots put back and split takes its place (ADR 0007).
         //
-        let residual = self.weights.largest_residual(roots, &self.complex_samples);
-        let refit = residual.and_then(|residual| self.refit_after_a_miss(eps, residual));
-        let (roots, path, split_roots, residual) = match refit {
+        let largest_residual = self.weights.largest_residual(roots, &self.complex_samples);
+        let refit = largest_residual.and_then(|residual| self.refit_after_a_miss(eps, residual));
+        let (roots, path, split_roots, largest_residual) = match refit {
             Some(Refit {
                 path,
                 split_roots,
-                residual,
+                largest_residual,
             }) => (
                 self.prony_roots.roots_with_negative_real(),
                 path,
                 split_roots,
-                Some(residual),
+                Some(largest_residual),
             ),
-            None => (self.prony_roots.roots(), path, 0, residual),
+            None => (self.prony_roots.roots(), path, 0, largest_residual),
         };
 
         // The weights are scaled back to the samples as they were given.
@@ -829,7 +830,7 @@ impl<T: Scalar> FastEsprit<T> {
                 WeightsPath::Dense { rank } => WeightsSolve::Dense { rank },
             },
             split_roots,
-            residual: relative_residual(residual, &self.scaled_samples),
+            residual: relative_residual(largest_residual, &self.scaled_samples),
         });
         Ok(sum)
     }
@@ -896,7 +897,7 @@ impl<T: Scalar> FastEsprit<T> {
         (residual <= accepted_residual).then_some(Refit {
             path,
             split_roots,
-            residual,
+            largest_residual: residual,
         })
     }
 }
@@ -908,7 +909,7 @@ struct Refit<R> {
     /// The number of negative real roots, each to be split into two terms.
     split_roots: usize,
     /// Its largest residual against the scaled samples.
-    residual: R,
+    largest_residual: R,
 }
 
 impl<T: Scalar> SubspaceTruncation<T> {
@@ -1078,7 +1079,7 @@ fn power_of_two_of_the_largest<T: Scalar>(samples: &[T]) -> Option<i32> {
 /// [`FitInfo::residual`] of a sum that is not empty: `largest_residual`, the
 /// largest modulus of the difference between the samples and the sum, or
 /// `None` when a difference is not finite, relative to the largest modulus
-/// of `samples`, which are not all zero.
+/// of `samples`. These are the scaled samples of the fit, not all zero.
 fn relative_residual<T: Scalar>(largest_residual: Option<Real<T>>, samples: &[T]) -> f64 {
     let largest_sample = samples
         .iter()
@@ -1251,8 +1252,9 @@ mod tests {
         a_long_starting_vector_is_scaled_to_norm_one::<Complex<f64>>();
     }
 
-    /// A sum whose values overflow on the grid has the residual infinity,
-    /// also when it is the quotient by the largest sample that overflows.
+    /// A sum whose values overflow on the grid has the residual infinity. So
+    /// has one whose quotient by the largest sample overflows, which the
+    /// scaled samples of a fit do not lead to.
     fn a_residual_that_is_not_finite_is_infinite<T: TestScalar>() {
         let samples = [T::from_parts(0.0, 0.0), T::from_parts(-0.5, 0.0)];
         let largest = Real::<T>::max_value();

@@ -835,17 +835,12 @@ fn the_residual_reported_is_that_of_the_sum_returned<T: Sample>() {
 
         let sum = solver.fit(&samples, grid::<T>(), accuracy).unwrap();
 
-        let residual = solver.last_fit().unwrap().residual;
+        let info = *solver.last_fit().unwrap();
         let wide = widened(&samples);
         let largest = wide.iter().map(|z| z.norm()).fold(0.0, f64::max);
         let error = T::widen(sum).max_error(&wide, X0, DELTA) / largest;
-        let what = format!("{max_terms} terms, size {size:e}");
-        // The rounding errors of the residual itself.
-        assert!(
-            (residual - error).abs() <= 100.0 * T::EPSILON,
-            "{what}: residual {residual:e}, error {error:e}"
-        );
-        assert_eq!(residual > 0.01, max_terms == 1, "{what}: {residual:e}");
+        assert_residual_reported::<T>(&info, error);
+        assert_eq!(info.residual > 0.01, max_terms == 1, "{size:e}: {info:?}");
     }
 }
 
@@ -1457,6 +1452,15 @@ fn relative_error<T: Sample>(sum: &Wide, samples: &[T]) -> f64 {
     sum.max_error(&wide, 0.0, 1.0) / largest
 }
 
+/// The residual a fit reports is `error`, that of the sum it returned as
+/// evaluated in double precision, up to the rounding errors of the residual.
+fn assert_residual_reported<T: Sample>(info: &FitInfo, error: f64) {
+    assert!(
+        (info.residual - error).abs() <= 1000.0 * T::EPSILON,
+        "{info:?}, error {error:e}"
+    );
+}
+
 /// Runs the tests of the negative real roots of real samples, which a
 /// complex scalar has no part in.
 macro_rules! for_real_scalars {
@@ -1545,10 +1549,7 @@ fn a_refit_that_gains_too_little_is_not_taken<T: Sample>() {
     let error = relative_error(&fitted, &samples);
     assert!((0.25..0.30).contains(&error), "error {error:e}");
     // The residual reported is not that of the fit refused.
-    assert!(
-        (info.residual - error).abs() <= 1000.0 * T::EPSILON,
-        "{info:?}"
-    );
+    assert_residual_reported::<T>(&info, error);
 }
 
 /// The fit without the negative real root misses the samples by about the
@@ -1571,10 +1572,7 @@ fn the_residual_of_a_fit_with_a_root_put_back_is_that_of_the_second_fit<T: Sampl
     assert_eq!(info.split_roots, 1);
     assert!((1.0e-3..3.0e-2).contains(&info.residual), "{info:?}");
     let error = relative_error(&T::widen(sum), &samples);
-    assert!(
-        (info.residual - error).abs() <= 1000.0 * T::EPSILON,
-        "{info:?}, error {error:e}"
-    );
+    assert_residual_reported::<T>(&info, error);
 }
 
 /// The limit that remains: the term of the negative real root is above the

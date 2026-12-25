@@ -427,8 +427,8 @@
 //!   when the fit without it misses the scaled samples by more than
 //!   $100 \max(\varepsilon, u^{3/4})$ and its term reaches that size. A
 //!   smaller one is discarded: the fit is an `Ok` whose error can reach that
-//!   threshold relative to the largest sample. The root is not reported, the
-//!   error is, by [`FitInfo::residual`].
+//!   threshold relative to the largest sample. The root is not reported;
+//!   [`FitInfo::residual`] shows what the sum misses.
 //!   [`Esprit`] picks up such a root, and so does the fast method with a
 //!   complex scalar; see the limits of [`FastEsprit`].
 //! - **Single precision fits of long signals.** The error of a fit in single
