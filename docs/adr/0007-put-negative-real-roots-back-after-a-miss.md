@@ -40,6 +40,7 @@ Measured on a prototype (issue #63, branch `prototype/negative-real-roots`).
 - No fixture and no tolerance changes, and no fixture checks a second fit.
 - A smaller limit stays: a negative real root whose term is below the threshold is discarded, and the error of such an `Ok` can reach `100 max(eps, u^(3/4))` relative to the largest sample, not `eps`. `Esprit`, or a fit in a complex scalar, picks up such a root.
 - A miss can remain, where no root is kept or the second fit is refused, as in the 12 cases above. It is an `Ok` that nothing reports; a caller who needs to know evaluates the sum on the grid.
+- When the second fit is taken and one of its weights overflows as it is scaled back to the size of the samples or shifted by `x0`, the fit is `Error::NumericalBreakdown`. The first fit is not returned in its place, also where its weights are finite: it is known to miss the samples.
 - In a fit that is cut, a negative real root that does not belong to the samples can be put back: 12 terms cut to 8 go from 7 terms and an error of `1.5e-2` to 9 terms and `3.5e-4`.
 - The two terms of a split root oscillate at the Nyquist frequency of the grid. The accuracy of a fit holds on the grid; between its points a split root that does not belong to the samples gives no guarantee. `split_roots > 0` tells the caller.
 - A caller that allocates for `max_terms` terms has to allow for `2 max_terms`.
