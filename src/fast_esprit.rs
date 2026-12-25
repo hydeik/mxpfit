@@ -587,6 +587,44 @@ impl<T: Scalar> FastEsprit<T> {
             self.lanczos.q()
         };
         self.prony_roots.compute(basis, &mut self.scratch)?;
+        // PROTOTYPE (issue #63): the candidates for the negative real roots.
+        let proto_rule = crate::proto_negative_roots::rule();
+        let proto = T::IS_REAL
+            && (proto_rule != crate::proto_negative_roots::Rule::Baseline
+                || crate::proto_negative_roots::logging())
+            && {
+                let bound = Real::<T>::one() + Float::sqrt(eps);
+                self.prony_roots
+                    .roots()
+                    .iter()
+                    .any(|&z| z.abs() <= bound && is_negative_real::<T>(z))
+            };
+        if proto {
+            self.complex_samples.clear();
+            self.complex_samples
+                .extend(samples.iter().map(|&x| to_complex(x)));
+            let (roots, weights, path, split) = proto_fit::<T>(
+                proto_rule,
+                self.prony_roots.roots(),
+                &self.complex_samples,
+                eps,
+                &mut self.weights,
+                self.dimensions,
+                lanczos_rank,
+            )?;
+            let sum = prony::exponential_sum::<T>(&roots, &weights, power, grid, split)?;
+            self.last_fit = Some(FitInfo {
+                lanczos_rank,
+                capped,
+                weights_solve: match path {
+                    WeightsPath::ConjugateGradient { iterations } => {
+                        WeightsSolve::Iterative { iterations }
+                    }
+                    WeightsPath::Dense { rank } => WeightsSolve::Dense { rank },
+                },
+            });
+            return Ok(sum);
+        }
         self.prony_roots.retain_unit_disk(Float::sqrt(eps));
         let roots = self.prony_roots.roots();
         debug_assert!(roots.len() <= max_terms && cols >= roots.len());
@@ -710,6 +748,260 @@ pub fn fast_esprit<T: Scalar>(
 ) -> Result<ExponentialSum<Complex<Real<T>>>, Error> {
     let window_len = samples.len() / 2;
     FastEsprit::new(samples.len(), window_len, window_len)?.fit(samples, grid, eps)
+}
+
+fn is_negative_real<T: Scalar>(z: ComplexOf<T>) -> bool {
+    Float::abs(z.imag()) < <Real<T> as Float>::epsilon() && z.real() < Real::<T>::zero()
+}
+
+fn proto_f64<R: Float>(x: R) -> f64 {
+    <f64 as NumCast>::from(x).unwrap()
+}
+
+/// `max_k |f_k - sum_j w_j z_j^k|`.
+fn proto_residual<T: Scalar>(
+    roots: &[ComplexOf<T>],
+    weights: &[ComplexOf<T>],
+    samples: &[ComplexOf<T>],
+) -> f64 {
+    let mut powers: Vec<ComplexOf<T>> = weights.to_vec();
+    let mut worst = Real::<T>::zero();
+    for &f in samples {
+        let mut value = <ComplexOf<T> as Field>::from_real(Real::<T>::zero());
+        for (p, &z) in powers.iter_mut().zip(roots) {
+            value += *p;
+            *p = *p * z;
+        }
+        worst = Float::max(worst, (f - value).abs());
+    }
+    proto_f64(worst)
+}
+
+/// PROTOTYPE (issue #63). The roots, weights, path of the weights solve of
+/// the rule, and whether negative real roots are to be split; logs what
+/// every rule does.
+#[allow(clippy::type_complexity)]
+fn proto_fit<T: Scalar>(
+    rule: crate::proto_negative_roots::Rule,
+    all_roots: &[ComplexOf<T>],
+    samples: &[ComplexOf<T>],
+    eps: Real<T>,
+    workspace: &mut WeightsWorkspace<ComplexOf<T>>,
+    dimensions: Dimensions,
+    lanczos_rank: usize,
+) -> Result<(Vec<ComplexOf<T>>, Vec<ComplexOf<T>>, WeightsPath, bool), Error> {
+    use crate::proto_negative_roots::{self as proto, Rule};
+    let bound = Real::<T>::one() + Float::sqrt(eps);
+    let disk: Vec<ComplexOf<T>> = all_roots
+        .iter()
+        .copied()
+        .filter(|z| z.abs() <= bound)
+        .collect();
+    let negative: Vec<bool> = disk.iter().map(|&z| is_negative_real::<T>(z)).collect();
+    let mut solve = |roots: &[ComplexOf<T>]| -> Result<(Vec<ComplexOf<T>>, WeightsPath), Error> {
+        let path = workspace.solve(roots, samples, eps, (5 * roots.len()).max(100))?;
+        Ok((workspace.weights().to_vec(), path))
+    };
+    let select = |keep: &dyn Fn(usize) -> bool, values: &[ComplexOf<T>]| -> Vec<ComplexOf<T>> {
+        values
+            .iter()
+            .enumerate()
+            .filter(|&(i, _)| keep(i))
+            .map(|(_, &v)| v)
+            .collect()
+    };
+    let eps64 = proto_f64(eps);
+
+    // Without the log only what the rule needs is computed, so that the
+    // benchmarks show its cost.
+    if !proto::logging() {
+        let tol64 = proto_f64(restart_accuracy::<T>(eps));
+        let negative_kept = |weights: &[ComplexOf<T>], threshold: f64| -> Vec<bool> {
+            (0..disk.len())
+                .map(|i| !negative[i] || proto_f64(weights[i].abs()) >= threshold)
+                .collect()
+        };
+        match rule {
+            Rule::Baseline => unreachable!(),
+            Rule::Weight | Rule::WeightResolve => {
+                let (full_weights, full_path) = solve(&disk)?;
+                let threshold =
+                    proto::weight_factor() * if proto::weight_floor() { tol64 } else { eps64 };
+                let kept = negative_kept(&full_weights, threshold);
+                let split = (0..disk.len()).any(|i| negative[i] && kept[i]);
+                let roots = select(&|i| kept[i], &disk);
+                if rule == Rule::Weight || kept.iter().all(|&k| k) {
+                    return Ok((roots, select(&|i| kept[i], &full_weights), full_path, split));
+                }
+                let (weights, path) = solve(&roots)?;
+                return Ok((roots, weights, path, split));
+            }
+            Rule::Miss => {
+                let base_roots = select(&|i| !negative[i], &disk);
+                let (base_weights, base_path) = solve(&base_roots)?;
+                let base_residual = proto_residual::<T>(&base_roots, &base_weights, samples);
+                let tolerance = proto::miss_factor() * tol64;
+                if base_residual <= tolerance {
+                    return Ok((base_roots, base_weights, base_path, false));
+                }
+                let (full_weights, full_path) = solve(&disk)?;
+                let kept = negative_kept(&full_weights, tolerance);
+                if !(0..disk.len()).any(|i| negative[i] && kept[i]) {
+                    return Ok((base_roots, base_weights, base_path, false));
+                }
+                let roots = select(&|i| kept[i], &disk);
+                let (weights, path) = if kept.iter().all(|&k| k) {
+                    (full_weights, full_path)
+                } else {
+                    solve(&roots)?
+                };
+                if proto_residual::<T>(&roots, &weights, samples) < base_residual {
+                    return Ok((roots, weights, path, true));
+                }
+                return Ok((base_roots, base_weights, base_path, false));
+            }
+        }
+    }
+
+    // Baseline.
+    let base_roots = select(&|i| !negative[i], &disk);
+    let (base_weights, base_path) = solve(&base_roots)?;
+    let base_residual = proto_residual::<T>(&base_roots, &base_weights, samples);
+
+    // Weight: solve with every root of the disk.
+    let (full_weights, full_path) = solve(&disk)?;
+    let tol64 = proto_f64(restart_accuracy::<T>(eps));
+    let threshold = proto::weight_factor() * if proto::weight_floor() { tol64 } else { eps64 };
+    let kept: Vec<bool> = (0..disk.len())
+        .map(|i| !negative[i] || proto_f64(full_weights[i].abs()) >= threshold)
+        .collect();
+    let n_kept_negative = (0..disk.len()).filter(|&i| negative[i] && kept[i]).count();
+    let weight_roots = select(&|i| kept[i], &disk);
+    let weight_weights = select(&|i| kept[i], &full_weights);
+    let weight_residual = proto_residual::<T>(&weight_roots, &weight_weights, samples);
+
+    // Weight, solved again.
+    let all_kept = kept.iter().all(|&k| k);
+    let (resolve_weights, resolve_path) = if all_kept {
+        (weight_weights.clone(), full_path)
+    } else if n_kept_negative == 0 {
+        (base_weights.clone(), base_path)
+    } else {
+        solve(&weight_roots)?
+    };
+    let resolve_residual = proto_residual::<T>(&weight_roots, &resolve_weights, samples);
+
+    // Miss: the fit as today is off by more than the tolerance; the
+    // negative real roots whose weight exceeds the same tolerance are put
+    // back and the weights solved again.
+    let miss_tolerance = proto::miss_factor() * tol64;
+    let missed = base_residual > miss_tolerance;
+    let miss_kept: Vec<bool> = (0..disk.len())
+        .map(|i| !negative[i] || proto_f64(full_weights[i].abs()) >= miss_tolerance)
+        .collect();
+    let n_miss_negative = (0..disk.len())
+        .filter(|&i| negative[i] && miss_kept[i])
+        .count();
+    let miss_roots = select(&|i| miss_kept[i], &disk);
+    let (miss_weights, miss_path) = if !missed || n_miss_negative == 0 {
+        (base_weights.clone(), base_path)
+    } else if miss_kept.iter().all(|&k| k) {
+        (full_weights.clone(), full_path)
+    } else {
+        solve(&miss_roots)?
+    };
+    let miss_residual = if missed && n_miss_negative > 0 {
+        proto_residual::<T>(&miss_roots, &miss_weights, samples)
+    } else {
+        base_residual
+    };
+    let miss_takes_resolve = missed && n_miss_negative > 0 && miss_residual < base_residual;
+    let miss_terms = if miss_takes_resolve {
+        miss_roots.len() + n_miss_negative
+    } else {
+        base_roots.len()
+    };
+
+    if proto::logging() {
+        let path = |p: WeightsPath| match p {
+            WeightsPath::ConjugateGradient { iterations } => format!("\"cg{iterations}\""),
+            WeightsPath::Dense { rank } => format!("\"dense{rank}\""),
+        };
+        let list = |values: Vec<f64>| {
+            let items: Vec<String> = values.iter().map(|v| format!("{v:e}")).collect();
+            format!("[{}]", items.join(","))
+        };
+        // How far the fitted values of the roots that are not negative
+        // real move when the negative ones take part in the solve.
+        let weight_only_positive = select(&|i| !negative[i], &full_weights);
+        let mut moved = 0.0f64;
+        {
+            let mut p0 = base_weights.clone();
+            let mut p1 = weight_only_positive.clone();
+            for _ in 0..samples.len() {
+                let mut d = <ComplexOf<T> as Field>::from_real(Real::<T>::zero());
+                for j in 0..base_roots.len() {
+                    d += p1[j] - p0[j];
+                    p0[j] = p0[j] * base_roots[j];
+                    p1[j] = p1[j] * base_roots[j];
+                }
+                moved = moved.max(proto_f64(d.abs()));
+            }
+        }
+        let weight_change = base_weights
+            .iter()
+            .zip(&weight_only_positive)
+            .map(|(&a, &b)| proto_f64((b - a).abs()) / proto_f64(a.abs()).max(f64::MIN_POSITIVE))
+            .fold(0.0, f64::max);
+        proto::log(&format!(
+            "\"scalar\":\"{}\",\"n\":{},\"rows\":{},\"max_terms\":{},\"eps\":{:e},\"rank\":{},\
+             \"neg_roots\":{},\"neg_weights\":{},\"neg_kept\":{},\
+             \"base\":{{\"terms\":{},\"res\":{:e},\"path\":{}}},\
+             \"weight\":{{\"terms\":{},\"res\":{:e},\"path\":{}}},\
+             \"resolve\":{{\"terms\":{},\"res\":{:e},\"path\":{}}},\
+             \"missed\":{},\"miss_takes_resolve\":{},\"miss\":{{\"terms\":{},\"res\":{:e},\"path\":{}}},\
+             \"values_moved\":{:e},\"weights_moved_rel\":{:e}",
+            std::any::type_name::<T>(),
+            dimensions.n_samples,
+            dimensions.rows,
+            dimensions.max_terms,
+            eps64,
+            lanczos_rank,
+            list((0..disk.len()).filter(|&i| negative[i]).map(|i| proto_f64(disk[i].real())).collect()),
+            list((0..disk.len()).filter(|&i| negative[i]).map(|i| proto_f64(full_weights[i].abs())).collect()),
+            n_kept_negative,
+            base_roots.len(),
+            base_residual,
+            path(base_path),
+            weight_roots.len() + n_kept_negative,
+            weight_residual,
+            path(full_path),
+            weight_roots.len() + n_kept_negative,
+            resolve_residual,
+            path(resolve_path),
+            missed,
+            miss_takes_resolve,
+            miss_terms,
+            miss_residual,
+            path(if miss_takes_resolve { miss_path } else { base_path }),
+            moved,
+            weight_change,
+        ));
+    }
+
+    let split = n_kept_negative > 0;
+    Ok(match rule {
+        Rule::Baseline => (base_roots, base_weights, base_path, false),
+        Rule::Weight => (weight_roots, weight_weights, full_path, split),
+        Rule::WeightResolve => (weight_roots, resolve_weights, resolve_path, split),
+        Rule::Miss => {
+            if miss_takes_resolve {
+                (miss_roots, miss_weights, miss_path, true)
+            } else {
+                (base_roots, base_weights, base_path, false)
+            }
+        }
+    })
 }
 
 /// The generator SplitMix64 (Steele, Lea and Flood 2014).

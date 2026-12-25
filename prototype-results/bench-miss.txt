@@ -1,0 +1,33 @@
+example1_fast_esprit_sinc/256
+                        time:   [49.804 µs 49.991 µs 50.206 µs]
+                        change: [+3.2851% +3.5475% +3.8584%] (p = 0.00 < 0.05)
+example1_fast_esprit_sinc/512
+                        time:   [130.26 µs 131.44 µs 133.05 µs]
+                        change: [+3.6677% +4.6743% +5.8484%] (p = 0.00 < 0.05)
+example1_fast_esprit_sinc/1024
+                        time:   [369.95 µs 370.34 µs 370.80 µs]
+                        change: [−8.1413% −5.6991% −3.8495%] (p = 0.00 < 0.05)
+example1_fast_esprit_sinc/2048
+                        time:   [940.79 µs 943.90 µs 947.69 µs]
+                        change: [+1.0115% +2.2625% +3.2668%] (p = 0.00 < 0.05)
+example1_fast_esprit_sinc/4096
+                        time:   [2.2170 ms 2.2208 ms 2.2248 ms]
+                        change: [+1.3884% +2.4258% +3.1501%] (p = 0.00 < 0.05)
+example1_fast_esprit_sinc/8192
+                        time:   [5.3320 ms 5.3385 ms 5.3455 ms]
+                        change: [+2.7482% +3.1119% +3.4254%] (p = 0.00 < 0.05)
+example1_fast_esprit_sinc/16384
+                        time:   [12.604 ms 12.628 ms 12.659 ms]
+                        change: [+2.3451% +3.0491% +3.6921%] (p = 0.00 < 0.05)
+example1_fast_esprit_sinc/32768
+                        time:   [32.573 ms 32.890 ms 33.435 ms]
+                        change: [−9.2971% −4.1972% +0.9327%] (p = 0.17 > 0.05)
+example1_fast_esprit_sinc/65536
+                        time:   [75.503 ms 75.602 ms 75.750 ms]
+                        change: [−6.9407% −4.4109% −1.8233%] (p = 0.00 < 0.05)
+example1_fast_esprit_sinc/131072
+                        time:   [188.46 ms 191.81 ms 196.95 ms]
+                        change: [−2.2862% +0.4578% +3.3779%] (p = 0.76 > 0.05)
+example1_fast_esprit_sinc/262144
+                        time:   [410.79 ms 415.27 ms 420.18 ms]
+                        change: [−4.8758% −1.9364% +0.7024%] (p = 0.23 > 0.05)

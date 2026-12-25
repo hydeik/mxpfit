@@ -412,6 +412,8 @@ mod lanczos;
 #[cfg(test)]
 mod oracle_fits;
 mod prony;
+#[doc(hidden)]
+pub mod proto_negative_roots;
 mod quasi_cauchy_rrd;
 mod scalar;
 mod scratch;
