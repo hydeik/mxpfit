@@ -62,7 +62,8 @@ pub enum WeightsSolve {
         /// solve with the preconditioner, was accepted.
         iterations: usize,
     },
-    /// The iteration did not converge within 5 iterations and the weights
+    /// The iteration did not converge within 5 iterations, or its norms
+    /// overflowed for a term that grows over the samples, and the weights
     /// come from the dense solve: a column-pivoted QR factorization and a
     /// truncated singular value decomposition.
     Dense {
@@ -116,8 +117,13 @@ pub struct FitInfo {
 /// with at most `max_terms` Prony roots. The roots $z_j = e^{-a_j \delta}$
 /// are the eigenvalues of a matrix built from the right Lanczos vectors of
 /// the $L \times (N - L + 1)$ Hankel matrix of the samples, where $L$ is
-/// `window_len`; roots outside the unit disk are discarded. The weights are
-/// the least-squares solution of the Vandermonde system in the roots.
+/// `window_len`. The weights are the least-squares solution of the Vandermonde
+/// system in the roots.
+///
+/// A root outside the unit circle belongs to a term that grows over the
+/// samples, by the factor $|z|^{N-1}$. It is kept like any other, unless that
+/// growth exceeds `1 / MIN_POSITIVE` of the scalar, `8.5e37` in single and
+/// `4.5e307` in double precision; such a root is dropped without an error.
 ///
 /// Every root gives one term, with one exception. A negative real root of
 /// real samples has no conjugate partner, and most such roots do not belong
@@ -219,6 +225,14 @@ pub struct FitInfo {
 /// window that stops the bidiagonalization are fitted from the row space of
 /// the matrix as well: within the noise, as in the C++ version, and not
 /// with the same sum.
+///
+/// The accuracy of a fit holds on the grid. A term that grows over the
+/// samples goes on growing beyond them, whether it belongs to the samples or
+/// to their noise, so that extrapolation with such a term is worse than
+/// without.
+///
+/// Samples whose own growth exceeds the bound on that of a root (see above)
+/// lose the term that grows: the fit is an `Ok` that misses them.
 ///
 /// # Reference
 ///
@@ -693,7 +707,8 @@ impl<T: Scalar> FastEsprit<T> {
             self.lanczos.q()
         };
         self.prony_roots.compute(basis, &mut self.scratch)?;
-        self.prony_roots.retain_unit_disk(Float::sqrt(eps));
+        self.prony_roots.retain_representable_growth(samples.len());
+        self.prony_roots.discard_negative_real();
         let roots = self.prony_roots.roots();
         debug_assert!(roots.len() <= max_terms && cols >= roots.len());
 

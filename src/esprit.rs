@@ -29,10 +29,17 @@ use crate::weights_solve::WeightsWorkspace;
 /// does, but from the full singular value decomposition of the
 /// $L \times (N - L + 1)$ Hankel matrix of the samples, where $L$ is
 /// `window_len`. The number of roots is the number of singular values that
-/// are at least `eps`, up to `max_terms`; every Prony root is kept, and the
-/// weights come from a dense least-squares solve.
+/// are at least `eps`, up to `max_terms`, and the weights come from a dense
+/// least-squares solve.
 ///
-/// Every root gives one term, except that each negative real root of real
+/// Every Prony root $z$ is kept unless its growth over the samples,
+/// $|z|^{N-1}$, exceeds `1 / MIN_POSITIVE` of the scalar, `8.5e37` in single
+/// and `4.5e307` in double precision. Such a root is dropped without an
+/// error; samples that grow by more than that themselves are an `Ok` that
+/// misses them. The accuracy of a fit holds on the grid: terms that grow over
+/// the samples make extrapolation beyond the grid worse.
+///
+/// Every root kept gives one term, except that each negative real root of real
 /// samples is split into two terms with conjugate exponents and half the
 /// weight, so that the sum is real on the grid. A split root adds one term:
 /// a sum has at most `2 max_terms`. The two terms oscillate between the
@@ -157,7 +164,8 @@ impl<T: Scalar> Esprit<T> {
     ///
     /// `eps` is absolute: the fit has one Prony root for every singular value
     /// of the Hankel matrix that is at least `eps`, up to the maximum number
-    /// of terms, and is the empty sum when there is none.
+    /// of terms, without the roots whose growth exceeds the range of the
+    /// scalar (see [`Esprit`]). It is the empty sum when there is none.
     ///
     /// The exponents and weights of the sum are complex also for real
     /// samples; the terms then come in conjugate pairs or are real. A
@@ -286,6 +294,7 @@ impl<T: Scalar> Esprit<T> {
             MatRef::from_column_major_slice(&self.v[..cols * n_terms], cols, n_terms),
             &mut self.scratch,
         )?;
+        self.prony_roots.retain_representable_growth(samples.len());
         let roots = self.prony_roots.roots();
 
         //

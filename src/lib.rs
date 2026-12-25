@@ -333,6 +333,19 @@
 //!     sinc, has Prony roots outside the unit disk from about $2^{19}$
 //!     samples on, and with $2^{21}$ the fit misses the samples without a
 //!     sign of it.
+//! 13. **Prony roots outside the unit circle.** The fast method of the C++
+//!     version discards the roots with $|z| > 1 + \sqrt{\varepsilon}$, among
+//!     them modes of a short signal that grow over the samples, and its plain
+//!     method keeps every root. Both methods of the crate select the roots by
+//!     their growth over the $N$ samples: a root is kept when $|z|^{N-1}$ is
+//!     at most `1 / MIN_POSITIVE` of the scalar, `8.5e37` in single and
+//!     `4.5e307` in double precision, and dropped without an error otherwise.
+//!     The dense solve for the weights divides each column of the Vandermonde
+//!     matrix by its largest modulus, $\max(1, |z|^{N-1})$, and the weights
+//!     by the same number, so that a term that grows does not hide the others
+//!     from the truncation of the singular values. An iteration for the
+//!     weights whose norms overflow for such a term counts as not converged
+//!     (ADR 0009).
 //!
 //! Where the C++ version owes its accuracy to the order of its operations,
 //! the crate reproduces the arithmetic of the C++ build its fixtures come
@@ -418,6 +431,13 @@
 //!   (`n_samples - window_len + 1`) for samples of $M$ terms. A fit with
 //!   them is an `Ok` that misses the samples, or
 //!   [`Error::NumericalBreakdown`]; see the limits of [`FastEsprit`].
+//! - **Samples that grow beyond the range of the scalar.** A Prony root whose
+//!   growth $|z|^{N-1}$ over the $N$ samples exceeds `1 / MIN_POSITIVE` of the
+//!   scalar is dropped. Samples with such a term of their own are an `Ok`
+//!   that misses them, by [`FastEsprit`] and [`Esprit`] alike.
+//! - **Extrapolation of a fit.** The accuracy of a fit holds on the grid. A
+//!   fit can have terms that grow over the samples, from the samples or from
+//!   their noise; they make its values beyond the grid worse.
 //! - **Real scalars in a truncation.** The method takes the square roots of
 //!   the weights: a sum with a real scalar must have non-negative weights. A
 //!   real-valued sum with a negative weight, and any fit, is truncated with

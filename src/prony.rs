@@ -218,9 +218,10 @@ pub(crate) struct PronyRoots<T: Scalar> {
     eigenvalues: Vec<Complex<Real<T>>>,
     /// The Prony roots of the last computation.
     roots: Vec<ComplexOf<T>>,
-    /// All roots in the unit disk, those of `roots` and the negative real
-    /// ones that [`retain_unit_disk`](Self::retain_unit_disk) discarded, in
-    /// their order; empty when it discarded none.
+    /// The roots before
+    /// [`discard_negative_real`](Self::discard_negative_real), those of
+    /// `roots` and the negative real ones it discarded, in their order; empty
+    /// when it discarded none.
     roots_with_negative_real: Vec<ComplexOf<T>>,
 }
 
@@ -243,9 +244,9 @@ impl<T: Scalar> PronyRoots<T> {
     }
 
     /// The Prony roots together with the negative real ones that
-    /// [`retain_unit_disk`](Self::retain_unit_disk) discarded, without those
-    /// that [`discard_small_terms`](Self::discard_small_terms) discarded
-    /// again. Empty when `retain_unit_disk` discarded no negative real root.
+    /// [`discard_negative_real`](Self::discard_negative_real) discarded,
+    /// without those that [`discard_small_terms`](Self::discard_small_terms)
+    /// discarded again. Empty when `discard_negative_real` discarded none.
     pub(crate) fn roots_with_negative_real(&self) -> &[ComplexOf<T>] {
         &self.roots_with_negative_real
     }
@@ -366,19 +367,38 @@ impl<T: Scalar> PronyRoots<T> {
         Ok(())
     }
 
-    /// Keeps the Prony roots in the unit disk, $|z| \le 1 + \mathrm{tolerance}$,
-    /// in their order. For a real scalar the negative real roots are
-    /// discarded as well: their exponents have the imaginary part
-    /// $\pi / \delta$ and no conjugate partner, so their terms are not real.
-    /// Most of them do not belong to the samples. They are not lost: the
-    /// fast method puts them back when the fit without them misses the
-    /// samples (ADR 0007), see [`roots_with_negative_real`](Self::roots_with_negative_real).
+    /// Drops the Prony roots whose growth $|z|^{N-1}$ over the $N$ samples,
+    /// `n_samples`, exceeds $1 / \mathrm{MIN\_POSITIVE}$ of the scalar, and
+    /// keeps the others in their order. The bound is that of the range of the
+    /// scalar, about a quarter of its largest number, and nothing else
+    /// decides: not the modulus of a root alone, nor the accuracy of the fit
+    /// (ADR 0009). The growth is compared by its logarithm $(N-1) \ln |z|$,
+    /// which cannot overflow.
     ///
-    /// Port of `prony_roots_on_unit_disk`, which drops the negative real
-    /// roots.
-    pub(crate) fn retain_unit_disk(&mut self, tolerance: Real<T>) {
-        let bound = Real::<T>::one() + tolerance;
-        self.roots.retain(|z| z.abs() <= bound);
+    /// A departure from `prony_roots_on_unit_disk` of the oracle, which keeps
+    /// the roots with $|z| \le 1 + \sqrt{\varepsilon}$.
+    pub(crate) fn retain_representable_growth(&mut self, n_samples: usize) {
+        let last = real_of::<T>((n_samples - 1) as f64);
+        let bound = -Float::ln(Real::<T>::min_positive_value());
+        self.roots.retain(|z| {
+            // A product that is NaN keeps the root: that of a zero root and a
+            // single sample, whose exponent is a breakdown and not a term to
+            // leave out in silence.
+            let exceeds = last * Float::ln(z.abs()) > bound;
+            !exceeds
+        });
+    }
+
+    /// Discards the negative real roots of real samples: their exponents have
+    /// the imaginary part $\pi / \delta$ and no conjugate partner, so their
+    /// terms are not real. Does nothing for a complex scalar. Most of these
+    /// roots do not belong to the samples. They are not lost: the fast method
+    /// puts them back when the fit without them misses the samples
+    /// (ADR 0007), see
+    /// [`roots_with_negative_real`](Self::roots_with_negative_real).
+    ///
+    /// Port of the part of `prony_roots_on_unit_disk` that drops these roots.
+    pub(crate) fn discard_negative_real(&mut self) {
         self.roots_with_negative_real.clear();
         if T::IS_REAL && self.roots.iter().any(|&z| is_negative_real::<T>(z)) {
             self.roots_with_negative_real.extend_from_slice(&self.roots);
@@ -548,6 +568,59 @@ pub(crate) fn real_of<T: Scalar>(value: f64) -> Real<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::{C64, TestScalar};
+
+    /// The bound on the growth of a root is `1 / MIN_POSITIVE` of the scalar,
+    /// for every number of samples and every angle of the root; the angles
+    /// include that of a negative real root, which is not discarded here.
+    fn roots_are_kept_up_to_the_growth_the_scalar_can_hold<T: TestScalar>() {
+        let ln_bound = -T::real_to_f64(Real::<T>::min_positive_value()).ln();
+        for n_samples in [2, 64, 4096] {
+            // The logarithm of the growth, relative to that of the bound.
+            let root = |ratio: f64, angle: f64| {
+                let modulus = (ratio * ln_bound / (n_samples - 1) as f64).exp();
+                let z = C64::from_polar(modulus, angle);
+                <ComplexOf<T> as Field>::from_re_im(T::real_from_f64(z.re), T::real_from_f64(z.im))
+            };
+            for angle in [0.0, 0.7, std::f64::consts::PI] {
+                let kept = [root(-3.0, angle), root(0.0, angle), root(0.99, angle)];
+                let mut prony_roots = PronyRoots::<T>::new();
+                prony_roots.roots = vec![kept[0], root(1.01, angle), kept[1], kept[2]];
+
+                prony_roots.retain_representable_growth(n_samples);
+
+                assert_eq!(
+                    prony_roots.roots(),
+                    kept,
+                    "{}: {n_samples} samples, angle {angle}",
+                    T::TAG
+                );
+            }
+        }
+    }
+
+    /// A root that is zero does not grow. It is kept for any number of
+    /// samples, so that the sum formed from it reports the breakdown.
+    #[test]
+    fn a_zero_root_is_kept() {
+        let zero = Complex::new(0.0, 0.0);
+        for n_samples in [1, 2, 64] {
+            let mut prony_roots = PronyRoots::<Complex<f64>>::new();
+            prony_roots.roots = vec![zero];
+
+            prony_roots.retain_representable_growth(n_samples);
+
+            assert_eq!(prony_roots.roots(), [zero], "{n_samples} samples");
+        }
+    }
+
+    #[test]
+    fn roots_are_kept_up_to_the_growth_the_scalar_can_hold_in_all_scalars() {
+        roots_are_kept_up_to_the_growth_the_scalar_can_hold::<f32>();
+        roots_are_kept_up_to_the_growth_the_scalar_can_hold::<Complex<f32>>();
+        roots_are_kept_up_to_the_growth_the_scalar_can_hold::<f64>();
+        roots_are_kept_up_to_the_growth_the_scalar_can_hold::<Complex<f64>>();
+    }
 
     /// The eigenvalue solve reports a failure instead of returning: this is
     /// what a fit maps to `Error::NoConvergence` at the stage of the Prony

@@ -9,17 +9,19 @@
 //!   $V^H V$, which is computed in $O(n^2)$ operations from the roots alone
 //!   (Algorithm C of Demeure 1989);
 //! - the dense solve, taken when the iteration does not converge: a
-//!   column-pivoted QR factorization of $V$, then the singular value
-//!   decomposition of the triangular factor, truncated by the rule of
-//!   Eigen's `SVDBase::rank()`.
+//!   column-pivoted QR factorization of $V$ with its columns scaled to the
+//!   largest modulus one (ADR 0009), then the singular value decomposition of
+//!   the triangular factor, truncated by the rule of Eigen's
+//!   `SVDBase::rank()`.
 //!
 //! The Vandermonde matrix, the factorization of the Gramian and the
 //! iteration are ports of `vandermonde_matrix.hpp`,
 //! `vandermonde_least_squares.hpp` and Eigen's
-//! `LeastSquaresConjugateGradient`. There are two departures from the oracle:
-//! the dense solve, for which the oracle uses Eigen's Jacobi SVD, and the
-//! precision of the factorization, which is double precision for the single
-//! precision scalars as well (ADR 0008).
+//! `LeastSquaresConjugateGradient`. There are three departures from the
+//! oracle: the dense solve, for which the oracle uses Eigen's Jacobi SVD of
+//! the matrix as it is; the precision of the factorization, which is double
+//! precision for the single precision scalars as well (ADR 0008); and an
+//! iteration whose norms overflow, which counts as not converged (ADR 0009).
 //!
 //! The kernel is generic over the four scalars. The Prony roots are complex
 //! also for real samples, so a fit calls it in the complex type, with the
@@ -417,15 +419,18 @@ struct IterationWork<T> {
 
 /// The matrices and vectors of the dense solve.
 #[derive(Debug)]
-struct DenseWork<T> {
-    /// The Vandermonde matrix `V`, then its factorization `V P = Q R`:
-    /// `R` in the upper triangle, the Householder vectors of `Q` below it.
+struct DenseWork<T: Scalar> {
+    /// The Vandermonde matrix with its columns scaled, `V C^{-1}`, then its
+    /// factorization `V C^{-1} P = Q R`: `R` in the upper triangle, the
+    /// Householder vectors of `Q` below it.
     /// `m x n`, column-major, as every matrix here.
     qr: Vec<T>,
+    /// The diagonal of `C`: the largest modulus of each column of `V`.
+    column_scales: Vec<Real<T>>,
     /// The block reflector coefficients of `Q`.
     q_coeff: Vec<T>,
-    /// The column permutation `P`: column `j` of `V P` is column `perm[j]`
-    /// of `V`.
+    /// The column permutation `P`: column `j` of `V C^{-1} P` is column
+    /// `perm[j]` of `V C^{-1}`.
     perm: Vec<usize>,
     /// Its inverse.
     perm_inv: Vec<usize>,
@@ -462,6 +467,7 @@ impl<T: Scalar> WeightsWorkspace<T> {
             },
             dense: DenseWork {
                 qr: Vec::new(),
+                column_scales: Vec::new(),
                 q_coeff: Vec::new(),
                 perm: Vec::new(),
                 perm_inv: Vec::new(),
@@ -619,7 +625,9 @@ fn real_dot<T: Scalar>(a: &[T], b: &[T]) -> Real<T> {
 ///
 /// Port of Eigen's `least_square_conjugate_gradient` and of the verdict of
 /// `LeastSquaresConjugateGradient`: converged when the error estimate is at
-/// most `tolerance`, so that an estimate that is NaN counts as a failure.
+/// most `tolerance`, so that an estimate that is NaN counts as a failure. So
+/// does a squared norm of `A^H rhs` that overflows, for which Eigen takes the
+/// first finite residual for convergence (ADR 0009).
 #[allow(clippy::too_many_arguments)]
 fn cgls<T: Scalar, A: BiLinOp<T>>(
     a: &A,
@@ -676,6 +684,14 @@ fn cgls<T: Scalar, A: BiLinOp<T>>(
             converged: true,
         };
     }
+    // Overflow, as with a root of a large growth: every finite residual
+    // would pass the test against a threshold that is infinite.
+    if !Float::is_finite(rhs_norm2) {
+        return IterationOutcome {
+            iterations: 0,
+            converged: false,
+        };
+    }
     let threshold = tolerance * tolerance * rhs_norm2;
     let mut residual_norm2 = rhs_norm2;
     let mut iterations = 0;
@@ -723,12 +739,20 @@ fn cgls<T: Scalar, A: BiLinOp<T>>(
 }
 
 /// The dense solve for the weights in the storage `work`: the
-/// column-pivoted QR factorization `V P = Q R` of the Vandermonde matrix,
-/// then the singular value decomposition of the triangular factor `R`, of
-/// which the singular values below `max(n eps s_max, min)` are dropped (the
-/// rule of Eigen's `SVDBase::rank()`; `min` is the smallest positive normal
-/// number). The solution is written to `weights` and the number of singular
-/// values retained is returned.
+/// column-pivoted QR factorization `V C^{-1} P = Q R` of the Vandermonde
+/// matrix with its columns scaled, then the singular value decomposition of
+/// the triangular factor `R`, of which the singular values below
+/// `max(n eps s_max, min)` are dropped (the rule of Eigen's
+/// `SVDBase::rank()`; `min` is the smallest positive normal number). The
+/// solution is written to `weights` and the number of singular values
+/// retained is returned.
+///
+/// The diagonal matrix `C` holds the largest modulus of each column of `V`,
+/// `max(1, |z|^(m-1))`, and the weights are divided by it at the end. The
+/// column of a root outside the unit circle would otherwise hide the others
+/// from the truncation of the singular values, or its square would overflow
+/// (ADR 0009). The columns that do not grow are those of `V`.
+/// The caller has dropped the roots whose column overflows itself.
 ///
 /// The pivoted QR factorization in front is what gives the small singular
 /// values to high relative accuracy; see ADR 0004. Fails with
@@ -751,6 +775,7 @@ fn dense_solve_in<T: Scalar>(
     }
     let DenseWork {
         qr,
+        column_scales,
         q_coeff,
         perm,
         perm_inv,
@@ -763,7 +788,10 @@ fn dense_solve_in<T: Scalar>(
     } = work;
 
     // The matrix, by running powers as `VandermondeMatrix::toDenseMatrix`.
+    // The moduli of a column are monotonic: the largest is the first, which
+    // is one, or the last.
     refill(qr, m * n, zero);
+    column_scales.clear();
     for (column, &z) in qr.chunks_exact_mut(m).zip(roots) {
         let mut power = T::one_impl();
         column[0] = power;
@@ -771,9 +799,17 @@ fn dense_solve_in<T: Scalar>(
             power *= z;
             *entry = power;
         }
+        let one = <Real<T> as num_traits::One>::one();
+        let largest = Float::max(one, power.abs());
+        if largest > one {
+            for entry in column.iter_mut() {
+                *entry = entry.div_real(largest);
+            }
+        }
+        column_scales.push(largest);
     }
 
-    // V P = Q R
+    // V C^-1 P = Q R
     let block_size = householder::recommended_block_size::<T>(m, n);
     refill(q_coeff, block_size * size, zero);
     refill(perm, n, 0);
@@ -847,8 +883,9 @@ fn dense_solve_in<T: Scalar>(
         rank -= 1;
     }
 
-    // y = W_r S_r^{-1} U_r^H c, then the columns back in their order:
-    // column j of `V P` is column `perm[j]` of `V`.
+    // y = W_r S_r^{-1} U_r^H c, then the columns back in their order,
+    // column j of `V C^-1 P` being column `perm[j]` of `V C^-1`, and the
+    // weights of the columns of `V`.
     refill(y, n, zero);
     for k in 0..rank {
         let mut t = zero;
@@ -861,7 +898,7 @@ fn dense_solve_in<T: Scalar>(
         }
     }
     for (j, &yj) in y.iter().enumerate() {
-        weights[perm[j]] = yj;
+        weights[perm[j]] = yj.div_real(column_scales[perm[j]]);
     }
     Ok(rank)
 }
@@ -1327,6 +1364,89 @@ mod tests {
     #[test]
     fn the_dense_solve_recovers_known_weights_in_all_scalars() {
         in_all_scalars!(the_dense_solve_recovers_known_weights);
+    }
+
+    /// The samples of the sum with [`known_weights`], the first of which is
+    /// divided by `growth`, the growth of the first root over the samples.
+    fn samples_of_a_growing_term<T: TestScalar>(rows: usize, roots: &[T], growth: f64) -> Vec<T> {
+        let mut weights = to_c64(&known_weights::<T>(roots.len()));
+        weights[0] /= growth;
+        let values = fitted_values(rows, &to_c64(roots), &weights);
+        values.iter().map(|&z| T::from_c64(z)).collect()
+    }
+
+    /// A growing term does not hide the others from the dense solve, up to
+    /// the bound on the growth of a Prony root (ADR 0009). With the columns
+    /// of the Vandermonde matrix as they are, the truncation of the singular
+    /// values drops the terms that do not grow, or the squares of the column
+    /// overflow.
+    fn the_dense_solve_fits_samples_with_a_growing_term<T: TestScalar>() {
+        let rows = 4096;
+        for growth in [1e8, 1e16, 1e25, 1e35] {
+            let radius = f64::powf(growth, 1.0 / (rows - 1) as f64);
+            let polar = |r: f64, phi: f64| T::from_parts(r * phi.cos(), r * phi.sin());
+            // Real roots for a real scalar.
+            let roots: Vec<T> = if T::IS_REAL {
+                [radius, 0.9999, -0.9995, 0.99, -0.9]
+                    .iter()
+                    .map(|&z| T::from_parts(z, 0.0))
+                    .collect()
+            } else {
+                vec![
+                    polar(radius, 0.3),
+                    polar(1.0, 0.7),
+                    polar(1.0, -0.7),
+                    polar(0.9995, 1.9),
+                    polar(0.99, 0.0),
+                ]
+            };
+            let rhs = samples_of_a_growing_term(rows, &roots, growth);
+
+            let solution = dense_solve(&roots, &rhs).unwrap();
+
+            let what = format!("{}, growth {growth:e}", T::TAG);
+            assert_eq!(solution.rank, roots.len(), "{what}");
+            let fitted = fitted_values(rows, &to_c64(&roots), &to_c64(&solution.weights));
+            let largest = rhs.iter().map(|b| b.to_c64().norm()).fold(0.0, f64::max);
+            let error = fitted
+                .iter()
+                .zip(&rhs)
+                .map(|(a, b)| (a - b.to_c64()).norm())
+                .fold(0.0, f64::max)
+                / largest;
+            // Largest errors measured: 3.3e-6 and 6.9e-14.
+            let bound = if T::EPSILON > 1e-10 { 1.3e-5 } else { 2.8e-13 };
+            assert!(error < bound, "{what}: error {error:e}");
+        }
+    }
+
+    #[test]
+    fn the_dense_solve_fits_samples_with_a_growing_term_in_all_scalars() {
+        in_all_scalars!(the_dense_solve_fits_samples_with_a_growing_term);
+    }
+
+    /// Where the squared norm of `V^H b` overflows, but not that of the
+    /// residual after the first step, the error estimate is zero whatever the
+    /// step did. That is no convergence (ADR 0009): the dense solve follows.
+    fn an_iteration_whose_norms_overflow_has_not_converged<T: TestScalar>() {
+        let rows = 64;
+        // Above the square root of the largest number, by a little.
+        let growth = if T::EPSILON > 1e-10 { 1e20 } else { 1e155 };
+        let radius = f64::powf(growth, 1.0 / (rows - 1) as f64);
+        let roots: Vec<T> = [radius, 0.9, -0.5]
+            .iter()
+            .map(|&z| T::from_parts(z, 0.0))
+            .collect();
+        let rhs = samples_of_a_growing_term(rows, &roots, growth);
+
+        let solution = solve_weights(&roots, &rhs, tolerance::<T>(), 5).unwrap();
+
+        assert_eq!(solution.path, WeightsPath::Dense { rank: 3 }, "{}", T::TAG);
+    }
+
+    #[test]
+    fn an_iteration_whose_norms_overflow_has_not_converged_in_all_scalars() {
+        in_all_scalars!(an_iteration_whose_norms_overflow_has_not_converged);
     }
 
     fn a_repeated_solve_in_one_workspace_allocates_nothing<T: TestScalar>() {

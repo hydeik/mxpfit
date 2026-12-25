@@ -136,6 +136,9 @@ for_all_scalars!(
     subnormal_samples_are_fitted,
     a_spurious_negative_real_root_stays_discarded,
     a_negative_real_root_whose_term_grows_is_put_back_by_its_largest_value,
+    a_growing_mode_of_a_short_signal_is_kept_by_both_methods,
+    a_growing_negative_real_root_of_a_short_signal_is_kept_by_both_methods,
+    a_mode_whose_growth_exceeds_the_range_of_the_scalar_is_dropped_without_an_error,
     weights_that_overflow_when_scaled_back_are_a_breakdown,
     weights_in_the_range_of_the_scalar_are_returned_whatever_the_grid,
 );
@@ -1540,8 +1543,8 @@ fn a_small_negative_real_root_stays_discarded_next_to_one_put_back<T: Sample>() 
     assert!(error <= threshold, "error {error:e}");
 }
 
-/// A Prony root just outside the unit circle, which a fit of a low accuracy
-/// keeps: the weight of the term `(-1.007)^k` is below the threshold of a
+/// A Prony root just outside the unit circle, whose term grows over the
+/// samples: the weight of the term `(-1.007)^k` is below the threshold of a
 /// miss, its last value is the largest sample.
 fn a_negative_real_root_whose_term_grows_is_put_back_by_its_largest_value<T: Sample>() {
     let n = 1024;
@@ -1563,6 +1566,131 @@ fn a_negative_real_root_whose_term_grows_is_put_back_by_its_largest_value<T: Sam
     assert_eq!(split_roots, usize::from(!T::COMPLEX));
     let error = relative_error(&T::widen(sum), &samples);
     assert!(error <= 100.0 * accuracy, "error {error:e}");
+}
+
+/// `n` samples of the mode `c z^k` with `|z|^(n-1) = growth` and the largest
+/// modulus one, at the angle `angle`, beside those of `others`, each
+/// `(c, r, phi)`. Real for a real scalar.
+fn growing_samples<T: Sample>(
+    n: usize,
+    growth: f64,
+    angle: f64,
+    others: &[(f64, f64, f64)],
+) -> Vec<T> {
+    let last = (n - 1) as f64;
+    (0..n)
+        .map(|k| {
+            let k = k as f64;
+            let mut value = C64::from_polar(growth.powf(k / last - 1.0), angle * k);
+            for &(c, r, phi) in others {
+                value += C64::from_polar(c * r.powf(k), phi * k);
+            }
+            T::of(value.re, value.im)
+        })
+        .collect()
+}
+
+/// The fits of `samples` on [`unit_grid`] by both methods, with half the
+/// samples as window.
+fn fits_by_both_methods<T: Sample>(
+    samples: &[T],
+    max_terms: usize,
+    accuracy: f64,
+) -> [(&'static str, Wide); 2] {
+    let n = samples.len();
+    let (grid, accuracy) = (unit_grid::<T>(), T::real_of(accuracy));
+    let fast = FastEsprit::<T>::new(n, n / 2, max_terms)
+        .unwrap()
+        .fit(samples, grid, accuracy);
+    let plain = Esprit::<T>::new(n, n / 2, max_terms)
+        .unwrap()
+        .fit(samples, grid, accuracy);
+    [
+        ("FastEsprit", T::widen(fast.unwrap())),
+        ("Esprit", T::widen(plain.unwrap())),
+    ]
+}
+
+/// The number of terms of `sum` whose growth over `n` samples is `growth`,
+/// up to a tenth of its logarithm.
+fn terms_of_growth(sum: &Wide, n: usize, growth: f64) -> usize {
+    let expected = growth.ln();
+    sum.exponents
+        .iter()
+        .filter(|a| (-a.re * (n - 1) as f64 - expected).abs() < 0.1 * expected)
+        .count()
+}
+
+/// A mode of the signal is kept however far its Prony root is outside the
+/// unit circle: what counts is its growth over the samples (ADR 0009). The
+/// bound `1 + sqrt(eps)` on the modulus discarded the growing mode in each
+/// of these fits by the fast method.
+fn a_growing_mode_of_a_short_signal_is_kept_by_both_methods<T: Sample>() {
+    for (n, growth) in [(64, 1.0e1), (64, 1.0e6), (256, 1.0e3), (1024, 1.0e6)] {
+        let decaying = (-5.0 / (n - 1) as f64).exp();
+        let others = [(0.5, 1.0, 0.7), (1.0, decaying, 0.0)];
+        let samples = growing_samples::<T>(n, growth, 0.3, &others);
+
+        for (method, sum) in fits_by_both_methods(&samples, 10, 1.0e-4) {
+            let what = format!("{method}, {n} samples, growth {growth:e}");
+            let growing = terms_of_growth(&sum, n, growth);
+            assert_eq!(growing, if T::COMPLEX { 1 } else { 2 }, "{what}: {sum:?}");
+            let error = relative_error(&sum, &samples);
+            // Largest errors measured: 1.1e-4 and 3.2e-13, with 1024 samples.
+            let bound = if T::SINGLE { 4.4e-4 } else { 1.3e-12 };
+            assert!(error <= bound, "{what}: error {error:e}");
+        }
+    }
+}
+
+/// The same with a negative real root, which real samples need split into
+/// two terms: the fast method puts it back after the fit without it, by the
+/// criteria of ADR 0007.
+fn a_growing_negative_real_root_of_a_short_signal_is_kept_by_both_methods<T: Sample>() {
+    use std::f64::consts::PI;
+    let n = 64;
+    for growth in [1.0e1, 1.0e6] {
+        let samples = growing_samples::<T>(n, growth, PI, &[(0.5, 1.0, 0.7)]);
+
+        for (method, sum) in fits_by_both_methods(&samples, 10, 1.0e-4) {
+            let what = format!("{method}, growth {growth:e}");
+            let growing = terms_of_growth(&sum, n, growth);
+            assert_eq!(growing, if T::COMPLEX { 1 } else { 2 }, "{what}: {sum:?}");
+            let error = relative_error(&sum, &samples);
+            // Largest errors measured: 1.1e-5 and 6.0e-14.
+            let bound = if T::SINGLE { 4.4e-5 } else { 2.4e-13 };
+            assert!(error <= bound, "{what}: error {error:e}");
+        }
+    }
+}
+
+/// Samples whose own growth is far above the bound `1 / MIN_POSITIVE`: the
+/// root of the growing mode is dropped, and the fit is an `Ok`
+/// with the other mode that misses the samples.
+fn a_mode_whose_growth_exceeds_the_range_of_the_scalar_is_dropped_without_an_error<T: Sample>() {
+    let n = 256;
+    // Its logarithm to the base ten; the growth exceeds double precision.
+    let exponent = if T::SINGLE { 42.0 } else { 340.0 };
+    let last = (n - 1) as f64;
+    let samples: Vec<T> = (0..n)
+        .map(|k| {
+            let k = k as f64;
+            let growing = C64::from_polar(10f64.powf(exponent * (k / last - 1.0)), 0.3 * k);
+            let value = growing + C64::from_polar(0.5, 0.7 * k);
+            T::of(value.re, value.im)
+        })
+        .collect();
+
+    for (method, sum) in fits_by_both_methods(&samples, 10, eps::<T>()) {
+        assert!(sum.len() > 0, "{method}");
+        let largest_growth = (sum.exponents.iter())
+            .map(|a| -a.re * last / 10f64.ln())
+            .fold(f64::MIN, f64::max);
+        assert!(largest_growth < 0.9 * exponent, "{method}: {sum:?}");
+        // Measured: 0.62 to 0.90.
+        let error = relative_error(&sum, &samples);
+        assert!((0.1..1.5).contains(&error), "{method}: error {error:e}");
+    }
 }
 
 /// A fit with a root put back and split, of samples times a power of two and
