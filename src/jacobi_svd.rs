@@ -133,6 +133,9 @@ fn run_sweeps<T: Scalar>(
     let zero = <Real<T> as Zero>::zero();
     let one = <Real<T> as One>::one();
     let max_sweeps = n * n.saturating_sub(1) / 2;
+    // DIAGNOSTIC ONLY (issue #58, not to be merged).
+    #[cfg(test)]
+    let max_sweeps = max_sweeps.min(DIAG_SWEEP_LIMIT.load(std::sync::atomic::Ordering::Relaxed));
 
     // Initialize the right singular vectors.
     if let Some(v) = &mut v {
@@ -451,6 +454,13 @@ fn as_slice<T: Scalar>(col: ColMut<'_, T>) -> &mut [T] {
         .expect("the matrix is stored column by column with unit row stride")
         .as_slice_mut()
 }
+
+// DIAGNOSTIC ONLY (issue #58, not to be merged).
+#[cfg(test)]
+static DIAG_SWEEP_LIMIT: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(usize::MAX);
+#[cfg(all(test, target_arch = "x86_64"))]
+mod diag;
 
 #[cfg(test)]
 mod tests {

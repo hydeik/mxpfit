@@ -1,0 +1,37 @@
+# DIAGNOSTIC ONLY (issue #58), not to be merged. Runs on a push to its own
+# branch only. Several jobs, because the processor of a runner cannot be chosen.
+name: Diagnose the upper vector state
+
+on:
+  push:
+    branches: [diag/58-upper-vector-state]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  MXPFIT_REQUIRE_FIXTURES: 1
+
+jobs:
+  measure:
+    name: Runner ${{ matrix.replica }}
+    strategy:
+      fail-fast: false
+      matrix:
+        replica: [1, 2, 3, 4, 5, 6, 7, 8]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: lscpu | grep 'Model name'
+      - run: cargo test --locked --lib --no-run
+      - name: Measure
+        run: cargo test --locked --lib -- --exact --ignored --nocapture --test-threads 1 jacobi_svd::diag::upper_vector_state
+      - name: Upper-state instructions in the test binary
+        run: |
+          bin=$(find target -type f -perm -u+x -name 'mxpfit-*' | head -1)
+          objdump -d --no-show-raw-insn "$bin" > /tmp/dis.txt
+          echo "zmm instructions: $(grep -c zmm /tmp/dis.txt), vzeroupper: $(grep -c vzeroupper /tmp/dis.txt)"
+          awk '/^[0-9a-f]+ <.*>:$/ { name = $2 } /vzeroupper/ { count[name]++ } END { for (n in count) print count[n], n }' /tmp/dis.txt | grep -i gemm | head -20 || true
