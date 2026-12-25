@@ -73,7 +73,7 @@ pub enum WeightsSolve {
 }
 
 /// What the last fit of a [`FastEsprit`] did; see [`FastEsprit::last_fit`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct FitInfo {
     /// The Lanczos rank: the number of steps the partial Lanczos
@@ -105,6 +105,29 @@ pub struct FitInfo {
     /// with the imaginary parts $\pm \pi / \delta$ of their exponents; the
     /// accuracy of the fit holds on the grid only.
     pub split_roots: usize,
+    /// The residual of the sum returned: the largest modulus of the
+    /// difference between the samples and the sum on the grid, relative to
+    /// the largest modulus of a sample,
+    ///
+    /// $$ \max_k \Bigl| f_k - \sum_j w_j \\, e^{-a_j (x_0 + k \delta)} \Bigr|
+    ///    \Big/ \max_k |f_k| . $$
+    ///
+    /// - It is 0 for samples that are all zero.
+    /// - It is 1 for the empty sum of samples that are not, as with
+    ///   `eps >= 1`.
+    /// - It is `f64::INFINITY` when it is not finite: the exponents and
+    ///   weights of the sum are finite, and its values overflow on the grid.
+    ///
+    /// The solver does not act on it: a fit that misses the samples is an
+    /// `Ok`, and what residual is acceptable depends on the noise in the
+    /// samples, which only the caller knows.
+    ///
+    /// The residual is computed in the scalar of the fit, from the Prony
+    /// roots, and carries rounding errors itself. In single precision it
+    /// mostly agrees with the true one within a few percent, but was seen up
+    /// to 2.8 times too small for long signals. It tells a miss from a fit;
+    /// it is not a bound on the error.
+    pub residual: f64,
 }
 
 /// The fast ESPRIT method for a fixed number of samples.
@@ -173,9 +196,8 @@ pub struct FitInfo {
 /// root, and so does the fast method with the same samples in a complex
 /// scalar. A miss can remain as well, where the roots put back do not
 /// improve the fit enough; the fit without them is returned then. A fit
-/// reports neither the roots that stay discarded nor a miss that remains: a
-/// caller who needs to know evaluates the sum on the grid. The C++ version
-/// never puts a root back.
+/// does not report the roots that stay discarded, but [`FitInfo::residual`]
+/// shows what the sum misses. The C++ version never puts a root back.
 ///
 /// The two terms of a split root oscillate between the points of the grid.
 /// They fit the samples on the grid and say nothing about the function
@@ -232,7 +254,30 @@ pub struct FitInfo {
 /// without.
 ///
 /// Samples whose own growth exceeds the bound on that of a root (see above)
-/// lose the term that grows: the fit is an `Ok` that misses them.
+/// lose the term that grows: the fit is an `Ok` that misses them, with a
+/// [`FitInfo::residual`] that shows it.
+///
+/// # Accuracy in single precision
+///
+/// The error of a fit in `f32` or `Complex<f32>` grows with the number of
+/// samples $N$, by the rounding errors of the Lanczos vectors and of the
+/// Prony roots, and can exceed `eps` by far. There is no size up to which
+/// such a fit is guaranteed to be accurate: look at [`FitInfo::residual`].
+/// Fit in double precision for $N$ above about $2^{14}$ or `eps` below
+/// `1e-4`.
+///
+/// Errors measured on arm64, relative to the largest sample, with
+/// `window_len = N / 2`; for the modes with noise the median of several
+/// draws of the noise:
+///
+/// | samples | scalar | $N = 2^{14}$ | $N = 2^{16}$ | $N = 2^{18}$ |
+/// |---|---|---|---|---|
+/// | $x^2 e^{-x^2/2}$ on $[0, 20)$, `eps = 1e-5` | `f32` | `1.4e-4` | `1.7e-4` | `1.1e-3` |
+/// | | `f64` | `2.7e-5` | `3.0e-5` | `3.6e-5` |
+/// | undamped modes with noise of `4.7e-3`, `eps = 1e-5` | `f32` | `5.5e-3` | `1.3e-2` | `2.6e-2` |
+/// | | `f64` | `4.8e-3` | `4.8e-3` | `4.7e-3` |
+/// | $\sin(x) / x$ with spacing $1/16$, `eps = 1e-4` | `f32` | `8.6e-5` | `2.0e-5` | `2.5e-5` |
+/// | | `f64` | `8.5e-5` | `1.8e-5` | `2.5e-5` |
 ///
 /// # Reference
 ///
@@ -495,13 +540,31 @@ impl<T: Scalar> FastEsprit<T> {
     /// - [`Error::NonFinite`] when a sample is NaN or infinite, with the
     ///   index of the first;
     /// - [`Error::NoConvergence`] when the eigenvalue solve for the Prony
-    ///   roots, or a singular value decomposition, does not converge;
-    /// - [`Error::NumericalBreakdown`] when an exponent or a weight of the
-    ///   result is not finite; a weight also when it leaves the range of
-    ///   the scalar as it is scaled back to the size of the samples or
-    ///   shifted by `grid.x0`. So it is for a fit with negative real roots
-    ///   put back: the fit without them, which misses the samples, is not
-    ///   returned in its place.
+    ///   roots, or a singular value decomposition, does not converge. At the
+    ///   stage [`Stage::Weights`] this is not expected for finite samples,
+    ///   and not guaranteed against, the decomposition being iterative;
+    /// - [`Error::NumericalBreakdown`] when an exponent or a weight is not
+    ///   finite, so that there is no sum to return.
+    ///
+    /// A fit of finite samples is never an error because it is poor: a sum
+    /// that misses the samples is an `Ok`, and [`FitInfo::residual`] tells.
+    ///
+    /// The known causes of [`Error::NumericalBreakdown`], and what to do:
+    ///
+    /// - At the stage [`Stage::PronyRoots`], the Hankel matrix has too few
+    ///   columns, as with `window_len = n_samples`, or the samples are
+    ///   concentrated in the last one, as `[0, 0, 1]`. Use a shorter window,
+    ///   which gives more columns, and look at the end of the samples.
+    /// - At the same stage, a Prony root is exactly zero, and its exponent
+    ///   infinite. Samples that are zero but for the first, as `[1, 0, 0]`,
+    ///   can have such a root.
+    /// - At the stage [`Stage::Weights`], a weight leaves the range of the
+    ///   scalar as it is scaled back to the size of the samples or shifted
+    ///   by `grid.x0`: the samples are close to the largest number of the
+    ///   scalar, or `grid.x0` is large. Use smaller samples, an origin of
+    ///   $x$ close to the grid, so that `grid.x0` is small, or `f64`. So it
+    ///   is for a fit with negative real roots put back: the fit without
+    ///   them, which misses the samples, is not returned in its place.
     ///
     /// The solver stays usable after an error.
     pub fn fit(
@@ -563,11 +626,17 @@ impl<T: Scalar> FastEsprit<T> {
         let prony_breakdown = Error::NumericalBreakdown {
             stage: Stage::PronyRoots,
         };
+        // The empty sum misses every sample by the sample itself.
         let empty = |lanczos_rank: usize| FitInfo {
             lanczos_rank,
             capped: false,
             weights_solve: WeightsSolve::Iterative { iterations: 0 },
             split_roots: 0,
+            residual: if samples.iter().all(|&x| x == T::zero_impl()) {
+                0.0
+            } else {
+                1.0
+            },
         };
         if eps >= Real::<T>::one() {
             // The zero function is within `eps` of the samples, relative to
@@ -597,13 +666,13 @@ impl<T: Scalar> FastEsprit<T> {
         self.scaled_samples.clear();
         self.scaled_samples
             .extend(samples.iter().map(|x| x.scalbn(-power)));
-        let samples = &self.scaled_samples[..];
+        let scaled_samples = &self.scaled_samples[..];
 
         //
         // Partial Lanczos bidiagonalization of the Hankel matrix, H = P B Q^H.
         //
         let stack = self.scratch.stack(self.hankel.set_coeffs_scratch());
-        self.hankel.set_coeffs(samples, stack);
+        self.hankel.set_coeffs(scaled_samples, stack);
         let stack = self
             .scratch
             .stack(PartialLanczosBidiagonalization::<T>::compute_scratch(
@@ -717,7 +786,7 @@ impl<T: Scalar> FastEsprit<T> {
         //
         self.complex_samples.clear();
         self.complex_samples
-            .extend(samples.iter().map(|&x| to_complex(x)));
+            .extend(scaled_samples.iter().map(|&x| to_complex(x)));
         let path = self
             .weights
             .solve(roots, &self.complex_samples, eps, MAX_WEIGHTS_ITERATIONS)?;
@@ -727,14 +796,20 @@ impl<T: Scalar> FastEsprit<T> {
         // samples have such a root, the fit misses them, and the fit with
         // the roots put back and split takes its place (ADR 0007).
         //
-        let refit = self.refit_after_a_miss(eps);
-        let (roots, path, split_roots) = match refit {
-            Some(Refit { path, split_roots }) => (
+        let largest_residual = self.weights.largest_residual(roots, &self.complex_samples);
+        let refit = largest_residual.and_then(|residual| self.refit_after_a_miss(eps, residual));
+        let (roots, path, split_roots, largest_residual) = match refit {
+            Some(Refit {
+                path,
+                split_roots,
+                largest_residual,
+            }) => (
                 self.prony_roots.roots_with_negative_real(),
                 path,
                 split_roots,
+                Some(largest_residual),
             ),
-            None => (self.prony_roots.roots(), path, 0),
+            None => (self.prony_roots.roots(), path, 0, largest_residual),
         };
 
         // The weights are scaled back to the samples as they were given.
@@ -755,27 +830,25 @@ impl<T: Scalar> FastEsprit<T> {
                 WeightsPath::Dense { rank } => WeightsSolve::Dense { rank },
             },
             split_roots,
+            residual: relative_residual(largest_residual, &self.scaled_samples),
         });
         Ok(sum)
     }
 
     /// Puts the negative real Prony roots that were discarded back when the
-    /// fit without them, whose weights were solved for last, is a miss
-    /// (ADR 0007). The residuals and the terms are those of the scaled
-    /// samples.
+    /// fit without them, whose weights were solved for last and whose largest
+    /// residual is `residual`, is a miss (ADR 0007). The residuals and the
+    /// terms are those of the scaled samples.
     ///
     /// `Some` when the fit with roots put back is taken: its roots are
     /// [`PronyRoots::roots_with_negative_real`] and its weights are left in the
     /// workspace. Otherwise the fit without them stands, and its weights are
     /// in the workspace as before; so it is when a further solve fails.
-    fn refit_after_a_miss(&mut self, eps: Real<T>) -> Option<Refit> {
+    fn refit_after_a_miss(&mut self, eps: Real<T>, residual: Real<T>) -> Option<Refit<Real<T>>> {
         if self.prony_roots.roots_with_negative_real().is_empty() {
             return None;
         }
         let threshold = real_of::<T>(MISS_FACTOR) * restart_accuracy::<T>(eps);
-        let residual = self
-            .weights
-            .largest_residual(self.prony_roots.roots(), &self.complex_samples)?;
         if residual <= threshold {
             return None;
         }
@@ -799,7 +872,7 @@ impl<T: Scalar> FastEsprit<T> {
         eps: Real<T>,
         threshold: Real<T>,
         accepted_residual: Real<T>,
-    ) -> Option<Refit> {
+    ) -> Option<Refit<Real<T>>> {
         let samples = &self.complex_samples[..];
         let roots = self.prony_roots.roots_with_negative_real();
         let n_roots = roots.len();
@@ -821,16 +894,22 @@ impl<T: Scalar> FastEsprit<T> {
                 .ok()?;
         }
         let residual = self.weights.largest_residual(roots, samples)?;
-        (residual <= accepted_residual).then_some(Refit { path, split_roots })
+        (residual <= accepted_residual).then_some(Refit {
+            path,
+            split_roots,
+            largest_residual: residual,
+        })
     }
 }
 
 /// A fit with negative real Prony roots put back that is taken.
-struct Refit {
+struct Refit<R> {
     /// How its weights were obtained.
     path: WeightsPath,
     /// The number of negative real roots, each to be split into two terms.
     split_roots: usize,
+    /// Its largest residual against the scaled samples.
+    largest_residual: R,
 }
 
 impl<T: Scalar> SubspaceTruncation<T> {
@@ -916,6 +995,10 @@ impl<T: Scalar> SubspaceTruncation<T> {
 /// starting vector. Use [`FastEsprit`] to choose them, or to fit several
 /// sets of samples of one length.
 ///
+/// The function does not report how well the sum fits the samples, and a sum
+/// that misses them is an `Ok`. For the residual use [`FastEsprit`], whose
+/// [`last_fit`](FastEsprit::last_fit) has it ([`FitInfo::residual`]).
+///
 /// # Errors
 ///
 /// [`Error::InvalidDimensions`] for fewer than two samples,
@@ -991,6 +1074,20 @@ fn power_of_two_of_the_largest<T: Scalar>(samples: &[T]) -> Option<i32> {
     } else {
         Field::ilogb(largest)
     })
+}
+
+/// [`FitInfo::residual`] of a sum that is not empty: `largest_residual`, the
+/// largest modulus of the difference between the samples and the sum, or
+/// `None` when a difference is not finite, relative to the largest modulus
+/// of `samples`. These are the scaled samples of the fit, not all zero.
+fn relative_residual<T: Scalar>(largest_residual: Option<Real<T>>, samples: &[T]) -> f64 {
+    let largest_sample = samples
+        .iter()
+        .fold(Real::<T>::zero(), |largest, x| Float::max(largest, x.abs()));
+    largest_residual
+        .and_then(|residual| <f64 as NumCast>::from(residual / largest_sample))
+        .filter(|residual| residual.is_finite())
+        .unwrap_or(f64::INFINITY)
 }
 
 /// Whether the right vectors of a finished bidiagonalization of `hankel`
@@ -1153,6 +1250,27 @@ mod tests {
         a_long_starting_vector_is_scaled_to_norm_one::<Complex<f32>>();
         a_long_starting_vector_is_scaled_to_norm_one::<f64>();
         a_long_starting_vector_is_scaled_to_norm_one::<Complex<f64>>();
+    }
+
+    /// A sum whose values overflow on the grid has the residual infinity. So
+    /// has one whose quotient by the largest sample overflows, which the
+    /// scaled samples of a fit do not lead to.
+    fn a_residual_that_is_not_finite_is_infinite<T: TestScalar>() {
+        let samples = [T::from_parts(0.0, 0.0), T::from_parts(-0.5, 0.0)];
+        let largest = Real::<T>::max_value();
+
+        assert_eq!(relative_residual(None, &samples), f64::INFINITY);
+        assert_eq!(relative_residual(Some(largest), &samples), f64::INFINITY);
+        let residual = T::real_from_f64(0.125);
+        assert_eq!(relative_residual(Some(residual), &samples), 0.25);
+    }
+
+    #[test]
+    fn a_residual_that_is_not_finite_is_infinite_in_all_scalars() {
+        a_residual_that_is_not_finite_is_infinite::<f32>();
+        a_residual_that_is_not_finite_is_infinite::<Complex<f32>>();
+        a_residual_that_is_not_finite_is_infinite::<f64>();
+        a_residual_that_is_not_finite_is_infinite::<Complex<f64>>();
     }
 
     /// The generator is SplitMix64: the first outputs for the seed 0 are

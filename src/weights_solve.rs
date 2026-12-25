@@ -1449,6 +1449,31 @@ mod tests {
         in_all_scalars!(an_iteration_whose_norms_overflow_has_not_converged);
     }
 
+    /// Finite weights whose sum leaves the finite numbers on the grid: a value
+    /// is infinite for one term that grows, and NaN for two that cancel.
+    fn values_that_are_not_finite_have_no_largest_residual<T: TestScalar>() {
+        let half = T::real_to_f64(Real::<T>::max_value()) / 2.0;
+        let rhs = vec![T::from_parts(1.0, 0.0); 4];
+        let mut workspace = WeightsWorkspace::<T>::new();
+        for (weights, finite) in [
+            (vec![1.0, -1.0], true),
+            (vec![half, 1.0], false),
+            (vec![half, -half], false),
+        ] {
+            let roots = [T::from_parts(8.0, 0.0), T::from_parts(9.0, 0.0)];
+            workspace.weights = weights.iter().map(|&w| T::from_parts(w, 0.0)).collect();
+
+            let residual = workspace.largest_residual(&roots, &rhs);
+
+            assert_eq!(residual.is_some(), finite, "{}: {weights:?}", T::TAG);
+        }
+    }
+
+    #[test]
+    fn values_that_are_not_finite_have_no_largest_residual_in_all_scalars() {
+        in_all_scalars!(values_that_are_not_finite_have_no_largest_residual);
+    }
+
     fn a_repeated_solve_in_one_workspace_allocates_nothing<T: TestScalar>() {
         let roots = roots_of_modulus::<T>(0.9);
         let expected = known_weights::<T>(roots.len());
