@@ -37,8 +37,12 @@ The number `z = exp(-a h)` that belongs to an exponent `a` of the exponential su
 _Avoid_: Node, pole, eigenvalue
 
 **Maximum number of terms**:
-The upper bound `M`, given by the caller, on the number of terms of a fitted exponential sum.
+The upper bound `M`, given by the caller, on the number of Prony roots of a fit. A fitted exponential sum has at most `M` terms, except that a negative real Prony root of real samples that is split into two terms counts once.
 _Avoid_: Order, rank, model order
+
+**Miss**:
+A fit whose residual against the samples exceeds the threshold of the solver although the fit is returned as an `Ok`.
+_Avoid_: Failure, wrong fit, inaccurate fit
 
 **Lanczos rank**:
 The number of steps the partial Lanczos bidiagonalization of the Hankel matrix took until it reached the requested accuracy or stopped on a breakdown.
