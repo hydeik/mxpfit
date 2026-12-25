@@ -466,3 +466,6 @@ mod diag;
 pub fn diag_report() {
     diag::report();
 }
+
+#[doc(hidden)]
+pub use diag::sums as diag_sums;

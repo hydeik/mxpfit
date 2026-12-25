@@ -301,6 +301,7 @@ impl<T: Scalar> PronyRoots<T> {
         // Column by column: a product of two matrices goes through a kernel of
         // faer that allocates its packing buffers, a product with a vector
         // does not.
+        let t9 = std::time::Instant::now();
         let mut g = MatMut::from_column_major_slice_mut(spectral, nterms, nterms);
         for j in 0..nterms {
             matmul(
@@ -324,6 +325,20 @@ impl<T: Scalar> PronyRoots<T> {
                         T::from_real(<Real<T> as num_traits::NumCast>::from(sum).unwrap());
                 }
             }
+        }
+        if std::env::var_os("SUM_TIME").is_some() { eprintln!("spectral faer {nterms} {:?}", t9.elapsed()); }
+        let m = crate::diag::mode("spectral");
+        if !m.is_empty() && T::IS_REAL {
+            let t0 = std::time::Instant::now();
+            for j in 0..nterms {
+                for i in 0..nterms {
+                    let a = basis.col(i).try_as_col_major().unwrap().as_slice();
+                    let b = basis.col(j).try_as_col_major().unwrap().as_slice();
+                    let s = crate::diag::sums::by_mode(m, &crate::diag::reals(a)[..nc - 1], &crate::diag::reals(b)[1..]);
+                    spectral[at(i, j)] = crate::diag::n(crate::diag::C64::new(s, 0.0));
+                }
+            }
+            if std::env::var_os("SUM_TIME").is_some() { eprintln!("spectral {m} {nterms} {:?}", t0.elapsed()); }
         }
         if crate::diag::audited::<T>("spectral") {
             // [DEBUG-86] the inner products of the spectral matrix.

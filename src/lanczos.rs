@@ -321,6 +321,15 @@ fn norm<T: Scalar>(v: &[T]) -> Real<T> {
         });
         return <Real<T> as num_traits::NumCast>::from(sum.sqrt()).unwrap();
     }
+    let m = crate::diag::mode("norm");
+    if m == "faer" {
+        return faer::ColRef::from_slice(v).norm_l2();
+    }
+    if !m.is_empty() {
+        let x = crate::diag::reals(v);
+        let s = crate::diag::sums::by_mode(m, x, x);
+        return <Real<T> as num_traits::NumCast>::from(s.sqrt()).unwrap();
+    }
     let sum = v.iter().fold(Real::<T>::zero(), |sum, &x| sum + x.abs2());
     Float::sqrt(crate::diag::squares("norm", v, sum))
 }

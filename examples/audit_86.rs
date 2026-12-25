@@ -64,6 +64,11 @@ macro_rules! run {
                 let grid = Grid::<$r> { x0: 0.0, delta: h as $r };
                 let (fit, path) = if args[0] == "fast" {
                     let mut solver = FastEsprit::<$t>::new(n, window, many).unwrap();
+                    let mut best = f64::MAX;
+                    if std::env::var_os("SUM_TIME").is_some() {
+                        for _ in 0..7 { let t = std::time::Instant::now(); let _ = solver.fit(&samples, grid, eps as $r); best = best.min(t.elapsed().as_secs_f64()); }
+                        eprintln!("FIT {name} {n} {:.1} ms", best * 1e3);
+                    }
                     let fit = solver.fit(&samples, grid, eps as $r);
                     let info = solver.last_fit().map(|i| (i.lanczos_rank, i.weights_solve));
                     (fit, format!("{info:?}"))

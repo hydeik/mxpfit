@@ -1,0 +1,82 @@
+examples/t87.rs --- Rust
+ 1 use mxpfit::{Complex, FastEsprit, Grid};
+ 2 use std::time::Instant;
+ 3 macro_rules! go { ($t:ty,$r:ty,$n:expr,$of:expr) => {{
+ 4   let n: usize = $n;
+ 5   for (name, h, m, eps) in [("sinc", 1.0/16.0, 500usize, 1e-4), ("modes", 1.0, 5, 1e-5)] {
+ 6     let v: Vec<$t> = (0..n).map(|k| { let x = k as f64*h; let y = if name=="sinc" { if k==0 {1.0} else {x.sin()/x} } else { 34.0+600.0*(x*0.785398163397).cos()+2.0*(x*1.570796326795).cos() + 3.0*((k as f64*12.9898).sin()*43758.5453).fract() }; $of(k, y) }).collect();
+ 7     let mut s = FastEsprit::<$t>::new(n, n/2, m).unwrap();
+ 8     let mut best = f64::MAX; let mut out = String::new();
+ 9     for _ in 0..7 { let t = Instant::now(); let r = s.fit(&v, Grid{x0:0.0 as $r, delta:h as $r}, eps as $r); best = best.min(t.elapsed().as_secs_f64()); out = match r { Ok(f)=>format!("terms {}", f.as_ref().terms().count()), Err(e)=>format!("{e:?}") }; }
+10     println!("{} {name} {n}: {:.1} ms, {out}, rank {:?}", stringify!($t), best*1e3, s.last_fit().map(|i| (i.lanczos_rank, i.weights_solve)));
+11   } }} }
+12 fn main(){ let n = 1<<18;
+13   go!(f32,f32,n,|_,y:f64| y as f32); go!(f64,f64,n,|_,y| y);
+14   go!(Complex<f32>,f32,n,|k:usize,y:f64| { let z=Complex::from_polar(y,0.3*k as f64); Complex::new(z.re as f32,z.im as f32)}); }
+15 
+
+src/lanczos.rs --- Rust
+314 314 
+315 315 /// The Euclidean norm of `v`.
+316 316 fn norm<T: Scalar>(v: &[T]) -> Real<T> {
+... 317     if crate::psum::on(0) { return Float::sqrt(crate::psum::sq(v)); }
+317 318     Float::sqrt(v.iter().fold(Real::<T>::zero(), |sum, &x| sum + x.abs2()))
+318 319 }
+319 320 
+
+src/lib.rs --- Rust
+460 460 pub use prony::Grid;
+461 461 pub use scalar::{Real, Scalar};
+    462 
+    463 pub(crate) mod psum {
+    464     use crate::scalar::{Field, Real, Scalar};
+    465     use num_traits::Zero;
+    466     const L: usize = 16;
+    467     pub fn on(k: usize) -> bool {
+    468         static C: std::sync::OnceLock<[bool; 2]> = std::sync::OnceLock::new();
+    469         C.get_or_init(|| { let v = std::env::var("PSUM").unwrap_or_default(); [v.contains('n'), v.contains('s')] })[k]
+    470     }
+    471     pub fn dot<T: Scalar>(a: &[T], b: &[T]) -> T {
+    472         if a.len() > 256 {
+    473             let m = (a.len() / 2).next_multiple_of(L);
+    474             return dot(&a[..m], &b[..m]) + dot(&a[m..], &b[m..]);
+    475         }
+    476         let mut acc = [T::zero_impl(); L];
+    477         let (mut x, mut y) = (a.chunks_exact(L), b.chunks_exact(L));
+    478         for (x, y) in x.by_ref().zip(y.by_ref()) { for i in 0..L { acc[i] += x[i].conj() * y[i]; } }
+    479         let mut s = T::zero_impl();
+    480         for v in acc { s += v; }
+    481         for (&x, &y) in x.remainder().iter().zip(y.remainder()) { s += x.conj() * y; }
+    482         s
+    483     }
+    484     pub fn sq<T: Scalar>(a: &[T]) -> Real<T> {
+    485         if a.len() > 256 {
+    486             let m = (a.len() / 2).next_multiple_of(L);
+    487             return sq(&a[..m]) + sq(&a[m..]);
+    488         }
+    489         let mut acc = [Real::<T>::zero(); L];
+    490         let mut x = a.chunks_exact(L);
+    491         for x in x.by_ref() { for i in 0..L { acc[i] = acc[i] + x[i].abs2(); } }
+    492         let mut s = Real::<T>::zero();
+    493         for v in acc { s = s + v; }
+    494         for &x in x.remainder() { s = s + x.abs2(); }
+    495         s
+    496     }
+    497 }
+
+src/prony.rs --- Rust
+302 302         // faer that allocates its packing buffers, a product with a vector
+303 303         // does not.
+304 304         let mut g = MatMut::from_column_major_slice_mut(spectral, nterms, nterms);
+... 305         let pair = crate::psum::on(1);
+... 306         if pair {
+... 307             for j in 0..nterms { for i in 0..nterms {
+... 308                 let col = |k: usize| basis.col(k).try_as_col_major().expect("contiguous").as_slice();
+... 309                 g[(i, j)] = crate::psum::dot(&col(i)[..nc - 1], &col(j)[1..]);
+... 310             } }
+... 311         }
+305 312         for j in 0..if pair { 0 } else { nterms } {
+306 313             matmul(
+307 314                 g.rb_mut().get_mut(.., j..j + 1),
+308 315                 Accum::Replace,
+

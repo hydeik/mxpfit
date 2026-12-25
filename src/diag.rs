@@ -100,3 +100,74 @@ pub(crate) fn squares<T: Scalar>(place: &'static str, v: &[T], computed: Real<T>
         computed
     }
 }
+
+/// Summation prototypes for #87.
+pub(crate) fn mode(var: &str) -> &'static str {
+    static N: OnceLock<String> = OnceLock::new();
+    static S: OnceLock<String> = OnceLock::new();
+    let cell = if var == "norm" { &N } else { &S };
+    cell.get_or_init(|| std::env::var(format!("SUM_{var}")).unwrap_or_default())
+}
+
+pub mod sums {
+    use num_traits::{Float, NumCast};
+    #[inline(always)]
+    fn f<R: Float>(x: R) -> f64 { <f64 as NumCast>::from(x).unwrap() }
+
+    pub fn seq<R: Float>(a: &[R], b: &[R]) -> f64 {
+        f(a.iter().zip(b).fold(R::zero(), |s, (&x, &y)| s + x * y))
+    }
+    pub fn lanes<R: Float, const L: usize>(a: &[R], b: &[R]) -> R {
+        let mut acc = [R::zero(); L];
+        let (mut ca, mut cb) = (a.chunks_exact(L), b.chunks_exact(L));
+        for (x, y) in ca.by_ref().zip(cb.by_ref()) {
+            for i in 0..L { acc[i] = acc[i] + x[i] * y[i]; }
+        }
+        let mut s = acc.iter().fold(R::zero(), |s, &x| s + x);
+        for (&x, &y) in ca.remainder().iter().zip(cb.remainder()) { s = s + x * y; }
+        s
+    }
+    pub fn pairwise<R: Float>(a: &[R], b: &[R]) -> R {
+        if a.len() <= 256 { return lanes::<R, 16>(a, b); }
+        let m = (a.len() / 2).next_multiple_of(256).min(a.len() - 1);
+        pairwise(&a[..m], &b[..m]) + pairwise(&a[m..], &b[m..])
+    }
+    pub fn wide_seq<R: Float>(a: &[R], b: &[R]) -> f64 {
+        a.iter().zip(b).fold(0.0, |s, (&x, &y)| s + f(x) * f(y))
+    }
+    pub fn wide_lanes<R: Float>(a: &[R], b: &[R]) -> f64 {
+        const L: usize = 16;
+        let mut acc = [0.0f64; L];
+        let (mut ca, mut cb) = (a.chunks_exact(L), b.chunks_exact(L));
+        for (x, y) in ca.by_ref().zip(cb.by_ref()) {
+            for i in 0..L { acc[i] += f(x[i]) * f(y[i]); }
+        }
+        let mut s: f64 = acc.iter().sum();
+        for (&x, &y) in ca.remainder().iter().zip(cb.remainder()) { s += f(x) * f(y); }
+        s
+    }
+    /// Compensated (Neumaier) sum of rounded products.
+    pub fn comp<R: Float>(a: &[R], b: &[R]) -> f64 {
+        let (mut s, mut c) = (R::zero(), R::zero());
+        for (&x, &y) in a.iter().zip(b) {
+            let p = x * y; let t = s + p;
+            c = c + if s.abs() >= p.abs() { (s - t) + p } else { (p - t) + s };
+            s = t;
+        }
+        f(s + c)
+    }
+    pub fn by_mode<R: Float>(m: &str, a: &[R], b: &[R]) -> f64 {
+        match m {
+            "seq" => seq(a, b), "lanes16" => f(lanes::<R, 16>(a, b)),
+            "pairwise" => f(pairwise(a, b)), "wide" => wide_seq(a, b),
+            "widelanes" => wide_lanes(a, b), "comp" => comp(a, b),
+            _ => panic!("mode {m}"),
+        }
+    }
+}
+
+/// The components of real vectors over the real type.
+pub(crate) fn reals<T: Scalar>(v: &[T]) -> &[Real<T>] {
+    let k = size_of::<T>() / size_of::<Real<T>>();
+    unsafe { std::slice::from_raw_parts(v.as_ptr().cast(), v.len() * k) }
+}
