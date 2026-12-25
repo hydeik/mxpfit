@@ -53,4 +53,4 @@ Measured on a prototype (issue #88; arm64, Apple M4), with the long sums taken p
 - A system of many terms that needs 6 iterations or more becomes slower. The dense solve costs 21 to 33 iterations for 100 terms and 36 to 52 for 200.
 - The limit does not cure an iteration that converges at once to a poor fit, about 5 % of the random systems. None of the fits of sinc, the Gaussian and Example 2 was seen to suffer from it; the residual of the fit shows it (ADR 0010).
 - The path of the weights solve on `close_pair_c32` no longer follows the oracle and is not compared; the dense solve still is.
-- The weights solve now branches on the precision of the scalar, which the pairwise sums avoid.
+- The weights solve does not branch on the precision of the scalar: every factorization runs and is stored in double precision, and the triangular solves round the factors to the scalar of the fit, which changes nothing in a double precision fit.

@@ -46,7 +46,7 @@ const ACCEPTED_RESIDUAL_RATIO: f64 = 0.1;
 /// The iteration for the weights is given up after this many iterations,
 /// whatever the number of Prony roots, and the dense solve follows: an
 /// iteration that converges late converges to a poor fit (ADR 0008).
-const MAX_ITERATIONS: usize = 5;
+const MAX_WEIGHTS_ITERATIONS: usize = 5;
 
 /// The seed of the default starting vector of the Lanczos bidiagonalization.
 const START_VECTOR_SEED: u64 = 0x6d78_7066_6974_5f31;
@@ -62,8 +62,8 @@ pub enum WeightsSolve {
         iterations: usize,
     },
     /// The iteration did not converge within 5 iterations and the weights
-    /// come from the dense solve: a column-pivoted QR factorization and a truncated singular
-    /// value decomposition.
+    /// come from the dense solve: a column-pivoted QR factorization and a
+    /// truncated singular value decomposition.
     Dense {
         /// The number of singular values retained.
         rank: usize,
@@ -704,7 +704,7 @@ impl<T: Scalar> FastEsprit<T> {
             .extend(samples.iter().map(|&x| to_complex(x)));
         let path = self
             .weights
-            .solve(roots, &self.complex_samples, eps, MAX_ITERATIONS)?;
+            .solve(roots, &self.complex_samples, eps, MAX_WEIGHTS_ITERATIONS)?;
 
         //
         // For real samples the negative real roots were discarded. When the
@@ -789,7 +789,7 @@ impl<T: Scalar> FastEsprit<T> {
         let n_roots = roots.len();
         let mut path = self
             .weights
-            .solve(roots, samples, eps, MAX_ITERATIONS)
+            .solve(roots, samples, eps, MAX_WEIGHTS_ITERATIONS)
             .ok()?;
         let split_roots =
             self.prony_roots
@@ -801,7 +801,7 @@ impl<T: Scalar> FastEsprit<T> {
         if roots.len() < n_roots {
             path = self
                 .weights
-                .solve(roots, samples, eps, MAX_ITERATIONS)
+                .solve(roots, samples, eps, MAX_WEIGHTS_ITERATIONS)
                 .ok()?;
         }
         let residual = self.weights.largest_residual(roots, samples)?;

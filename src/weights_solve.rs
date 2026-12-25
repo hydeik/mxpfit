@@ -16,8 +16,10 @@
 //! The Vandermonde matrix, the factorization of the Gramian and the
 //! iteration are ports of `vandermonde_matrix.hpp`,
 //! `vandermonde_least_squares.hpp` and Eigen's
-//! `LeastSquaresConjugateGradient`. The dense solve is a departure from the
-//! oracle, which uses Eigen's Jacobi SVD.
+//! `LeastSquaresConjugateGradient`. There are two departures from the oracle:
+//! the dense solve, for which the oracle uses Eigen's Jacobi SVD, and the
+//! precision of the factorization, which is double precision for the single
+//! precision scalars as well (ADR 0008).
 //!
 //! The kernel is generic over the four scalars. The Prony roots are complex
 //! also for real samples, so a fit calls it in the complex type, with the
@@ -56,14 +58,15 @@ fn div<T: Scalar>(a: T, b: T) -> T {
 
 /// The scalar `value` in double precision; exact.
 fn widen<T: Scalar>(value: T) -> Complex<f64> {
-    let widen = |x: Real<T>| <f64 as NumCast>::from(x).expect("a real scalar converts to `f64`");
-    Complex::new(widen(value.real()), widen(value.imag()))
+    let part = |x: Real<T>| <f64 as NumCast>::from(x).expect("a real scalar converts to `f64`");
+    Complex::new(part(value.real()), part(value.imag()))
 }
 
-/// The scalar nearest to `value`, componentwise.
+/// The scalar nearest to `value`, componentwise; a real scalar drops the
+/// imaginary part.
 fn narrow<T: Scalar>(value: Complex<f64>) -> T {
-    let narrow = |x: f64| <Real<T> as NumCast>::from(x).expect("`f64` converts to a real scalar");
-    T::from_re_im(narrow(value.re), narrow(value.im))
+    let part = |x: f64| <Real<T> as NumCast>::from(x).expect("`f64` converts to a real scalar");
+    T::from_re_im(part(value.re), part(value.im))
 }
 
 /// The column Vandermonde matrix $V_{ij} = z_j^i$, $i = 0, \dots, m - 1$, in
@@ -206,9 +209,9 @@ impl<T: Scalar> BiLinOp<T> for Vandermonde<'_, T> {
 ///
 /// The factorization runs in double precision for every scalar, and its
 /// factors are stored in it; [`solve_in_place`](Self::solve_in_place) rounds
-/// them to the scalar of its argument and runs in that scalar. In single precision the entries of the
-/// Gramian lose their digits for roots within about `1 / rows` of the unit
-/// circle (ADR 0008).
+/// them to the scalar of its argument and runs in that scalar. In single
+/// precision the entries of the Gramian would lose their digits for roots
+/// within about `1 / rows` of the unit circle (ADR 0008).
 ///
 /// The value owns its storage and the work vectors of the factorization;
 /// [`factorize`](Self::factorize) reuses them.
@@ -980,7 +983,8 @@ mod tests {
     }
 
     /// The moduli the tests of the corrected diagonal run at: on the unit
-    /// circle, on both sides of the threshold `cbrt(eps)`, outside the unit circle, and well inside the unit disk.
+    /// circle, on both sides of the threshold `cbrt(eps)`, outside the unit
+    /// circle, and well inside the unit disk.
     const MODULI: [f64; 9] = [
         1.0,
         1.0 - 1e-9,
@@ -1498,8 +1502,8 @@ mod tests {
     /// Fixtures whose verdict of the iteration (converged or not) is not
     /// determined to rounding level: it changes when entries of the
     /// right-hand side or the roots are moved by one unit in the last place.
-    /// In the first three the Gramian is singular to working precision and
-    /// the preconditioner is rounding noise; in the last the first step
+    /// In the first three the Gramian is singular to working precision; in the
+    /// last the first step
     /// meets a tolerance of four units in the last place or misses it, and
     /// there is no second step. The path is not compared on them (ADR 0001).
     const UNSTABLE_VERDICT: [&str; 4] = [
@@ -1597,8 +1601,8 @@ mod tests {
 
     /// Runs the iteration on the given right-hand side and compares it with
     /// the oracle (ADR 0001): the verdict, if `compares_verdict` is set, and
-    /// the fitted values where both converged (the
-    /// result of an iteration that did not converge is discarded).
+    /// the fitted values where both converged (the result of an iteration that
+    /// did not converge is discarded).
     fn iteration_agrees_with_the_oracle<T: TestScalar>(
         name: &str,
         roots: &[T],
