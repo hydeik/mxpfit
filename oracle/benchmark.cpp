@@ -17,6 +17,7 @@
 ///
 /// Usage: oracle_benchmark [example1] [example3] [f32] [c32] [f64] [c64]
 ///                         [n=<N>] [seed=<S>] [fixtures=<DIR>]
+///                         [time=<SECONDS>] [runs=<N>] [warmup=0|1] [ftz]
 ///
 /// Without the name of an example both run, and without that of a scalar all
 /// of them; `n=<N>` runs Example 1 for the number of samples `N` only;
@@ -43,6 +44,10 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+
+#if defined(__SSE2__)
+#include <xmmintrin.h>
+#endif
 
 #include <mxpfit/balanced_truncation.hpp>
 #include <mxpfit/exponential_sum.hpp>
@@ -75,14 +80,23 @@ double sinc(double x)
     return std::abs(x) < 1.0e-4 ? 1.0 - x * x / 6.0 : std::sin(x) / x;
 }
 
+// The least time and number of runs of a case (`time=`, `runs=`), and whether
+// a run that is not timed comes first (`warmup=`).
+double g_seconds   = 2.0;
+std::size_t g_runs = 10;
+bool g_warmup      = true;
+
 // Runs `f` repeatedly and prints the statistics of its running time.
 template <typename F>
 void measure(const char* name, F&& f)
 {
-    const double min_total_us = 2.0e6;
-    const std::size_t min_runs = 10;
+    const double min_total_us  = g_seconds * 1.0e6;
+    const std::size_t min_runs = g_runs;
 
-    f(); // warm-up
+    if (g_warmup)
+    {
+        f();
+    }
     std::vector<double> times;
     double total = 0.0;
     while (times.size() < min_runs || total < min_total_us)
@@ -258,6 +272,25 @@ int main(int argc, char** argv)
         {
             seed = static_cast<unsigned>(std::atol(arg.c_str() + 5));
         }
+        else if (arg.compare(0, 5, "time=") == 0)
+        {
+            g_seconds = std::atof(arg.c_str() + 5);
+        }
+        else if (arg.compare(0, 5, "runs=") == 0)
+        {
+            g_runs = static_cast<std::size_t>(std::atol(arg.c_str() + 5));
+        }
+        else if (arg.compare(0, 7, "warmup=") == 0)
+        {
+            g_warmup = arg.substr(7) != "0";
+        }
+#if defined(__SSE2__)
+        else if (arg == "ftz")
+        {
+            // Flush subnormal operands and results to zero (FTZ and DAZ).
+            _mm_setcsr(_mm_getcsr() | 0x8040u);
+        }
+#endif
         else if (arg.compare(0, 9, "fixtures=") == 0)
         {
             fixtures = arg.substr(9);
