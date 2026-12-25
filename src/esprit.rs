@@ -24,12 +24,22 @@ use crate::weights_solve::WeightsWorkspace;
 /// The ESPRIT method for a fixed number of samples.
 ///
 /// The solver fits samples $f_k = f(x_0 + k \\, \delta)$, $k = 0, \dots, N - 1$,
-/// by an exponential sum with at most `max_terms` terms, as [`FastEsprit`]
+/// by an exponential sum with at most `max_terms` Prony roots, as [`FastEsprit`]
 /// does, but from the full singular value decomposition of the
 /// $L \times (N - L + 1)$ Hankel matrix of the samples, where $L$ is
-/// `window_len`. The number of terms is the number of singular values that
+/// `window_len`. The number of roots is the number of singular values that
 /// are at least `eps`, up to `max_terms`; every Prony root is kept, and the
 /// weights come from a dense least-squares solve.
+///
+/// Every root gives one term, except that each negative real root of real
+/// samples is split into two terms with conjugate exponents and half the
+/// weight, so that the sum is real on the grid. A split root adds one term:
+/// a sum has at most `2 max_terms`. The two terms oscillate between the
+/// points of the grid. With `eps` below the noise or the rounding errors of
+/// the samples, pairs of such terms can appear that do not belong to the
+/// samples. [`FastEsprit`] follows another rule: it splits a negative real
+/// root only when the fit without it misses the samples, and can discard a
+/// small one that belongs to them.
 ///
 /// The method costs $O(N^3)$ operations and $O(N^2)$ memory for
 /// $L \approx N / 2$. It is the reference the fast method is compared with;
@@ -79,7 +89,8 @@ impl<T: Scalar> fmt::Debug for Esprit<T> {
 
 impl<T: Scalar> Esprit<T> {
     /// Creates the solver for `n_samples` samples, with a Hankel matrix of
-    /// `window_len` rows and at most `max_terms` terms in a fit.
+    /// `window_len` rows and at most `max_terms` Prony roots in a fit, each
+    /// of which gives one term, or two when it is split.
     ///
     /// # Errors
     ///
@@ -143,14 +154,14 @@ impl<T: Scalar> Esprit<T> {
 
     /// Fits `samples`, taken on `grid`, by an exponential sum.
     ///
-    /// `eps` is absolute: the fit has one term for every singular value of
-    /// the Hankel matrix that is at least `eps`, up to the maximum number of
-    /// terms, and is the empty sum when there is none.
+    /// `eps` is absolute: the fit has one Prony root for every singular value
+    /// of the Hankel matrix that is at least `eps`, up to the maximum number
+    /// of terms, and is the empty sum when there is none.
     ///
     /// The exponents and weights of the sum are complex also for real
     /// samples; the terms then come in conjugate pairs or are real. A
     /// negative real Prony root of real samples gives two terms, so the sum
-    /// can have more terms than the maximum.
+    /// can have more terms than the maximum, up to twice as many.
     ///
     /// # Errors
     ///

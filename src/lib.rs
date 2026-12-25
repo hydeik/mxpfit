@@ -260,7 +260,18 @@
 //!    takes the vector to be zero and ends the bidiagonalization, with
 //!    the Lanczos vectors it has (ADR 0006). A fit in which no first pass
 //!    cancels is that of the C++ version.
-//! 6. **Samples of any size.** The norms of the fast method are computed
+//! 6. **Negative real Prony roots of real samples.** The fast method of the
+//!    C++ version discarded every such root, since its term is not real, and
+//!    returned a sum that misses samples which have one, as
+//!    $c \\, (-1)^k$, without a sign of it. [`FastEsprit`] fits without
+//!    these roots first. When that fit misses the samples, it puts the
+//!    roots with a term of the size of a miss back and splits each into two
+//!    terms with conjugate exponents, as the plain method does, provided
+//!    that the residual falls far enough (ADR 0007).
+//!    [`FitInfo::split_roots`] counts them, and a sum can have that many
+//!    terms more than the maximum. A fit that discards no negative real
+//!    root, or does not miss the samples, is that of the C++ version.
+//! 7. **Samples of any size.** The norms of the fast method are computed
 //!    from squares, which underflow or overflow for samples far from one:
 //!    for samples of about $10^{-155}$ and below in double precision the
 //!    C++ version returned a sum that misses them, or the empty sum, and
@@ -270,13 +281,13 @@
 //!    power. Both products are exact unless a number is subnormal, so that
 //!    the exponents of a fit do not depend on the size of the samples; a
 //!    fit the C++ version gets right is unchanged.
-//! 7. **Validation and errors.** The C++ version checked its input with
+//! 8. **Validation and errors.** The C++ version checked its input with
 //!    assertions or not at all and reported no failure. The crate validates
 //!    the input and returns an [`Error`], see [Errors](#errors) above; a
 //!    truncation rejects exponents outside the right half-plane and, for a
 //!    real scalar, negative weights, of which the C++ version took the
 //!    square root.
-//! 8. **Libraries.** The linear algebra is faer in place of Eigen and the
+//! 9. **Libraries.** The linear algebra is faer in place of Eigen and the
 //!    FFT is rustfft and realfft in place of FFTW, with an FFT length that
 //!    is the smallest even number of the form $2^a$ or $3 \cdot 2^a$ that
 //!    suffices. The eigenvalue decompositions, the singular value
@@ -291,15 +302,15 @@
 //!    truncation agrees with the C++ one in its number of terms and, as a
 //!    function, to about the accuracy that was asked for, not digit by
 //!    digit in its exponents and weights (ADR 0001).
-//! 9. **Guards of the truncation.** The decomposition of the Gramian stops
-//!    at a pivot that is exactly zero, also when its threshold
-//!    $\varepsilon \\, u^2$ has underflowed to zero; the C++ version then
-//!    divided by the pivot, and a sum with a weight that is zero came out
-//!    as NaN.
-//!    A truncation whose Hankel singular values overflow is an
-//!    [`Error::NumericalBreakdown`]; the C++ version returned the empty sum
-//!    for it, its test of the discarded tail comparing infinity with
-//!    infinity.
+//! 10. **Guards of the truncation.** The decomposition of the Gramian stops
+//!     at a pivot that is exactly zero, also when its threshold
+//!     $\varepsilon \\, u^2$ has underflowed to zero; the C++ version then
+//!     divided by the pivot, and a sum with a weight that is zero came out
+//!     as NaN.
+//!     A truncation whose Hankel singular values overflow is an
+//!     [`Error::NumericalBreakdown`]; the C++ version returned the empty sum
+//!     for it, its test of the discarded tail comparing infinity with
+//!     infinity.
 //!
 //! Where the C++ version owes its accuracy to the order of its operations,
 //! the crate reproduces the arithmetic of the C++ build its fixtures come
@@ -372,11 +383,13 @@
 //!   iteration for the weights is accepted after one step or two can change
 //!   the error of the fit within the accuracy asked for.
 //! - **Real samples with a negative real Prony root in the fast method.**
-//!   [`FastEsprit`] discards a negative real Prony root of real samples:
-//!   samples $c \\, (-1)^k$, whose root is $-1$, are returned as an `Ok`
-//!   that misses them. [`Esprit`] fits such samples, and so does the fast
-//!   method with a complex scalar; see the limits of [`FastEsprit`]. The
-//!   C++ version behaves alike.
+//!   [`FastEsprit`] keeps a negative real Prony root of real samples only
+//!   when the fit without it misses the scaled samples by more than
+//!   $100 \max(\varepsilon, u^{3/4})$ and its term reaches that size. A
+//!   smaller one is discarded: the fit is an `Ok` whose error can reach that
+//!   threshold relative to the largest sample, and nothing reports it.
+//!   [`Esprit`] picks up such a root, and so does the fast method with a
+//!   complex scalar; see the limits of [`FastEsprit`].
 //! - **A Hankel matrix that does not hold the terms.** The dimensions
 //!   [`FastEsprit::new`] and [`Esprit::new`] accept include Hankel matrices
 //!   with fewer than $M$ rows (`window_len`) or fewer than $M + 1$ columns
