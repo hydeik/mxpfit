@@ -161,8 +161,8 @@
 //! the kernels that need high relative accuracy, its order of operations.
 //! This section is the complete list of where the two differ. A
 //! *correction* repairs a defect of the C++ version; a *departure* is a place
-//! where the crate deliberately takes another path. The decisions are
-//! recorded in `docs/adr/` of the repository.
+//! where the crate deliberately takes another path. Where a decision is
+//! recorded in `docs/adr/` of the repository, its number is cited (ADR).
 //!
 //! ## Corrections
 //!
