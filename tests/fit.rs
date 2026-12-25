@@ -1334,17 +1334,24 @@ fn a_breakdown_in_the_last_step_the_hankel_matrix_allows_is_fitted<T: Sample>() 
 /// The Prony root of real samples `(-1)^k` is `-1`, a negative real root.
 /// The fit without it is the empty sum, a miss: the root is put back and
 /// split into two terms with conjugate exponents, as the plain method splits
-/// it (ADR 0007). The bidiagonalization is sound, also where the number of
-/// samples is the FFT length and it stops on a breakdown: the Lanczos rank
-/// is two.
+/// it (ADR 0007); that method is checked on the same samples. The
+/// bidiagonalization is sound, also where the number of samples is the FFT
+/// length and it stops on a breakdown: the Lanczos rank is two.
 fn real_samples_with_the_prony_root_minus_one_are_fitted_by_two_terms<T: Sample>() {
-    assert!(!T::COMPLEX);
     let accuracy = T::real_of(eps::<T>());
+    let tolerance = if T::SINGLE { 1.0e-3 } else { 1.0e-9 };
     for n in FFT_LENGTHS {
         let samples = undamped_mode::<T>(2, n);
         let wide = widened(&samples);
-        let mut solver = FastEsprit::<T>::new(n, n / 2, 6).unwrap();
 
+        let plain = Esprit::<T>::new(n, n / 2, 6)
+            .unwrap()
+            .fit(&samples, unit_grid::<T>(), accuracy)
+            .unwrap();
+        let error = T::widen(plain).max_error(&wide, 0.0, 1.0);
+        assert!(error <= tolerance, "ESPRIT, N = {n}: error {error:e}");
+
+        let mut solver = FastEsprit::<T>::new(n, n / 2, 6).unwrap();
         let sum = solver.fit(&samples, unit_grid::<T>(), accuracy).unwrap();
 
         let info = *solver.last_fit().unwrap();
@@ -1363,16 +1370,6 @@ fn real_samples_with_the_prony_root_minus_one_are_fitted_by_two_terms<T: Sample>
         let error = fitted.max_error(&wide, 0.0, 1.0);
         assert!(error <= rounding_level::<T>(n), "N = {n}: error {error:e}");
     }
-}
-
-#[test]
-fn real_samples_with_the_prony_root_minus_one_are_fitted_by_two_terms_f32() {
-    real_samples_with_the_prony_root_minus_one_are_fitted_by_two_terms::<f32>();
-}
-
-#[test]
-fn real_samples_with_the_prony_root_minus_one_are_fitted_by_two_terms_f64() {
-    real_samples_with_the_prony_root_minus_one_are_fitted_by_two_terms::<f64>();
 }
 
 /// The threshold of a miss relative to the size of the scaled samples, for
@@ -1425,11 +1422,13 @@ macro_rules! for_real_scalars {
 }
 
 for_real_scalars!(
+    real_samples_with_the_prony_root_minus_one_are_fitted_by_two_terms,
     a_refit_that_gains_too_little_is_not_taken,
     a_negative_real_root_with_a_small_term_stays_discarded,
     a_small_negative_real_root_stays_discarded_next_to_one_put_back,
     a_fit_with_a_split_root_depends_neither_on_the_size_of_the_samples_nor_on_the_grid,
     a_capped_fit_has_a_term_more_than_the_maximum_for_each_split_root,
+    a_refit_whose_weights_overflow_is_a_breakdown_and_not_the_fit_that_misses,
 );
 
 /// The two modes `0.5^k + 0.9^k` in a fit of Lanczos rank three, from a
@@ -1893,6 +1892,47 @@ fn weights_that_overflow_when_scaled_back_are_a_breakdown<T: Sample>() {
     for fit in [FastEsprit::fit, FastEsprit::fit_unchecked] {
         assert_eq!(
             fit(&mut solver, &samples, shifted, accuracy).unwrap_err(),
+            Error::NumericalBreakdown {
+                stage: Stage::Weights
+            }
+        );
+        assert_eq!(solver.last_fit(), None);
+    }
+}
+
+/// The samples hold the negative real root `-0.5`, so that the fit without it
+/// is a miss and the one with it is taken. On a grid that starts at 40 its
+/// weight is 2^40 times larger and overflows, while that of the mode `0.9^k`
+/// does not. The fit is a breakdown: the first fit, whose weights are finite,
+/// is known to miss the samples and is not returned (ADR 0007).
+fn a_refit_whose_weights_overflow_is_a_breakdown_and_not_the_fit_that_misses<T: Sample>() {
+    use std::f64::consts::PI;
+    let size = if T::SINGLE { 1.0e30 } else { 1.0e300 };
+    let samples = |size: f64| real_modes::<T>(&[(size, 0.9, 0.0), (size, 0.5, PI)], 32);
+    let accuracy = T::real_of(eps::<T>());
+    let shifted = Grid {
+        x0: T::real_of(40.0),
+        delta: T::real_of(1.0),
+    };
+    // Two roots at most: no spurious one, whose weight could overflow.
+    let mut solver = FastEsprit::<T>::new(32, 16, 2).unwrap();
+    // The second fit is taken, and neither the size nor the grid alone
+    // makes a weight overflow.
+    for (size, grid) in [(size, unit_grid::<T>()), (1.0, shifted)] {
+        let sum = solver.fit(&samples(size), grid, accuracy).unwrap();
+        assert_eq!(solver.last_fit().unwrap().split_roots, 1);
+        assert_eq!(T::widen(sum).len(), 3);
+    }
+    // The weight of the positive root is finite with both.
+    let positive = real_modes::<T>(&[(size, 0.9, 0.0)], 32);
+    FastEsprit::<T>::new(32, 16, 1)
+        .unwrap()
+        .fit(&positive, shifted, accuracy)
+        .unwrap();
+
+    for fit in [FastEsprit::fit, FastEsprit::fit_unchecked] {
+        assert_eq!(
+            fit(&mut solver, &samples(size), shifted, accuracy).unwrap_err(),
             Error::NumericalBreakdown {
                 stage: Stage::Weights
             }

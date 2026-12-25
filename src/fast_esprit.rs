@@ -21,7 +21,8 @@ use crate::exponential_sum::ExponentialSum;
 use crate::hankel::HankelOperator;
 use crate::lanczos::PartialLanczosBidiagonalization;
 use crate::prony::{
-    self, ComplexOf, Dimensions, Grid, PronyRoots, check_finite, check_parameters, to_complex,
+    self, ComplexOf, Dimensions, Grid, PronyRoots, check_finite, check_parameters, real_of,
+    to_complex,
 };
 use crate::scalar::{Field, Real, Scalar};
 use crate::scratch::{Scratch, refill};
@@ -450,8 +451,10 @@ impl<T: Scalar> FastEsprit<T> {
     /// `eps` is relative to the size of the samples: the Lanczos
     /// bidiagonalization stops when it has captured the Hankel matrix up to
     /// `eps` times its Frobenius norm. With `eps >= 1` the fit is the empty
-    /// sum, as it is for samples that are all zero. The sum has fewer terms
-    /// than the Lanczos rank when Prony roots are discarded.
+    /// sum, as it is for samples that are all zero. The number of terms can
+    /// differ from the Lanczos rank: a Prony root that is discarded takes a
+    /// term away, and a negative real root that is put back and split
+    /// ([`FitInfo::split_roots`]) adds one.
     ///
     /// The samples may have any size: they are scaled by a power of two
     /// before the fit, and the weights are scaled back (see
@@ -475,7 +478,10 @@ impl<T: Scalar> FastEsprit<T> {
     ///   roots, or a singular value decomposition, does not converge;
     /// - [`Error::NumericalBreakdown`] when an exponent or a weight of the
     ///   result is not finite; a weight also when it leaves the range of
-    ///   the scalar as it is scaled back to the size of the samples.
+    ///   the scalar as it is scaled back to the size of the samples or
+    ///   shifted by `grid.x0`. So it is for a fit with negative real roots
+    ///   put back: the fit without them, which misses the samples, is not
+    ///   returned in its place.
     ///
     /// The solver stays usable after an error.
     pub fn fit(
@@ -705,9 +711,11 @@ impl<T: Scalar> FastEsprit<T> {
         //
         let refit = self.refit_after_a_miss(eps);
         let (roots, path, split_roots) = match refit {
-            Some(Refit { path, split_roots }) => {
-                (self.prony_roots.roots_put_back(), path, split_roots)
-            }
+            Some(Refit { path, split_roots }) => (
+                self.prony_roots.roots_with_negative_real(),
+                path,
+                split_roots,
+            ),
             None => (self.prony_roots.roots(), path, 0),
         };
 
@@ -739,15 +747,14 @@ impl<T: Scalar> FastEsprit<T> {
     /// samples.
     ///
     /// `Some` when the fit with roots put back is taken: its roots are
-    /// [`PronyRoots::roots_put_back`] and its weights are left in the
+    /// [`PronyRoots::roots_with_negative_real`] and its weights are left in the
     /// workspace. Otherwise the fit without them stands, and its weights are
     /// in the workspace as before; so it is when a further solve fails.
     fn refit_after_a_miss(&mut self, eps: Real<T>) -> Option<Refit> {
-        if self.prony_roots.roots_put_back().is_empty() {
+        if self.prony_roots.roots_with_negative_real().is_empty() {
             return None;
         }
-        let real = |value: f64| <Real<T> as NumCast>::from(value).expect("a constant converts");
-        let threshold = real(MISS_FACTOR) * restart_accuracy::<T>(eps);
+        let threshold = real_of::<T>(MISS_FACTOR) * restart_accuracy::<T>(eps);
         let residual = self
             .weights
             .largest_residual(self.prony_roots.roots(), &self.complex_samples)?;
@@ -755,7 +762,11 @@ impl<T: Scalar> FastEsprit<T> {
             return None;
         }
         self.weights.set_aside();
-        let refit = self.refit(eps, threshold, real(ACCEPTED_RESIDUAL_RATIO) * residual);
+        let refit = self.refit(
+            eps,
+            threshold,
+            real_of::<T>(ACCEPTED_RESIDUAL_RATIO) * residual,
+        );
         if refit.is_none() {
             self.weights.bring_back();
         }
@@ -772,7 +783,7 @@ impl<T: Scalar> FastEsprit<T> {
         accepted_residual: Real<T>,
     ) -> Option<Refit> {
         let samples = &self.complex_samples[..];
-        let roots = self.prony_roots.roots_put_back();
+        let roots = self.prony_roots.roots_with_negative_real();
         let n_roots = roots.len();
         let mut path = self
             .weights
@@ -784,7 +795,7 @@ impl<T: Scalar> FastEsprit<T> {
         if split_roots == 0 {
             return None;
         }
-        let roots = self.prony_roots.roots_put_back();
+        let roots = self.prony_roots.roots_with_negative_real();
         if roots.len() < n_roots {
             path = self
                 .weights
@@ -1012,6 +1023,9 @@ fn lanczos_spans_too_little<T: Scalar>(
 /// to restart: `eps`, and at least the rounding errors of the products with the
 /// Hankel matrix, taken as $u^{3/4}$ for the machine epsilon $u$ (errors of
 /// up to $2000 u$ were measured).
+///
+/// It defines the threshold of a miss as well, [`MISS_FACTOR`] times this
+/// accuracy (ADR 0007): a change here moves that threshold.
 fn restart_accuracy<T: Scalar>(eps: Real<T>) -> Real<T> {
     let epsilon = Real::<T>::epsilon();
     Float::max(eps, Float::sqrt(epsilon * Float::sqrt(epsilon)))

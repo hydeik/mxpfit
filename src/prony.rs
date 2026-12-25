@@ -14,7 +14,7 @@ use faer::reborrow::ReborrowMut;
 use faer::traits::RealField;
 use faer::{Accum, MatMut, MatRef, Par};
 use num_complex::Complex;
-use num_traits::{Float, NumCast, One, Zero};
+use num_traits::{Float, One, Zero};
 
 use crate::error::{Error, Parameter, Stage};
 use crate::exponential_sum::ExponentialSum;
@@ -217,10 +217,10 @@ pub(crate) struct PronyRoots<T: Scalar> {
     eigenvalues: Vec<Complex<Real<T>>>,
     /// The Prony roots of the last computation.
     roots: Vec<ComplexOf<T>>,
-    /// The roots in the unit disk with the negative real ones that
-    /// [`retain_unit_disk`](Self::retain_unit_disk) discarded, in their
-    /// order; empty when it discarded none.
-    roots_put_back: Vec<ComplexOf<T>>,
+    /// All roots in the unit disk, those of `roots` and the negative real
+    /// ones that [`retain_unit_disk`](Self::retain_unit_disk) discarded, in
+    /// their order; empty when it discarded none.
+    roots_with_negative_real: Vec<ComplexOf<T>>,
 }
 
 impl<T: Scalar> PronyRoots<T> {
@@ -232,7 +232,7 @@ impl<T: Scalar> PronyRoots<T> {
             phi: Vec::new(),
             eigenvalues: Vec::new(),
             roots: Vec::new(),
-            roots_put_back: Vec::new(),
+            roots_with_negative_real: Vec::new(),
         }
     }
 
@@ -241,12 +241,12 @@ impl<T: Scalar> PronyRoots<T> {
         &self.roots
     }
 
-    /// The Prony roots with the negative real ones put back that
+    /// The Prony roots together with the negative real ones that
     /// [`retain_unit_disk`](Self::retain_unit_disk) discarded, without those
     /// that [`discard_small_terms`](Self::discard_small_terms) discarded
     /// again. Empty when `retain_unit_disk` discarded no negative real root.
-    pub(crate) fn roots_put_back(&self) -> &[ComplexOf<T>] {
-        &self.roots_put_back
+    pub(crate) fn roots_with_negative_real(&self) -> &[ComplexOf<T>] {
+        &self.roots_with_negative_real
     }
 
     /// Computes the Prony roots that belong to the signal subspace spanned
@@ -287,10 +287,10 @@ impl<T: Scalar> PronyRoots<T> {
             phi,
             eigenvalues,
             roots,
-            roots_put_back,
+            roots_with_negative_real,
         } = self;
         roots.clear();
-        roots_put_back.clear();
+        roots_with_negative_real.clear();
         if nc == 0 || nterms == 0 {
             return Ok(());
         }
@@ -370,22 +370,22 @@ impl<T: Scalar> PronyRoots<T> {
     /// $\pi / \delta$ and no conjugate partner, so their terms are not real.
     /// Most of them do not belong to the samples. They are not lost: the
     /// fast method puts them back when the fit without them misses the
-    /// samples (ADR 0007), see [`roots_put_back`](Self::roots_put_back).
+    /// samples (ADR 0007), see [`roots_with_negative_real`](Self::roots_with_negative_real).
     ///
     /// Port of `prony_roots_on_unit_disk`, which drops the negative real
     /// roots.
     pub(crate) fn retain_unit_disk(&mut self, tolerance: Real<T>) {
         let bound = Real::<T>::one() + tolerance;
         self.roots.retain(|z| z.abs() <= bound);
-        self.roots_put_back.clear();
+        self.roots_with_negative_real.clear();
         if T::IS_REAL && self.roots.iter().any(|&z| is_negative_real::<T>(z)) {
-            self.roots_put_back.extend_from_slice(&self.roots);
+            self.roots_with_negative_real.extend_from_slice(&self.roots);
             self.roots.retain(|&z| !is_negative_real::<T>(z));
         }
     }
 
     /// Discards those negative real roots of
-    /// [`roots_put_back`](Self::roots_put_back) again whose term is below
+    /// [`roots_with_negative_real`](Self::roots_with_negative_real) again whose term is below
     /// `threshold` on a grid of `n_samples` points; `weights` holds the
     /// weights of the roots. The largest value of a term is
     /// $|w| \max(1, |z|^{N-1})$: the last one, for a root outside the unit
@@ -396,12 +396,12 @@ impl<T: Scalar> PronyRoots<T> {
         n_samples: usize,
         threshold: Real<T>,
     ) -> usize {
-        debug_assert_eq!(weights.len(), self.roots_put_back.len());
+        debug_assert_eq!(weights.len(), self.roots_with_negative_real.len());
         let one = Real::<T>::one();
-        let last = <Real<T> as NumCast>::from(n_samples - 1).expect("an integer converts");
+        let last = real_of::<T>((n_samples - 1) as f64);
         let mut weights = weights.iter();
         let mut kept = 0;
-        self.roots_put_back.retain(|&z| {
+        self.roots_with_negative_real.retain(|&z| {
             let weight = weights.next().expect("a weight for every root").abs();
             if !is_negative_real::<T>(z) {
                 return true;
@@ -538,8 +538,9 @@ pub(crate) fn empty_sum<T: Scalar>() -> ExponentialSum<Complex<Real<T>>> {
     ExponentialSum::from_finite_parts(Vec::new(), Vec::new())
 }
 
-fn real_of<T: Scalar>(value: f64) -> Real<T> {
-    <Real<T> as num_traits::NumCast>::from(value).expect("a small constant converts")
+/// The number `value` in the real type of the scalar `T`.
+pub(crate) fn real_of<T: Scalar>(value: f64) -> Real<T> {
+    <Real<T> as num_traits::NumCast>::from(value).expect("a finite number converts")
 }
 
 #[cfg(test)]
