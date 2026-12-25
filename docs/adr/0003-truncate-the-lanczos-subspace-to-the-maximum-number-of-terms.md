@@ -15,6 +15,6 @@ Measured on the C++ implementation for Example 2 of the paper, the sinc function
 ## Consequences
 
 - The five extra Lanczos steps stay a private constant; they are what makes the `M` dominant directions accurate.
-- Roots outside the unit disk, and negative real roots for real samples, are still discarded after the truncation and are not replaced, so a fit may have fewer than `M` terms. (Since ADR 0007 negative real roots are put back after a miss, and split.)
+- Roots outside the unit disk, and negative real roots for real samples, are still discarded after the truncation and are not replaced, so a fit may have fewer than `M` terms. (Since ADR 0007 negative real roots are put back after a miss, and split.) (Since ADR 0009 a root outside the unit disk is discarded only when its growth `|z|^(N-1)` leaves the range of the scalar.)
 - Example 2 is compared with the regenerated fixtures by the end-to-end criterion of ADR 0001. The oracle uses Eigen's Jacobi SVD for `B` and the port uses faer's; an exception is made only if the port shows that it is needed.
 - Fits with `k <= M` take the path of the C++ implementation unchanged, so all other fixtures remain valid.

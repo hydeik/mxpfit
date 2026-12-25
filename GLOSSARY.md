@@ -36,9 +36,17 @@ _Avoid_: Deviation, difference, divergence
 The number `z = exp(-a h)` that belongs to an exponent `a` of the exponential sum on a grid of spacing `h`.
 _Avoid_: Node, pole, eigenvalue
 
+**Growth**:
+The factor `|z|^(N-1)` by which the term of a Prony root `z` grows from the first to the last of `N` samples. It exceeds one exactly for a root outside the unit circle.
+_Avoid_: Amplification, gain, growth rate
+
 **Maximum number of terms**:
 The upper bound `M`, given by the caller, on the number of Prony roots of a fit. A fitted exponential sum has at most `M` terms, except that a negative real Prony root of real samples that is split into two terms counts once.
 _Avoid_: Order, rank, model order
+
+**Residual**:
+The largest modulus of the difference between the samples and the fitted exponential sum on the grid, relative to the largest modulus of a sample.
+_Avoid_: Error, accuracy, misfit
 
 **Miss**:
 A fit whose residual against the samples exceeds the threshold of the solver although the fit is returned as an `Ok`.
