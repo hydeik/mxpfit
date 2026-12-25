@@ -1,0 +1,334 @@
+diff --git a/examples/p88.rs b/examples/p88.rs
+new file mode 100644
+index 0000000..fd6f42a
+--- /dev/null
++++ b/examples/p88.rs
+@@ -0,0 +1,34 @@
++// Throwaway: iterations, path, error and time of f32/f64 fits.
++use mxpfit::{Complex, FastEsprit, Grid};
++use std::time::Instant;
++fn lcg(s: &mut u64) -> f64 { *s ^= *s << 13; *s ^= *s >> 7; *s ^= *s << 17; (*s >> 11) as f64 / (1u64 << 53) as f64 }
++fn gauss(s: &mut u64) -> f64 { let (u, v) = (lcg(s), lcg(s)); (-2.0 * (1.0 - u).ln()).sqrt() * (std::f64::consts::TAU * v).cos() }
++macro_rules! run { ($t:ty, $r:ty, $of:expr, $name:expr, $n:expr, $seed:expr, $reps:expr) => {{
++  let n: usize = $n;
++  let (h, m, eps) = match $name { "sinc" => (1.0/16.0, 500usize, 1e-4), "gauss" => (20.0 / n as f64, 500, 1e-5), _ => (1.0, 5, 1e-5) };
++  let mut s = 0x9E3779B97F4A7C15u64 ^ (($seed as u64 + 1) * 7919);
++  let y: Vec<f64> = (0..n).map(|k| { let x = k as f64 * h; match $name { "sinc" => if k == 0 { 1.0 } else { x.sin() / x }, "gauss" => x * x * (-x * x / 2.0).exp(),
++     _ => { let p = std::f64::consts::PI; 34.0 + 600.0*(p*x/4.0).cos() + 2.0*(p*x/2.0).cos() + 6.0*lcg(&mut s) - 3.0 } } }).collect();
++  let v: Vec<$t> = y.iter().enumerate().map(|(k, &y)| $of(k, y)).collect();
++  let mut e = FastEsprit::<$t>::new(n, n / 2, m).unwrap();
++  if $seed > 0 && $name != "modes" { let l = n / 2; let q: Vec<$t> = (0..n - l + 1).map(|k| $of(k, gauss(&mut s))).collect(); if e.set_start_vector(&q).is_err() { let q: Vec<$t> = (0..l).map(|k| $of(k, gauss(&mut s))).collect(); e.set_start_vector(&q).unwrap(); } }
++  let mut best = f64::MAX; let mut out = String::new();
++  for _ in 0..$reps { let t = Instant::now(); let r = e.fit(&v, Grid { x0: 0.0, delta: h as $r }, eps as $r); best = best.min(t.elapsed().as_secs_f64());
++    out = match r { Err(e) => format!("Err {e:?}"), Ok(f) => {
++      let c: Vec<_> = f.as_ref().terms().map(|t| (Complex::new(t.0.re as f64, t.0.im as f64), Complex::new(t.1.re as f64, t.1.im as f64))).collect();
++      let mut worst = 0.0f64; let mut size = 0.0f64;
++      for k in (0..n).step_by(1.max(n / 8192)) { let x = k as f64 * (h as $r) as f64; let g: Complex<f64> = c.iter().map(|(a, w)| w * (-a * x).exp()).sum();
++        let w: Complex<$r> = v[k].into(); worst = worst.max((g - Complex::new(w.re as f64, w.im as f64)).norm()); size = size.max(y[k].abs()); }
++      let i = e.last_fit().unwrap(); format!("terms {} {:?} err {:.1e}", c.len(), i.weights_solve, worst / size) } } }
++  println!("{} {} n {} seed {}: {:.1} ms {}", stringify!($t), $name, n, $seed, best * 1e3, out);
++}} }
++fn main() {
++  let a: Vec<String> = std::env::args().collect();
++  let (ty, name, reps) = (a[1].as_str(), a[2].as_str(), a[5].parse::<usize>().unwrap());
++  let n: usize = a[3].parse().unwrap();
++  for seed in 0..a[4].parse::<usize>().unwrap() { match ty {
++    "f32" => run!(f32, f32, |_k: usize, y: f64| y as f32, name, n, seed, reps),
++    "f64" => run!(f64, f64, |_k: usize, y: f64| y, name, n, seed, reps),
++    _ => run!(Complex<f32>, f32, |k: usize, y: f64| { let z = Complex::from_polar(y, 0.3 * k as f64); Complex::new(z.re as f32, z.im as f32) }, name, n, seed, reps),
++  } }
++}
+diff --git a/src/fast_esprit.rs b/src/fast_esprit.rs
+index 388dc46..798eb08 100644
+--- a/src/fast_esprit.rs
++++ b/src/fast_esprit.rs
+@@ -817,7 +817,7 @@ struct Refit {
+ 
+ /// The limit of the iteration for the weights of `n_roots` Prony roots.
+ fn max_iterations(n_roots: usize) -> usize {
+-    (5 * n_roots).max(100)
++    match crate::proto::opt("CAP").parse() { Ok(cap) => cap, Err(_) => (5 * n_roots).max(100) }
+ }
+ 
+ impl<T: Scalar> SubspaceTruncation<T> {
+@@ -1046,11 +1046,10 @@ fn normalize<T: Scalar>(v: &mut [T]) -> bool {
+     if largest == zero {
+         return false;
+     }
+-    let mut norm2 = zero;
+     for x in v.iter_mut() {
+         *x = x.div_real(largest);
+-        norm2 += x.abs2();
+     }
++    let norm2 = crate::proto::sq(v);
+     let scale = Real::<T>::one() / Float::sqrt(norm2);
+     for x in v.iter_mut() {
+         *x = x.mul_real(scale);
+diff --git a/src/lanczos.rs b/src/lanczos.rs
+index d45fca8..b151da6 100644
+--- a/src/lanczos.rs
++++ b/src/lanczos.rs
+@@ -314,7 +314,7 @@ fn subtract_scaled<T: Scalar>(v: &mut [T], a: Real<T>, w: &[T]) {
+ 
+ /// The Euclidean norm of `v`.
+ fn norm<T: Scalar>(v: &[T]) -> Real<T> {
+-    Float::sqrt(v.iter().fold(Real::<T>::zero(), |sum, &x| sum + x.abs2()))
++    Float::sqrt(crate::proto::sq(v))
+ }
+ 
+ /// Scales `v`, which has the norm `norm`, to norm one, unless it is zero.
+diff --git a/src/lib.rs b/src/lib.rs
+index 1755d79..1da0f4d 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -450,6 +450,7 @@ mod storage;
+ mod test_support;
+ mod vector_state;
+ mod weights_solve;
++pub mod proto;
+ 
+ pub use balanced_truncation::{BalancedTruncation, TruncationInfo, balanced_truncation};
+ pub use error::{Error, Parameter, Stage};
+diff --git a/src/prony.rs b/src/prony.rs
+index a3be0ce..9f585bd 100644
+--- a/src/prony.rs
++++ b/src/prony.rs
+@@ -302,17 +302,11 @@ impl<T: Scalar> PronyRoots<T> {
+         // faer that allocates its packing buffers, a product with a vector
+         // does not.
+         let mut g = MatMut::from_column_major_slice_mut(spectral, nterms, nterms);
+-        for j in 0..nterms {
+-            matmul(
+-                g.rb_mut().get_mut(.., j..j + 1),
+-                Accum::Replace,
+-                basis.get(..nc - 1, ..).adjoint(),
+-                basis.get(1.., j..j + 1),
+-                one,
+-                Par::Seq,
+-            );
+-            zero_upper();
+-        }
++        for j in 0..nterms { for i in 0..nterms {
++            let col = |k: usize| basis.col(k).try_as_col_major().expect("contiguous").as_slice();
++            g[(i, j)] = crate::proto::dot(&col(i)[..nc - 1], &col(j)[1..]);
++        } }
++        zero_upper(); let _ = one;
+         // nu: the adjoint of the last row of the basis.
+         nu.clear();
+         nu.extend((0..nterms).map(|j| basis[(nc - 1, j)].conj()));
+diff --git a/src/proto.rs b/src/proto.rs
+new file mode 100644
+index 0000000..5ef4877
+--- /dev/null
++++ b/src/proto.rs
+@@ -0,0 +1,27 @@
++//! Throwaway prototype for the preconditioner of the weights solve.
++#![allow(missing_docs, clippy::all)]
++use crate::scalar::{Field, Real, Scalar};
++use num_traits::Zero;
++const L: usize = 16;
++/// Switches: ldlt 32, 64 (factor rounded), 65 (factor and solves wide); thr n/s/z; bad none/diag/clamp
++pub fn opt(name: &str) -> String { std::env::var(name).unwrap_or_default() }
++pub fn dot<T: Scalar>(a: &[T], b: &[T]) -> T {
++    if a.len() > 256 { let m = (a.len() / 2).next_multiple_of(L); return dot(&a[..m], &b[..m]) + dot(&a[m..], &b[m..]); }
++    let mut acc = [T::zero_impl(); L];
++    let (mut x, mut y) = (a.chunks_exact(L), b.chunks_exact(L));
++    for (x, y) in x.by_ref().zip(y.by_ref()) { for i in 0..L { acc[i] += x[i].conj() * y[i]; } }
++    let mut s = T::zero_impl();
++    for v in acc { s += v; }
++    for (&x, &y) in x.remainder().iter().zip(y.remainder()) { s += x.conj() * y; }
++    s
++}
++pub fn sq<T: Scalar>(a: &[T]) -> Real<T> {
++    if a.len() > 256 { let m = (a.len() / 2).next_multiple_of(L); return sq(&a[..m]) + sq(&a[m..]); }
++    let mut acc = [Real::<T>::zero(); L];
++    let mut x = a.chunks_exact(L);
++    for x in x.by_ref() { for i in 0..L { acc[i] = acc[i] + x[i].abs2(); } }
++    let mut s = Real::<T>::zero();
++    for v in acc { s = s + v; }
++    for &x in x.remainder() { s = s + x.abs2(); }
++    s
++}
+diff --git a/src/weights_solve.rs b/src/weights_solve.rs
+index fbc1ccc..ec4e58b 100644
+--- a/src/weights_solve.rs
++++ b/src/weights_solve.rs
+@@ -233,7 +233,12 @@ impl<T: Scalar> GramianLdlt<T> {
+         let (m, n) = (rows, z.len());
+         let one = T::one_impl();
+         let real_one = <Real<T> as num_traits::One>::one();
+-        let near_unit_circle = <Real<T> as Float>::epsilon().cbrt();
++        let near_unit_circle = match crate::proto::opt("THR").as_str() {
++            "" => <Real<T> as Float>::epsilon().cbrt(),
++            v => <Real<T> as NumCast>::from(v.parse::<f64>().unwrap()).unwrap(),
++        };
++        let bad_rule = crate::proto::opt("BAD");
++        let mut bad = 0usize;
+         let m_real = real_of::<T>(m);
+ 
+         let gramian = |i: usize, j: usize| {
+@@ -295,6 +300,12 @@ impl<T: Scalar> GramianLdlt<T> {
+             } else {
+                 sigma2 = div(mu1 * nu1 + mu2 * nu2, denom);
+             }
++            let h = gramian(k, k).real();
++            let ok = |s: Real<T>| s > <Real<T> as num_traits::Zero>::zero() && s <= h * real_of::<T>(2);
++            if !ok(sigma2.real()) {
++                bad += 1;
++                if bad_rule == "clamp" { sigma2 = T::from_real(h * <Real<T> as Float>::epsilon()); }
++            }
+             ldlt[at(k, k)] = sigma2;
+ 
+             let (c1, c2) = (div(mu1.conj(), sigma2), div(mu2.conj(), sigma2));
+@@ -308,6 +319,11 @@ impl<T: Scalar> GramianLdlt<T> {
+             }
+         }
+ 
++        LASTBAD.store(bad, std::sync::atomic::Ordering::Relaxed);
++        if bad > 0 && (bad_rule == "diag" || bad_rule == "one") {
++            refill(ldlt, n * n, T::zero_impl());
++            for i in 0..n { ldlt[at(i, i)] = if bad_rule == "one" { one } else { gramian(i, i) }; }
++        }
+         for (i, inverse) in inverse_diagonal.iter_mut().enumerate() {
+             let d = ldlt[at(i, i)];
+             if d != T::zero_impl() {
+@@ -347,6 +363,15 @@ impl<T: Scalar> GramianLdlt<T> {
+     }
+ }
+ 
++pub(crate) static LASTBAD: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
++
++fn widen<T: Scalar>(z: T) -> num_complex::Complex<f64> {
++    num_complex::Complex::new(<f64 as NumCast>::from(z.real()).unwrap(), <f64 as NumCast>::from(z.imag()).unwrap())
++}
++fn narrow<T: Scalar>(z: num_complex::Complex<f64>) -> T {
++    T::from_re_im(<Real<T> as NumCast>::from(z.re).unwrap(), <Real<T> as NumCast>::from(z.im).unwrap())
++}
++
+ /// The path that produced the weights.
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+ pub(crate) enum WeightsPath {
+@@ -471,8 +496,14 @@ impl<T: Scalar> WeightsWorkspace<T> {
+         eps: Real<T>,
+         max_iterations: usize,
+     ) -> Result<WeightsPath, Error> {
++        let t = std::time::Instant::now();
+         let iteration = self.conjugate_gradient(roots, rhs, eps, max_iterations);
+-        if iteration.converged {
++        let show = !crate::proto::opt("SHOW").is_empty();
++        if show { println!("  cg {} its {:.1} ms conv {}", iteration.iterations, t.elapsed().as_secs_f64()*1e3, iteration.converged); }
++        if !crate::proto::opt("FORCE").is_empty() {
++            for _ in 0..3 { let t = std::time::Instant::now(); let _ = self.dense_solve(roots, rhs)?; println!("  dense alone {:.1} ms", t.elapsed().as_secs_f64()*1e3); }
++        }
++        if iteration.converged && crate::proto::opt("FORCE").is_empty() {
+             return Ok(WeightsPath::ConjugateGradient {
+                 iterations: iteration.iterations,
+             });
+@@ -531,11 +562,28 @@ impl<T: Scalar> WeightsWorkspace<T> {
+         max_iterations: usize,
+     ) -> IterationOutcome {
+         let vandermonde = Vandermonde::new(rhs.len(), roots);
+-        self.gramian.factorize(rhs.len(), roots);
+-        let preconditioner = &self.gramian;
++        let t0 = std::time::Instant::now();
++        let mode = crate::proto::opt("LDLT");
++        let mut wide = GramianLdlt::<num_complex::Complex<f64>>::empty();
++        if mode.starts_with('6') {
++            let z: Vec<_> = roots.iter().map(|&z| widen(z)).collect();
++            wide.factorize(rhs.len(), &z);
++            self.gramian.n = wide.n;
++            self.gramian.ldlt = wide.ldlt.iter().map(|&z| narrow(z)).collect();
++            self.gramian.inverse_diagonal = wide.inverse_diagonal.iter().map(|&z| narrow(z)).collect();
++        } else { self.gramian.factorize(rhs.len(), roots); }
++        if !crate::proto::opt("SHOW").is_empty() {
++            println!("  ldlt n {} bad {} {:.1} us", roots.len(), LASTBAD.load(std::sync::atomic::Ordering::Relaxed), t0.elapsed().as_secs_f64()*1e6);
++        }
++        let gramian = &self.gramian;
++        let preconditioner = |x: &mut [T]| if mode == "65" {
++            let mut y: Vec<_> = x.iter().map(|&z| widen(z)).collect();
++            wide.solve_in_place(&mut y);
++            for (x, y) in x.iter_mut().zip(y) { *x = narrow(y); }
++        } else { gramian.solve_in_place(x) };
+         cgls(
+             &vandermonde,
+-            |x| preconditioner.solve_in_place(x),
++            preconditioner,
+             rhs,
+             eps,
+             max_iterations,
+@@ -1618,6 +1666,15 @@ mod tests {
+             weights: oracle_cgls_weights,
+         };
+ 
++        if !crate::proto::opt("PROBE").is_empty() {
++            let mut w = WeightsWorkspace::<T>::new();
++            let it = w.conjugate_gradient(&roots, &rhs, eps, max_iterations);
++            let r = relative_residual(&roots64, &to_c64(w.weights()), &rhs64);
++            let rank = w.dense_solve(&roots, &rhs).unwrap();
++            let rd = relative_residual(&roots64, &to_c64(w.weights()), &rhs64);
++            println!("PROBE {name} cond {:?} oracle conv {oracle_converged} it {oracle_iterations} | conv {} it {} bad {} res {r:.2e} | dense rank {rank}/{} res {rd:.2e}", fixtures::real(&diagnostics["condition_number"]).map(|c| format!("{c:.0e}")), it.converged, it.iterations, LASTBAD.load(std::sync::atomic::Ordering::Relaxed), roots.len());
++            return;
++        }
+         iteration_agrees_with_the_oracle(
+             &name,
+             &roots,
+@@ -1697,6 +1754,59 @@ mod tests {
+     }
+ 
+     /// Compares the port with every fixture of the weights solve.
++    // Throwaway (88): residual of the iteration against the dense solve, by iteration count.
++    fn size_guard(_: usize) -> bool { false }
++    fn probe_quality<T: TestScalar>(eps: f64) {
++        let mut state = 12345u64;
++        let mut u = || { state ^= state << 13; state ^= state >> 7; state ^= state << 17; (state >> 11) as f64 / (1u64 << 53) as f64 };
++        for trial in 0..1500 {
++            let n = [4usize, 8, 12, 20, 30][trial % 5];
++            let m = [200usize, 1000, 5000][(trial / 5) % 3];
++            if size_guard(trial) {}
++            let gap = 10f64.powf(-6.0 * u());
++            let decay = 10f64.powf(-4.0 * u());
++            let mut z: Vec<C64> = Vec::new();
++            while z.len() < n {
++                let c = C64::from_polar((-decay * u()).exp(), 6.283 * u());
++                z.push(c);
++                if u() < 0.3 && z.len() < n { z.push(c * C64::new(1.0 - gap * u(), gap * u())); }
++            }
++            let roots: Vec<T> = z.iter().map(|z| T::from_parts(z.re, z.im)).collect();
++            let w: Vec<C64> = (0..n).map(|_| C64::new(u() - 0.5, u() - 0.5)).collect();
++            let b = fitted_values(m, &to_c64(&roots), &w);
++            let size = b.iter().map(|b| b.norm()).fold(0.0, f64::max);
++            let rhs: Vec<T> = b.iter().map(|b| T::from_parts(b.re + eps * size * (u() - 0.5), b.im + eps * size * (u() - 0.5))).collect();
++            let (r64, b64) = (to_c64(&roots), to_c64(&rhs));
++            let mut ws = WeightsWorkspace::<T>::new();
++            let it = ws.conjugate_gradient(&roots, &rhs, <Real<T> as NumCast>::from(eps).unwrap(), 150);
++            let bad = LASTBAD.load(std::sync::atomic::Ordering::Relaxed);
++            let r = relative_residual(&r64, &to_c64(ws.weights()), &b64);
++            let rank = match ws.dense_solve(&roots, &rhs) { Ok(r) => r, Err(_) => { let f = |x: Real<T>| <f64 as NumCast>::from(x).unwrap(); let (mx, tiny) = ws.dense.r.iter().fold((0.0f64, f64::MAX), |(a, b), x| { let v = f(x.abs()); (a.max(v), if v > 0.0 { b.min(v) } else { b }) }); let nf = ws.dense.r.iter().filter(|x| !x.is_finite()).count(); let dup = (0..n).flat_map(|i| (0..i).map(move |j| (i, j))).filter(|&(i, j)| roots[i] == roots[j]).count(); println!("DENSE_ERR n {n} m {m} it {} conv {} res {r:.1e} | R max {mx:.1e} min nonzero {tiny:.1e} nonfinite {nf} equal roots {dup}", it.iterations, it.converged); continue } };
++            let d = relative_residual(&r64, &to_c64(ws.weights()), &b64);
++            println!("Q {} {n} {m} {} {} {bad} {rank} {r:e} {d:e}", T::TAG, it.converged, it.iterations);
++        }
++    }
++    #[test]
++    fn probe88_quality_c32() { probe_quality::<num_complex::Complex<f32>>(1e-4); }
++    #[test]
++    fn probe88_quality_c64() { probe_quality::<C64>(1e-8); }
++    #[test]
++    fn probe88_time() {
++        fn go<T: TestScalar>() { for n in [5usize, 10, 22, 50, 100, 200] { for m in [4096usize, 65536] {
++            let roots: Vec<T> = (0..n).map(|j| { let z = C64::from_polar(1.0 - 1.0 / m as f64, 6.283 * j as f64 / n as f64); T::from_parts(z.re, z.im) }).collect();
++            let rhs: Vec<T> = (0..m).map(|k| T::from_parts((k as f64 * 0.37).sin(), (k as f64 * k as f64 * 0.01).cos())).collect();
++            let mut ws = WeightsWorkspace::<T>::new();
++            let zero = <Real<T> as num_traits::Zero>::zero();
++            let (mut i, mut d) = (f64::MAX, f64::MAX);
++            for _ in 0..4 {
++                let t = std::time::Instant::now(); ws.conjugate_gradient(&roots, &rhs, zero, 10); i = i.min(t.elapsed().as_secs_f64() / 10.5);
++                let t = std::time::Instant::now(); ws.dense_solve(&roots, &rhs).unwrap(); d = d.min(t.elapsed().as_secs_f64());
++            }
++            println!("TIME {} n {n} m {m}: iteration {:.3} ms, dense {:.3} ms = {:.1} iterations", T::TAG, i * 1e3, d * 1e3, d / i);
++        } } }
++        go::<num_complex::Complex<f32>>(); go::<C64>();
++    }
++
+     fn compare_with_every_fixture(perturbed_trials: usize) {
+         let Some(manifest) = fixtures::manifest() else {
+             return;

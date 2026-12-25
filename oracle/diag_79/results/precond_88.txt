@@ -1,0 +1,2434 @@
+Results for issue #88: preconditioner of the weights solve (arm64, Apple M4).
+Patch: oracle/diag_79/precond_88.patch against master 6998e04 (includes pairwise sums).
+The runs shared the machine; compare iteration counts and errors, not small differences in time.
+
+######## m32
+## f32 sinc 262144 8
+  ldlt n 22 bad 4 24.5 us
+f32 sinc n 262144 seed 0: 415.7 ms terms 22 Iterative { iterations: 49 } err 2.4e-5
+  ldlt n 19 bad 0 10.2 us
+f32 sinc n 262144 seed 1: 85.0 ms terms 19 Iterative { iterations: 3 } err 7.1e-5
+  ldlt n 22 bad 4 14.0 us
+f32 sinc n 262144 seed 2: 876.2 ms terms 22 Dense { rank: 22 } err 6.0e-5
+  ldlt n 22 bad 0 10.4 us
+f32 sinc n 262144 seed 3: 127.4 ms terms 22 Iterative { iterations: 9 } err 4.8e-5
+  ldlt n 22 bad 8 11.4 us
+f32 sinc n 262144 seed 4: 856.8 ms terms 22 Dense { rank: 22 } err 2.5e-5
+  ldlt n 21 bad 8 8.8 us
+f32 sinc n 262144 seed 5: 796.4 ms terms 21 Dense { rank: 21 } err 5.9e-5
+  ldlt n 22 bad 0 10.7 us
+f32 sinc n 262144 seed 6: 121.7 ms terms 22 Iterative { iterations: 8 } err 2.6e-5
+  ldlt n 21 bad 8 10.4 us
+f32 sinc n 262144 seed 7: 792.7 ms terms 21 Dense { rank: 21 } err 6.6e-5
+## f32 sinc 1048576 2
+  ldlt n 24 bad 6 15.0 us
+f32 sinc n 1048576 seed 0: 3745.9 ms terms 24 Dense { rank: 24 } err 1.5e-4
+  ldlt n 23 bad 8 11.9 us
+f32 sinc n 1048576 seed 1: 3638.2 ms terms 23 Dense { rank: 23 } err 1.7e-4
+## f32 gauss 262144 4
+  ldlt n 8 bad 0 9.0 us
+f32 gauss n 262144 seed 0: 41.9 ms terms 8 Iterative { iterations: 6 } err 1.1e-3
+  ldlt n 7 bad 1 4.8 us
+  ldlt n 8 bad 2 7.3 us
+f32 gauss n 262144 seed 1: 75.7 ms terms 7 Iterative { iterations: 6 } err 7.3e-4
+  ldlt n 8 bad 0 7.5 us
+f32 gauss n 262144 seed 2: 33.5 ms terms 8 Iterative { iterations: 4 } err 1.3e-3
+  ldlt n 8 bad 0 4.4 us
+f32 gauss n 262144 seed 3: 36.4 ms terms 8 Iterative { iterations: 5 } err 1.4e-3
+## f32 modes 262144 6
+  ldlt n 5 bad 0 10.4 us
+f32 modes n 262144 seed 0: 27.4 ms terms 5 Iterative { iterations: 1 } err 2.3e-2
+  ldlt n 5 bad 0 5.9 us
+f32 modes n 262144 seed 1: 27.2 ms terms 5 Iterative { iterations: 1 } err 3.5e-2
+  ldlt n 5 bad 0 7.1 us
+f32 modes n 262144 seed 2: 30.0 ms terms 5 Iterative { iterations: 2 } err 6.6e-3
+  ldlt n 5 bad 0 6.5 us
+f32 modes n 262144 seed 3: 30.0 ms terms 5 Iterative { iterations: 2 } err 4.1e-2
+  ldlt n 5 bad 0 10.4 us
+f32 modes n 262144 seed 4: 27.3 ms terms 5 Iterative { iterations: 1 } err 4.2e-2
+  ldlt n 5 bad 0 7.7 us
+f32 modes n 262144 seed 5: 27.7 ms terms 5 Iterative { iterations: 1 } err 5.4e-2
+
+######## m64
+## f32 sinc 262144 8
+  ldlt n 22 bad 0 12.7 us
+f32 sinc n 262144 seed 0: 90.7 ms terms 22 Iterative { iterations: 1 } err 2.4e-5
+  ldlt n 19 bad 0 8.5 us
+f32 sinc n 262144 seed 1: 69.4 ms terms 19 Iterative { iterations: 1 } err 7.1e-5
+  ldlt n 22 bad 0 17.5 us
+f32 sinc n 262144 seed 2: 74.1 ms terms 22 Iterative { iterations: 1 } err 6.1e-5
+  ldlt n 22 bad 0 10.7 us
+f32 sinc n 262144 seed 3: 74.4 ms terms 22 Iterative { iterations: 1 } err 4.7e-5
+  ldlt n 22 bad 0 12.4 us
+f32 sinc n 262144 seed 4: 74.5 ms terms 22 Iterative { iterations: 1 } err 2.3e-5
+  ldlt n 21 bad 0 9.7 us
+f32 sinc n 262144 seed 5: 72.2 ms terms 21 Iterative { iterations: 1 } err 5.8e-5
+  ldlt n 22 bad 0 9.6 us
+f32 sinc n 262144 seed 6: 75.1 ms terms 22 Iterative { iterations: 1 } err 2.5e-5
+  ldlt n 21 bad 0 17.6 us
+f32 sinc n 262144 seed 7: 70.1 ms terms 21 Iterative { iterations: 1 } err 5.9e-5
+## f32 sinc 1048576 2
+  ldlt n 24 bad 0 22.3 us
+f32 sinc n 1048576 seed 0: 382.4 ms terms 24 Iterative { iterations: 1 } err 5.2e-5
+  ldlt n 23 bad 0 17.9 us
+f32 sinc n 1048576 seed 1: 339.5 ms terms 23 Iterative { iterations: 1 } err 4.5e-5
+## f32 gauss 262144 4
+  ldlt n 8 bad 0 11.6 us
+f32 gauss n 262144 seed 0: 26.2 ms terms 8 Iterative { iterations: 1 } err 1.1e-3
+  ldlt n 7 bad 0 9.8 us
+  ldlt n 8 bad 0 5.2 us
+f32 gauss n 262144 seed 1: 37.7 ms terms 7 Iterative { iterations: 1 } err 9.0e-4
+  ldlt n 8 bad 0 14.0 us
+f32 gauss n 262144 seed 2: 25.4 ms terms 8 Iterative { iterations: 1 } err 1.3e-3
+  ldlt n 8 bad 0 7.6 us
+f32 gauss n 262144 seed 3: 25.6 ms terms 8 Iterative { iterations: 1 } err 1.4e-3
+## f32 modes 262144 6
+  ldlt n 5 bad 0 9.4 us
+f32 modes n 262144 seed 0: 28.6 ms terms 5 Iterative { iterations: 1 } err 2.3e-2
+  ldlt n 5 bad 0 5.9 us
+f32 modes n 262144 seed 1: 28.1 ms terms 5 Iterative { iterations: 1 } err 3.5e-2
+  ldlt n 5 bad 0 6.1 us
+f32 modes n 262144 seed 2: 32.8 ms terms 5 Iterative { iterations: 2 } err 6.6e-3
+  ldlt n 5 bad 0 10.2 us
+f32 modes n 262144 seed 3: 28.0 ms terms 5 Iterative { iterations: 1 } err 4.1e-2
+  ldlt n 5 bad 0 5.4 us
+f32 modes n 262144 seed 4: 30.0 ms terms 5 Iterative { iterations: 1 } err 4.2e-2
+  ldlt n 5 bad 0 5.5 us
+f32 modes n 262144 seed 5: 28.1 ms terms 5 Iterative { iterations: 1 } err 5.5e-2
+
+######## m65
+## f32 sinc 262144 8
+  ldlt n 22 bad 0 15.2 us
+f32 sinc n 262144 seed 0: 90.4 ms terms 22 Iterative { iterations: 1 } err 2.4e-5
+  ldlt n 19 bad 0 9.6 us
+f32 sinc n 262144 seed 1: 68.4 ms terms 19 Iterative { iterations: 1 } err 7.1e-5
+  ldlt n 22 bad 0 19.0 us
+f32 sinc n 262144 seed 2: 74.8 ms terms 22 Iterative { iterations: 1 } err 6.1e-5
+  ldlt n 22 bad 0 10.2 us
+f32 sinc n 262144 seed 3: 76.0 ms terms 22 Iterative { iterations: 1 } err 4.8e-5
+  ldlt n 22 bad 0 13.5 us
+f32 sinc n 262144 seed 4: 75.3 ms terms 22 Iterative { iterations: 1 } err 2.3e-5
+  ldlt n 21 bad 0 11.2 us
+f32 sinc n 262144 seed 5: 73.8 ms terms 21 Iterative { iterations: 1 } err 5.8e-5
+  ldlt n 22 bad 0 18.0 us
+f32 sinc n 262144 seed 6: 76.0 ms terms 22 Iterative { iterations: 1 } err 2.5e-5
+  ldlt n 21 bad 0 14.8 us
+f32 sinc n 262144 seed 7: 71.3 ms terms 21 Iterative { iterations: 1 } err 5.9e-5
+## f32 sinc 1048576 2
+  ldlt n 24 bad 0 19.8 us
+f32 sinc n 1048576 seed 0: 382.5 ms terms 24 Iterative { iterations: 1 } err 5.2e-5
+  ldlt n 23 bad 0 17.6 us
+f32 sinc n 1048576 seed 1: 340.6 ms terms 23 Iterative { iterations: 1 } err 4.5e-5
+## f32 gauss 262144 4
+  ldlt n 8 bad 0 13.3 us
+f32 gauss n 262144 seed 0: 26.6 ms terms 8 Iterative { iterations: 1 } err 1.1e-3
+  ldlt n 7 bad 0 6.0 us
+  ldlt n 8 bad 0 4.5 us
+f32 gauss n 262144 seed 1: 38.0 ms terms 7 Iterative { iterations: 1 } err 8.9e-4
+  ldlt n 8 bad 0 9.7 us
+f32 gauss n 262144 seed 2: 26.2 ms terms 8 Iterative { iterations: 1 } err 1.3e-3
+  ldlt n 8 bad 0 19.0 us
+f32 gauss n 262144 seed 3: 25.1 ms terms 8 Iterative { iterations: 1 } err 1.4e-3
+## f32 modes 262144 6
+  ldlt n 5 bad 0 9.8 us
+f32 modes n 262144 seed 0: 28.8 ms terms 5 Iterative { iterations: 1 } err 2.3e-2
+  ldlt n 5 bad 0 5.5 us
+f32 modes n 262144 seed 1: 28.0 ms terms 5 Iterative { iterations: 1 } err 3.5e-2
+  ldlt n 5 bad 0 8.2 us
+f32 modes n 262144 seed 2: 31.2 ms terms 5 Iterative { iterations: 2 } err 6.6e-3
+  ldlt n 5 bad 0 4.9 us
+f32 modes n 262144 seed 3: 28.0 ms terms 5 Iterative { iterations: 1 } err 4.1e-2
+  ldlt n 5 bad 0 5.0 us
+f32 modes n 262144 seed 4: 28.3 ms terms 5 Iterative { iterations: 1 } err 4.2e-2
+  ldlt n 5 bad 0 4.8 us
+f32 modes n 262144 seed 5: 27.8 ms terms 5 Iterative { iterations: 1 } err 5.5e-2
+
+######## m64t32
+## f32 sinc 262144 8
+  ldlt n 22 bad 0 17.2 us
+f32 sinc n 262144 seed 0: 89.2 ms terms 22 Iterative { iterations: 1 } err 2.4e-5
+  ldlt n 19 bad 0 11.4 us
+f32 sinc n 262144 seed 1: 68.9 ms terms 19 Iterative { iterations: 1 } err 7.1e-5
+  ldlt n 22 bad 0 18.5 us
+f32 sinc n 262144 seed 2: 71.6 ms terms 22 Iterative { iterations: 1 } err 6.1e-5
+  ldlt n 22 bad 0 13.4 us
+f32 sinc n 262144 seed 3: 73.2 ms terms 22 Iterative { iterations: 1 } err 4.7e-5
+  ldlt n 22 bad 0 12.0 us
+f32 sinc n 262144 seed 4: 71.7 ms terms 22 Iterative { iterations: 1 } err 2.3e-5
+  ldlt n 21 bad 0 11.9 us
+f32 sinc n 262144 seed 5: 69.0 ms terms 21 Iterative { iterations: 1 } err 5.8e-5
+  ldlt n 22 bad 0 12.9 us
+f32 sinc n 262144 seed 6: 71.8 ms terms 22 Iterative { iterations: 1 } err 2.5e-5
+  ldlt n 21 bad 0 21.3 us
+f32 sinc n 262144 seed 7: 69.4 ms terms 21 Iterative { iterations: 1 } err 5.9e-5
+## f32 sinc 1048576 2
+  ldlt n 24 bad 0 29.1 us
+f32 sinc n 1048576 seed 0: 376.1 ms terms 24 Iterative { iterations: 1 } err 5.2e-5
+  ldlt n 23 bad 0 16.1 us
+f32 sinc n 1048576 seed 1: 326.9 ms terms 23 Iterative { iterations: 1 } err 4.5e-5
+## f32 gauss 262144 4
+  ldlt n 8 bad 0 11.2 us
+f32 gauss n 262144 seed 0: 26.0 ms terms 8 Iterative { iterations: 1 } err 1.1e-3
+  ldlt n 7 bad 0 10.0 us
+  ldlt n 8 bad 0 8.9 us
+f32 gauss n 262144 seed 1: 37.1 ms terms 7 Iterative { iterations: 1 } err 8.9e-4
+  ldlt n 8 bad 0 26.3 us
+f32 gauss n 262144 seed 2: 26.2 ms terms 8 Iterative { iterations: 1 } err 1.3e-3
+  ldlt n 8 bad 0 9.2 us
+f32 gauss n 262144 seed 3: 25.5 ms terms 8 Iterative { iterations: 1 } err 1.4e-3
+## f32 modes 262144 6
+  ldlt n 5 bad 0 10.7 us
+f32 modes n 262144 seed 0: 28.6 ms terms 5 Iterative { iterations: 1 } err 2.3e-2
+  ldlt n 5 bad 0 7.8 us
+f32 modes n 262144 seed 1: 28.8 ms terms 5 Iterative { iterations: 1 } err 3.5e-2
+  ldlt n 5 bad 0 4.7 us
+f32 modes n 262144 seed 2: 32.4 ms terms 5 Iterative { iterations: 2 } err 6.6e-3
+  ldlt n 5 bad 0 5.7 us
+f32 modes n 262144 seed 3: 29.0 ms terms 5 Iterative { iterations: 1 } err 4.1e-2
+  ldlt n 5 bad 0 32.4 us
+f32 modes n 262144 seed 4: 29.7 ms terms 5 Iterative { iterations: 1 } err 4.2e-2
+  ldlt n 5 bad 0 5.4 us
+f32 modes n 262144 seed 5: 29.2 ms terms 5 Iterative { iterations: 1 } err 5.5e-2
+
+######## m32diag
+## f32 sinc 262144 8
+  ldlt n 22 bad 4 14.3 us
+f32 sinc n 262144 seed 0: 307.4 ms terms 22 Iterative { iterations: 33 } err 1.0e-4
+  ldlt n 19 bad 0 10.0 us
+f32 sinc n 262144 seed 1: 84.2 ms terms 19 Iterative { iterations: 3 } err 7.1e-5
+  ldlt n 22 bad 4 14.4 us
+f32 sinc n 262144 seed 2: 425.5 ms terms 22 Iterative { iterations: 52 } err 1.1e-4
+  ldlt n 22 bad 0 11.2 us
+f32 sinc n 262144 seed 3: 134.8 ms terms 22 Iterative { iterations: 9 } err 4.8e-5
+  ldlt n 22 bad 8 9.2 us
+f32 sinc n 262144 seed 4: 368.6 ms terms 22 Iterative { iterations: 44 } err 1.2e-4
+  ldlt n 21 bad 8 11.8 us
+f32 sinc n 262144 seed 5: 507.0 ms terms 21 Iterative { iterations: 68 } err 6.0e-4
+  ldlt n 22 bad 0 11.9 us
+f32 sinc n 262144 seed 6: 123.8 ms terms 22 Iterative { iterations: 8 } err 2.6e-5
+  ldlt n 21 bad 8 20.5 us
+f32 sinc n 262144 seed 7: 389.9 ms terms 21 Iterative { iterations: 50 } err 1.3e-4
+## f32 sinc 1048576 2
+  ldlt n 24 bad 6 14.8 us
+f32 sinc n 1048576 seed 0: 1966.8 ms terms 24 Iterative { iterations: 62 } err 5.4e-5
+  ldlt n 23 bad 8 26.4 us
+f32 sinc n 1048576 seed 1: 1402.9 ms terms 23 Iterative { iterations: 40 } err 6.8e-5
+## f32 gauss 262144 4
+  ldlt n 8 bad 0 9.4 us
+f32 gauss n 262144 seed 0: 42.1 ms terms 8 Iterative { iterations: 6 } err 1.1e-3
+  ldlt n 7 bad 1 7.2 us
+  ldlt n 8 bad 2 6.5 us
+f32 gauss n 262144 seed 1: 262.5 ms terms 7 Iterative { iterations: 34 } err 9.1e-4
+  ldlt n 8 bad 0 8.4 us
+f32 gauss n 262144 seed 2: 34.8 ms terms 8 Iterative { iterations: 4 } err 1.3e-3
+  ldlt n 8 bad 0 7.5 us
+f32 gauss n 262144 seed 3: 37.5 ms terms 8 Iterative { iterations: 5 } err 1.4e-3
+## f32 modes 262144 6
+  ldlt n 5 bad 0 8.4 us
+f32 modes n 262144 seed 0: 27.9 ms terms 5 Iterative { iterations: 1 } err 2.3e-2
+  ldlt n 5 bad 0 5.2 us
+f32 modes n 262144 seed 1: 27.2 ms terms 5 Iterative { iterations: 1 } err 3.5e-2
+  ldlt n 5 bad 0 4.5 us
+f32 modes n 262144 seed 2: 29.9 ms terms 5 Iterative { iterations: 2 } err 6.6e-3
+  ldlt n 5 bad 0 11.5 us
+f32 modes n 262144 seed 3: 29.9 ms terms 5 Iterative { iterations: 2 } err 4.1e-2
+  ldlt n 5 bad 0 6.2 us
+f32 modes n 262144 seed 4: 26.8 ms terms 5 Iterative { iterations: 1 } err 4.2e-2
+  ldlt n 5 bad 0 4.0 us
+f32 modes n 262144 seed 5: 26.9 ms terms 5 Iterative { iterations: 1 } err 5.4e-2
+
+######## m32clamp
+## f32 sinc 262144 8
+  ldlt n 22 bad 4 12.0 us
+f32 sinc n 262144 seed 0: 890.9 ms terms 22 Dense { rank: 22 } err 2.8e-5
+  ldlt n 19 bad 0 11.0 us
+f32 sinc n 262144 seed 1: 80.2 ms terms 19 Iterative { iterations: 3 } err 7.1e-5
+  ldlt n 22 bad 4 11.9 us
+f32 sinc n 262144 seed 2: 873.4 ms terms 22 Dense { rank: 22 } err 6.0e-5
+  ldlt n 22 bad 0 10.7 us
+f32 sinc n 262144 seed 3: 129.0 ms terms 22 Iterative { iterations: 9 } err 4.8e-5
+  ldlt n 22 bad 8 11.6 us
+f32 sinc n 262144 seed 4: 861.9 ms terms 22 Dense { rank: 22 } err 2.5e-5
+  ldlt n 21 bad 8 10.4 us
+f32 sinc n 262144 seed 5: 794.9 ms terms 21 Dense { rank: 21 } err 5.9e-5
+  ldlt n 22 bad 0 11.3 us
+f32 sinc n 262144 seed 6: 119.5 ms terms 22 Iterative { iterations: 8 } err 2.6e-5
+  ldlt n 21 bad 8 12.1 us
+f32 sinc n 262144 seed 7: 797.9 ms terms 21 Dense { rank: 21 } err 6.6e-5
+## f32 sinc 1048576 2
+  ldlt n 24 bad 6 16.2 us
+f32 sinc n 1048576 seed 0: 3739.2 ms terms 24 Dense { rank: 24 } err 1.5e-4
+  ldlt n 23 bad 8 14.2 us
+f32 sinc n 1048576 seed 1: 3651.7 ms terms 23 Dense { rank: 23 } err 1.7e-4
+## f32 gauss 262144 4
+  ldlt n 8 bad 0 7.6 us
+f32 gauss n 262144 seed 0: 41.1 ms terms 8 Iterative { iterations: 6 } err 1.1e-3
+  ldlt n 7 bad 2 8.2 us
+f32 gauss n 262144 seed 1: 339.5 ms terms 7 Dense { rank: 7 } err 6.4e-4
+  ldlt n 8 bad 0 11.2 us
+f32 gauss n 262144 seed 2: 34.0 ms terms 8 Iterative { iterations: 4 } err 1.3e-3
+  ldlt n 8 bad 0 3.2 us
+f32 gauss n 262144 seed 3: 37.5 ms terms 8 Iterative { iterations: 5 } err 1.4e-3
+## f32 modes 262144 6
+  ldlt n 5 bad 0 6.7 us
+f32 modes n 262144 seed 0: 28.0 ms terms 5 Iterative { iterations: 1 } err 2.3e-2
+  ldlt n 5 bad 0 3.9 us
+f32 modes n 262144 seed 1: 27.1 ms terms 5 Iterative { iterations: 1 } err 3.5e-2
+  ldlt n 5 bad 0 5.1 us
+f32 modes n 262144 seed 2: 30.0 ms terms 5 Iterative { iterations: 2 } err 6.6e-3
+  ldlt n 5 bad 0 4.2 us
+f32 modes n 262144 seed 3: 29.4 ms terms 5 Iterative { iterations: 2 } err 4.1e-2
+  ldlt n 5 bad 0 9.9 us
+f32 modes n 262144 seed 4: 27.1 ms terms 5 Iterative { iterations: 1 } err 4.2e-2
+  ldlt n 5 bad 0 5.5 us
+f32 modes n 262144 seed 5: 27.2 ms terms 5 Iterative { iterations: 1 } err 5.4e-2
+
+######## c32
+## c32 sinc 262144 4
+  ldlt n 21 bad 3 17.8 us
+Complex<f32> sinc n 262144 seed 0: 545.1 ms terms 21 Iterative { iterations: 31 } err 4.1e-5
+  ldlt n 21 bad 3 10.5 us
+Complex<f32> sinc n 262144 seed 1: 1211.1 ms terms 21 Dense { rank: 21 } err 4.7e-5
+  ldlt n 21 bad 2 11.2 us
+Complex<f32> sinc n 262144 seed 2: 222.1 ms terms 21 Iterative { iterations: 10 } err 4.3e-5
+  ldlt n 21 bad 4 12.9 us
+Complex<f32> sinc n 262144 seed 3: 986.5 ms terms 21 Dense { rank: 21 } err 3.8e-5
+## c32 gauss 262144 2
+  ldlt n 8 bad 0 11.2 us
+Complex<f32> gauss n 262144 seed 0: 79.6 ms terms 8 Iterative { iterations: 8 } err 3.5e-3
+  ldlt n 8 bad 1 7.9 us
+Complex<f32> gauss n 262144 seed 1: 72.6 ms terms 8 Iterative { iterations: 7 } err 2.3e-3
+
+######## c64
+## c32 sinc 262144 4
+  ldlt n 21 bad 0 15.5 us
+Complex<f32> sinc n 262144 seed 0: 147.7 ms terms 21 Iterative { iterations: 1 } err 4.0e-5
+  ldlt n 21 bad 0 16.7 us
+Complex<f32> sinc n 262144 seed 1: 315.0 ms terms 21 Iterative { iterations: 1 } err 4.7e-5
+  ldlt n 21 bad 0 11.9 us
+Complex<f32> sinc n 262144 seed 2: 347.9 ms terms 21 Iterative { iterations: 1 } err 4.4e-5
+  ldlt n 21 bad 0 22.0 us
+Complex<f32> sinc n 262144 seed 3: 263.1 ms terms 21 Iterative { iterations: 1 } err 3.9e-5
+## c32 gauss 262144 2
+  ldlt n 8 bad 0 9.8 us
+Complex<f32> gauss n 262144 seed 0: 50.1 ms terms 8 Iterative { iterations: 1 } err 3.5e-3
+  ldlt n 8 bad 0 7.5 us
+Complex<f32> gauss n 262144 seed 1: 49.7 ms terms 8 Iterative { iterations: 1 } err 2.3e-3
+
+######## f64big
+## f64 sinc 262144 6
+  ldlt n 22 bad 0 16.5 us
+f64 sinc n 262144 seed 0: 121.3 ms terms 22 Iterative { iterations: 0 } err 2.4e-5
+  ldlt n 19 bad 0 9.7 us
+f64 sinc n 262144 seed 1: 107.4 ms terms 19 Iterative { iterations: 0 } err 7.2e-5
+  ldlt n 22 bad 0 15.9 us
+f64 sinc n 262144 seed 2: 423.0 ms terms 22 Iterative { iterations: 0 } err 6.0e-5
+  ldlt n 22 bad 0 11.5 us
+f64 sinc n 262144 seed 3: 154.0 ms terms 22 Iterative { iterations: 0 } err 4.9e-5
+  ldlt n 22 bad 0 12.5 us
+f64 sinc n 262144 seed 4: 147.2 ms terms 22 Iterative { iterations: 0 } err 2.1e-5
+  ldlt n 21 bad 0 10.4 us
+f64 sinc n 262144 seed 5: 188.0 ms terms 21 Iterative { iterations: 0 } err 5.7e-5
+## f64 sinc 1048576 2
+  ldlt n 24 bad 0 26.0 us
+f64 sinc n 1048576 seed 0: 599.9 ms terms 24 Iterative { iterations: 0 } err 5.0e-5
+  ldlt n 23 bad 0 12.8 us
+f64 sinc n 1048576 seed 1: 590.8 ms terms 23 Iterative { iterations: 0 } err 4.5e-5
+## f64 gauss 262144 4
+  ldlt n 8 bad 0 19.1 us
+f64 gauss n 262144 seed 0: 51.2 ms terms 8 Iterative { iterations: 0 } err 3.2e-5
+  ldlt n 7 bad 0 7.1 us
+f64 gauss n 262144 seed 1: 50.4 ms terms 7 Iterative { iterations: 0 } err 3.6e-5
+  ldlt n 8 bad 0 7.4 us
+f64 gauss n 262144 seed 2: 38.6 ms terms 8 Iterative { iterations: 0 } err 3.0e-5
+  ldlt n 8 bad 0 6.9 us
+f64 gauss n 262144 seed 3: 37.2 ms terms 8 Iterative { iterations: 0 } err 2.2e-5
+
+######## scan_f32_32
+## f32 sinc 64
+
+thread 'main' (1099777) panicked at examples/p88.rs:30:14:
+called `Result::unwrap()` on an `Err` value: InvalidDimensions { n_samples: 64, window_len: 32, max_terms: 500 }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+## f32 gauss 64
+
+thread 'main' (1100055) panicked at examples/p88.rs:30:14:
+called `Result::unwrap()` on an `Err` value: InvalidDimensions { n_samples: 64, window_len: 32, max_terms: 500 }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+## f32 modes 64
+  ldlt n 5 bad 0 7.6 us
+f32 modes n 64 seed 0: 0.4 ms terms 5 Iterative { iterations: 0 } err 5.5e-3
+  ldlt n 5 bad 0 6.3 us
+f32 modes n 64 seed 1: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.3e-3
+  ldlt n 5 bad 0 1.7 us
+f32 modes n 64 seed 2: 0.0 ms terms 5 Iterative { iterations: 0 } err 4.8e-3
+  ldlt n 5 bad 0 2.8 us
+f32 modes n 64 seed 3: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.7e-3
+  ldlt n 5 bad 0 2.5 us
+f32 modes n 64 seed 4: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.1e-3
+  ldlt n 5 bad 0 1.5 us
+f32 modes n 64 seed 5: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.1e-3
+  ldlt n 5 bad 0 1.3 us
+f32 modes n 64 seed 6: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.8e-3
+  ldlt n 5 bad 0 1.3 us
+f32 modes n 64 seed 7: 0.0 ms terms 5 Iterative { iterations: 0 } err 6.7e-3
+  ldlt n 5 bad 0 1.2 us
+f32 modes n 64 seed 8: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.3e-3
+  ldlt n 5 bad 0 1.2 us
+f32 modes n 64 seed 9: 0.0 ms terms 5 Iterative { iterations: 0 } err 4.5e-3
+  ldlt n 5 bad 0 1.3 us
+f32 modes n 64 seed 10: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.6e-3
+  ldlt n 5 bad 0 1.2 us
+f32 modes n 64 seed 11: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.4e-3
+## f32 sinc 128
+
+thread 'main' (1100079) panicked at examples/p88.rs:30:14:
+called `Result::unwrap()` on an `Err` value: InvalidDimensions { n_samples: 128, window_len: 64, max_terms: 500 }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+## f32 gauss 128
+
+thread 'main' (1100088) panicked at examples/p88.rs:30:14:
+called `Result::unwrap()` on an `Err` value: InvalidDimensions { n_samples: 128, window_len: 64, max_terms: 500 }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+## f32 modes 128
+  ldlt n 5 bad 0 5.9 us
+f32 modes n 128 seed 0: 0.1 ms terms 5 Iterative { iterations: 0 } err 5.2e-3
+  ldlt n 5 bad 0 2.9 us
+f32 modes n 128 seed 1: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.1e-3
+  ldlt n 3 bad 0 1.6 us
+f32 modes n 128 seed 2: 0.0 ms terms 3 Iterative { iterations: 0 } err 8.4e-3
+  ldlt n 5 bad 0 1.7 us
+f32 modes n 128 seed 3: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.7e-3
+  ldlt n 3 bad 0 1.2 us
+f32 modes n 128 seed 4: 0.0 ms terms 3 Iterative { iterations: 0 } err 8.1e-3
+  ldlt n 5 bad 0 2.2 us
+f32 modes n 128 seed 5: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.1e-3
+  ldlt n 5 bad 0 1.6 us
+f32 modes n 128 seed 6: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.9e-3
+  ldlt n 5 bad 0 1.2 us
+f32 modes n 128 seed 7: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.0e-3
+  ldlt n 5 bad 0 1.2 us
+f32 modes n 128 seed 8: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.9e-3
+  ldlt n 5 bad 0 1.2 us
+f32 modes n 128 seed 9: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.0e-3
+  ldlt n 5 bad 0 1.2 us
+f32 modes n 128 seed 10: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.4e-3
+  ldlt n 5 bad 0 2.8 us
+f32 modes n 128 seed 11: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.4e-3
+## f32 sinc 256
+
+thread 'main' (1100105) panicked at examples/p88.rs:30:14:
+called `Result::unwrap()` on an `Err` value: InvalidDimensions { n_samples: 256, window_len: 128, max_terms: 500 }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+## f32 gauss 256
+
+thread 'main' (1100115) panicked at examples/p88.rs:30:14:
+called `Result::unwrap()` on an `Err` value: InvalidDimensions { n_samples: 256, window_len: 128, max_terms: 500 }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+## f32 modes 256
+  ldlt n 5 bad 0 7.5 us
+f32 modes n 256 seed 0: 0.1 ms terms 5 Iterative { iterations: 0 } err 5.8e-3
+  ldlt n 5 bad 0 2.0 us
+f32 modes n 256 seed 1: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.2e-3
+  ldlt n 5 bad 0 1.5 us
+f32 modes n 256 seed 2: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.7e-3
+  ldlt n 5 bad 0 1.6 us
+f32 modes n 256 seed 3: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.6e-3
+  ldlt n 5 bad 0 2.4 us
+f32 modes n 256 seed 4: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.6e-3
+  ldlt n 5 bad 0 1.2 us
+f32 modes n 256 seed 5: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.0e-3
+  ldlt n 5 bad 0 1.4 us
+f32 modes n 256 seed 6: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.8e-3
+  ldlt n 5 bad 0 1.1 us
+f32 modes n 256 seed 7: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.1e-3
+  ldlt n 5 bad 0 1.1 us
+f32 modes n 256 seed 8: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.5e-3
+  ldlt n 5 bad 0 1.2 us
+f32 modes n 256 seed 9: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.1e-3
+  ldlt n 5 bad 0 1.3 us
+f32 modes n 256 seed 10: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.8e-3
+  ldlt n 5 bad 0 1.2 us
+f32 modes n 256 seed 11: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.7e-3
+## f32 sinc 500
+
+thread 'main' (1100134) panicked at examples/p88.rs:30:14:
+called `Result::unwrap()` on an `Err` value: InvalidDimensions { n_samples: 500, window_len: 250, max_terms: 500 }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+## f32 gauss 500
+
+thread 'main' (1100142) panicked at examples/p88.rs:30:14:
+called `Result::unwrap()` on an `Err` value: InvalidDimensions { n_samples: 500, window_len: 250, max_terms: 500 }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+## f32 modes 500
+  ldlt n 5 bad 0 6.8 us
+f32 modes n 500 seed 0: 0.1 ms terms 5 Iterative { iterations: 0 } err 5.1e-3
+  ldlt n 5 bad 0 1.9 us
+f32 modes n 500 seed 1: 0.1 ms terms 5 Iterative { iterations: 0 } err 5.0e-3
+  ldlt n 5 bad 0 1.7 us
+f32 modes n 500 seed 2: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.5e-3
+  ldlt n 5 bad 0 2.9 us
+f32 modes n 500 seed 3: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.4e-3
+  ldlt n 5 bad 0 2.0 us
+f32 modes n 500 seed 4: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.1e-3
+  ldlt n 5 bad 0 1.2 us
+f32 modes n 500 seed 5: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.2e-3
+  ldlt n 5 bad 0 1.2 us
+f32 modes n 500 seed 6: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.6e-3
+  ldlt n 5 bad 0 1.1 us
+f32 modes n 500 seed 7: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.3e-3
+  ldlt n 5 bad 0 1.1 us
+f32 modes n 500 seed 8: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.2e-3
+  ldlt n 5 bad 0 1.1 us
+f32 modes n 500 seed 9: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.2e-3
+  ldlt n 5 bad 0 1.2 us
+f32 modes n 500 seed 10: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.3e-3
+  ldlt n 5 bad 0 1.1 us
+f32 modes n 500 seed 11: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.3e-3
+## f32 sinc 1024
+  ldlt n 10 bad 0 6.3 us
+f32 sinc n 1024 seed 0: 0.1 ms terms 10 Iterative { iterations: 0 } err 8.3e-5
+  ldlt n 9 bad 0 2.8 us
+f32 sinc n 1024 seed 1: 0.1 ms terms 9 Iterative { iterations: 0 } err 7.4e-5
+  ldlt n 9 bad 0 2.4 us
+f32 sinc n 1024 seed 2: 0.1 ms terms 9 Iterative { iterations: 0 } err 7.0e-5
+  ldlt n 10 bad 0 2.3 us
+f32 sinc n 1024 seed 3: 0.1 ms terms 10 Iterative { iterations: 0 } err 1.5e-5
+  ldlt n 9 bad 0 2.2 us
+f32 sinc n 1024 seed 4: 0.1 ms terms 9 Iterative { iterations: 0 } err 5.9e-5
+  ldlt n 10 bad 0 2.2 us
+f32 sinc n 1024 seed 5: 0.1 ms terms 10 Iterative { iterations: 0 } err 1.0e-4
+  ldlt n 10 bad 0 2.4 us
+f32 sinc n 1024 seed 6: 0.1 ms terms 10 Iterative { iterations: 1 } err 5.3e-5
+  ldlt n 9 bad 0 1.9 us
+f32 sinc n 1024 seed 7: 0.1 ms terms 9 Iterative { iterations: 0 } err 6.4e-5
+  ldlt n 11 bad 0 2.7 us
+f32 sinc n 1024 seed 8: 0.1 ms terms 11 Iterative { iterations: 0 } err 2.0e-4
+  ldlt n 10 bad 0 2.3 us
+f32 sinc n 1024 seed 9: 0.1 ms terms 10 Iterative { iterations: 0 } err 1.6e-5
+  ldlt n 10 bad 0 4.9 us
+f32 sinc n 1024 seed 10: 0.1 ms terms 10 Iterative { iterations: 0 } err 1.3e-5
+  ldlt n 9 bad 0 3.0 us
+f32 sinc n 1024 seed 11: 0.1 ms terms 9 Iterative { iterations: 0 } err 7.4e-5
+## f32 gauss 1024
+  ldlt n 8 bad 0 6.2 us
+f32 gauss n 1024 seed 0: 0.1 ms terms 8 Iterative { iterations: 1 } err 1.3e-5
+  ldlt n 7 bad 0 2.2 us
+f32 gauss n 1024 seed 1: 0.1 ms terms 7 Iterative { iterations: 1 } err 1.4e-5
+  ldlt n 7 bad 0 1.6 us
+f32 gauss n 1024 seed 2: 0.1 ms terms 7 Iterative { iterations: 0 } err 3.5e-5
+  ldlt n 7 bad 0 1.8 us
+f32 gauss n 1024 seed 3: 0.1 ms terms 7 Iterative { iterations: 1 } err 1.2e-5
+  ldlt n 7 bad 0 3.0 us
+f32 gauss n 1024 seed 4: 0.1 ms terms 7 Iterative { iterations: 0 } err 4.7e-5
+  ldlt n 8 bad 0 2.5 us
+f32 gauss n 1024 seed 5: 0.1 ms terms 8 Iterative { iterations: 1 } err 1.6e-5
+  ldlt n 8 bad 0 2.3 us
+f32 gauss n 1024 seed 6: 0.1 ms terms 8 Iterative { iterations: 1 } err 2.3e-5
+  ldlt n 7 bad 0 2.0 us
+f32 gauss n 1024 seed 7: 0.1 ms terms 7 Iterative { iterations: 0 } err 1.7e-5
+  ldlt n 8 bad 0 1.9 us
+f32 gauss n 1024 seed 8: 0.1 ms terms 8 Iterative { iterations: 1 } err 9.7e-6
+  ldlt n 7 bad 0 1.6 us
+f32 gauss n 1024 seed 9: 0.1 ms terms 7 Iterative { iterations: 0 } err 3.3e-5
+  ldlt n 7 bad 0 1.6 us
+f32 gauss n 1024 seed 10: 0.1 ms terms 7 Iterative { iterations: 1 } err 2.5e-5
+  ldlt n 7 bad 0 1.6 us
+f32 gauss n 1024 seed 11: 0.1 ms terms 7 Iterative { iterations: 0 } err 9.2e-5
+## f32 modes 1024
+  ldlt n 5 bad 0 5.6 us
+f32 modes n 1024 seed 0: 0.1 ms terms 5 Iterative { iterations: 0 } err 5.0e-3
+  ldlt n 5 bad 0 1.8 us
+f32 modes n 1024 seed 1: 0.1 ms terms 5 Iterative { iterations: 0 } err 4.8e-3
+  ldlt n 5 bad 0 1.5 us
+f32 modes n 1024 seed 2: 0.1 ms terms 5 Iterative { iterations: 1 } err 5.3e-3
+  ldlt n 5 bad 0 1.4 us
+f32 modes n 1024 seed 3: 0.1 ms terms 5 Iterative { iterations: 0 } err 5.1e-3
+  ldlt n 5 bad 0 2.2 us
+f32 modes n 1024 seed 4: 0.1 ms terms 5 Iterative { iterations: 1 } err 5.6e-3
+  ldlt n 5 bad 0 1.3 us
+f32 modes n 1024 seed 5: 0.1 ms terms 5 Iterative { iterations: 0 } err 5.4e-3
+  ldlt n 5 bad 0 1.3 us
+f32 modes n 1024 seed 6: 0.1 ms terms 5 Iterative { iterations: 0 } err 5.2e-3
+  ldlt n 5 bad 0 1.2 us
+f32 modes n 1024 seed 7: 0.1 ms terms 5 Iterative { iterations: 1 } err 5.2e-3
+  ldlt n 5 bad 0 1.2 us
+f32 modes n 1024 seed 8: 0.1 ms terms 5 Iterative { iterations: 0 } err 5.1e-3
+  ldlt n 5 bad 0 1.1 us
+f32 modes n 1024 seed 9: 0.1 ms terms 5 Iterative { iterations: 0 } err 5.0e-3
+  ldlt n 5 bad 0 1.2 us
+f32 modes n 1024 seed 10: 0.1 ms terms 5 Iterative { iterations: 1 } err 5.2e-3
+  ldlt n 5 bad 0 1.1 us
+f32 modes n 1024 seed 11: 0.1 ms terms 5 Iterative { iterations: 0 } err 5.5e-3
+## f32 sinc 2048
+  ldlt n 12 bad 0 6.4 us
+f32 sinc n 2048 seed 0: 0.3 ms terms 12 Iterative { iterations: 0 } err 2.5e-4
+  ldlt n 11 bad 0 3.1 us
+f32 sinc n 2048 seed 1: 0.2 ms terms 11 Iterative { iterations: 0 } err 3.0e-5
+  ldlt n 10 bad 0 2.6 us
+f32 sinc n 2048 seed 2: 0.2 ms terms 10 Iterative { iterations: 0 } err 9.4e-5
+  ldlt n 12 bad 0 3.2 us
+f32 sinc n 2048 seed 3: 0.2 ms terms 12 Iterative { iterations: 1 } err 1.9e-5
+  ldlt n 12 bad 0 3.0 us
+f32 sinc n 2048 seed 4: 0.3 ms terms 12 Iterative { iterations: 1 } err 2.0e-5
+  ldlt n 11 bad 0 2.7 us
+f32 sinc n 2048 seed 5: 0.2 ms terms 11 Iterative { iterations: 0 } err 4.2e-5
+  ldlt n 11 bad 0 2.4 us
+f32 sinc n 2048 seed 6: 0.2 ms terms 11 Iterative { iterations: 0 } err 6.6e-5
+  ldlt n 11 bad 0 2.3 us
+f32 sinc n 2048 seed 7: 0.2 ms terms 11 Iterative { iterations: 0 } err 3.2e-5
+  ldlt n 12 bad 0 2.7 us
+f32 sinc n 2048 seed 8: 0.2 ms terms 12 Iterative { iterations: 0 } err 2.1e-4
+  ldlt n 11 bad 0 2.3 us
+f32 sinc n 2048 seed 9: 0.2 ms terms 11 Iterative { iterations: 0 } err 3.6e-5
+  ldlt n 11 bad 0 2.5 us
+f32 sinc n 2048 seed 10: 0.2 ms terms 11 Iterative { iterations: 0 } err 9.0e-5
+  ldlt n 11 bad 0 2.5 us
+f32 sinc n 2048 seed 11: 0.2 ms terms 11 Iterative { iterations: 0 } err 5.2e-5
+## f32 gauss 2048
+  ldlt n 8 bad 0 7.7 us
+f32 gauss n 2048 seed 0: 0.2 ms terms 8 Iterative { iterations: 1 } err 2.8e-5
+  ldlt n 7 bad 0 3.0 us
+f32 gauss n 2048 seed 1: 0.2 ms terms 7 Iterative { iterations: 1 } err 4.1e-5
+  ldlt n 7 bad 0 3.6 us
+f32 gauss n 2048 seed 2: 0.2 ms terms 7 Iterative { iterations: 1 } err 1.7e-5
+  ldlt n 8 bad 0 2.0 us
+f32 gauss n 2048 seed 3: 0.2 ms terms 8 Iterative { iterations: 2 } err 2.7e-5
+  ldlt n 8 bad 0 2.0 us
+f32 gauss n 2048 seed 4: 0.2 ms terms 8 Iterative { iterations: 1 } err 2.0e-5
+  ldlt n 7 bad 0 2.0 us
+f32 gauss n 2048 seed 5: 0.2 ms terms 7 Iterative { iterations: 1 } err 1.9e-5
+  ldlt n 7 bad 0 2.2 us
+f32 gauss n 2048 seed 6: 0.2 ms terms 7 Iterative { iterations: 1 } err 2.1e-5
+  ldlt n 7 bad 0 1.9 us
+f32 gauss n 2048 seed 7: 0.2 ms terms 7 Iterative { iterations: 1 } err 2.0e-5
+  ldlt n 8 bad 0 2.5 us
+f32 gauss n 2048 seed 8: 0.2 ms terms 8 Iterative { iterations: 2 } err 2.2e-5
+  ldlt n 7 bad 0 1.9 us
+f32 gauss n 2048 seed 9: 0.2 ms terms 7 Iterative { iterations: 1 } err 4.8e-5
+  ldlt n 7 bad 0 1.5 us
+f32 gauss n 2048 seed 10: 0.2 ms terms 7 Iterative { iterations: 0 } err 1.6e-4
+  ldlt n 7 bad 0 1.7 us
+f32 gauss n 2048 seed 11: 0.2 ms terms 7 Iterative { iterations: 0 } err 4.9e-5
+## f32 modes 2048
+  ldlt n 5 bad 0 5.2 us
+f32 modes n 2048 seed 0: 0.9 ms terms 5 Iterative { iterations: 0 } err 5.1e-3
+  ldlt n 5 bad 0 2.1 us
+f32 modes n 2048 seed 1: 0.2 ms terms 5 Iterative { iterations: 0 } err 5.2e-3
+  ldlt n 5 bad 0 1.5 us
+f32 modes n 2048 seed 2: 0.2 ms terms 5 Iterative { iterations: 1 } err 5.2e-3
+  ldlt n 5 bad 0 1.4 us
+f32 modes n 2048 seed 3: 0.2 ms terms 5 Iterative { iterations: 1 } err 5.2e-3
+  ldlt n 5 bad 0 2.2 us
+f32 modes n 2048 seed 4: 0.2 ms terms 5 Iterative { iterations: 1 } err 5.2e-3
+  ldlt n 5 bad 0 1.3 us
+f32 modes n 2048 seed 5: 0.2 ms terms 5 Iterative { iterations: 1 } err 5.0e-3
+  ldlt n 5 bad 0 1.4 us
+f32 modes n 2048 seed 6: 0.1 ms terms 5 Iterative { iterations: 0 } err 5.1e-3
+  ldlt n 5 bad 0 1.7 us
+f32 modes n 2048 seed 7: 0.2 ms terms 5 Iterative { iterations: 1 } err 5.0e-3
+  ldlt n 5 bad 0 1.4 us
+f32 modes n 2048 seed 8: 0.2 ms terms 5 Iterative { iterations: 0 } err 4.9e-3
+  ldlt n 5 bad 0 1.2 us
+f32 modes n 2048 seed 9: 0.2 ms terms 5 Iterative { iterations: 1 } err 4.9e-3
+  ldlt n 5 bad 0 1.2 us
+f32 modes n 2048 seed 10: 0.2 ms terms 5 Iterative { iterations: 1 } err 5.1e-3
+  ldlt n 5 bad 0 1.3 us
+f32 modes n 2048 seed 11: 0.2 ms terms 5 Iterative { iterations: 1 } err 5.0e-3
+## f32 sinc 4096
+  ldlt n 13 bad 0 23.6 us
+f32 sinc n 4096 seed 0: 0.7 ms terms 13 Iterative { iterations: 0 } err 1.3e-4
+  ldlt n 12 bad 0 3.8 us
+f32 sinc n 4096 seed 1: 0.5 ms terms 12 Iterative { iterations: 0 } err 3.3e-5
+  ldlt n 12 bad 0 3.0 us
+f32 sinc n 4096 seed 2: 0.5 ms terms 12 Iterative { iterations: 0 } err 3.9e-5
+  ldlt n 13 bad 0 3.0 us
+f32 sinc n 4096 seed 3: 0.5 ms terms 13 Iterative { iterations: 0 } err 2.6e-4
+  ldlt n 12 bad 0 3.0 us
+f32 sinc n 4096 seed 4: 0.4 ms terms 12 Iterative { iterations: 0 } err 1.9e-4
+  ldlt n 13 bad 0 5.1 us
+f32 sinc n 4096 seed 5: 0.6 ms terms 13 Iterative { iterations: 0 } err 1.9e-5
+  ldlt n 12 bad 0 3.3 us
+f32 sinc n 4096 seed 6: 0.5 ms terms 12 Iterative { iterations: 0 } err 4.3e-5
+  ldlt n 13 bad 0 3.4 us
+f32 sinc n 4096 seed 7: 0.5 ms terms 13 Iterative { iterations: 0 } err 1.5e-5
+  ldlt n 12 bad 0 2.9 us
+f32 sinc n 4096 seed 8: 0.5 ms terms 12 Iterative { iterations: 0 } err 3.8e-5
+  ldlt n 12 bad 0 2.8 us
+f32 sinc n 4096 seed 9: 0.5 ms terms 12 Iterative { iterations: 0 } err 4.2e-5
+  ldlt n 12 bad 0 6.2 us
+f32 sinc n 4096 seed 10: 0.5 ms terms 12 Iterative { iterations: 0 } err 4.4e-5
+  ldlt n 12 bad 0 3.0 us
+f32 sinc n 4096 seed 11: 0.5 ms terms 12 Iterative { iterations: 0 } err 5.5e-5
+## f32 gauss 4096
+  ldlt n 8 bad 0 11.5 us
+f32 gauss n 4096 seed 0: 0.4 ms terms 8 Iterative { iterations: 1 } err 6.4e-5
+  ldlt n 7 bad 0 5.9 us
+f32 gauss n 4096 seed 1: 0.4 ms terms 7 Iterative { iterations: 1 } err 5.1e-5
+  ldlt n 6 bad 0 2.3 us
+f32 gauss n 4096 seed 2: 0.3 ms terms 6 Iterative { iterations: 1 } err 2.6e-4
+  ldlt n 8 bad 0 8.6 us
+f32 gauss n 4096 seed 3: 0.3 ms terms 8 Iterative { iterations: 1 } err 4.2e-5
+  ldlt n 9 bad 0 2.4 us
+f32 gauss n 4096 seed 4: 0.5 ms terms 9 Iterative { iterations: 2 } err 5.8e-5
+  ldlt n 7 bad 0 2.0 us
+f32 gauss n 4096 seed 5: 0.4 ms terms 7 Iterative { iterations: 1 } err 3.2e-5
+  ldlt n 7 bad 0 1.7 us
+f32 gauss n 4096 seed 6: 0.4 ms terms 7 Iterative { iterations: 1 } err 4.7e-5
+  ldlt n 7 bad 0 1.7 us
+f32 gauss n 4096 seed 7: 0.3 ms terms 7 Iterative { iterations: 0 } err 1.3e-4
+  ldlt n 7 bad 0 1.5 us
+f32 gauss n 4096 seed 8: 0.4 ms terms 7 Iterative { iterations: 1 } err 6.7e-5
+  ldlt n 7 bad 0 1.6 us
+f32 gauss n 4096 seed 9: 0.3 ms terms 7 Iterative { iterations: 1 } err 2.6e-5
+  ldlt n 7 bad 0 1.6 us
+f32 gauss n 4096 seed 10: 0.3 ms terms 7 Iterative { iterations: 1 } err 3.9e-5
+  ldlt n 7 bad 0 1.4 us
+f32 gauss n 4096 seed 11: 0.3 ms terms 7 Iterative { iterations: 1 } err 3.6e-5
+## f32 modes 4096
+  ldlt n 5 bad 0 6.5 us
+f32 modes n 4096 seed 0: 0.5 ms terms 5 Iterative { iterations: 1 } err 5.4e-3
+  ldlt n 5 bad 0 2.0 us
+f32 modes n 4096 seed 1: 0.3 ms terms 5 Iterative { iterations: 1 } err 4.9e-3
+  ldlt n 5 bad 0 1.6 us
+f32 modes n 4096 seed 2: 0.4 ms terms 5 Iterative { iterations: 1 } err 5.2e-3
+  ldlt n 5 bad 0 3.7 us
+f32 modes n 4096 seed 3: 0.3 ms terms 5 Iterative { iterations: 0 } err 5.4e-3
+  ldlt n 5 bad 0 5.8 us
+f32 modes n 4096 seed 4: 0.4 ms terms 5 Iterative { iterations: 1 } err 5.1e-3
+  ldlt n 5 bad 0 2.3 us
+f32 modes n 4096 seed 5: 0.3 ms terms 5 Iterative { iterations: 0 } err 5.4e-3
+  ldlt n 5 bad 0 1.8 us
+f32 modes n 4096 seed 6: 0.3 ms terms 5 Iterative { iterations: 1 } err 4.9e-3
+  ldlt n 5 bad 0 1.4 us
+f32 modes n 4096 seed 7: 0.3 ms terms 5 Iterative { iterations: 1 } err 5.1e-3
+  ldlt n 5 bad 0 1.2 us
+f32 modes n 4096 seed 8: 0.3 ms terms 5 Iterative { iterations: 1 } err 5.4e-3
+  ldlt n 5 bad 0 1.4 us
+f32 modes n 4096 seed 9: 0.3 ms terms 5 Iterative { iterations: 1 } err 5.1e-3
+  ldlt n 5 bad 0 1.2 us
+f32 modes n 4096 seed 10: 0.3 ms terms 5 Iterative { iterations: 0 } err 5.0e-3
+  ldlt n 5 bad 0 1.2 us
+f32 modes n 4096 seed 11: 0.3 ms terms 5 Iterative { iterations: 1 } err 5.0e-3
+## f32 sinc 8192
+  ldlt n 14 bad 0 6.3 us
+f32 sinc n 8192 seed 0: 1.2 ms terms 14 Iterative { iterations: 0 } err 2.2e-5
+  ldlt n 13 bad 0 9.4 us
+f32 sinc n 8192 seed 1: 1.1 ms terms 13 Iterative { iterations: 0 } err 6.9e-5
+  ldlt n 14 bad 0 4.5 us
+f32 sinc n 8192 seed 2: 1.1 ms terms 14 Iterative { iterations: 0 } err 2.1e-5
+  ldlt n 15 bad 0 9.4 us
+f32 sinc n 8192 seed 3: 1.1 ms terms 15 Iterative { iterations: 0 } err 5.1e-5
+  ldlt n 13 bad 0 5.6 us
+f32 sinc n 8192 seed 4: 1.1 ms terms 13 Iterative { iterations: 0 } err 7.2e-5
+  ldlt n 15 bad 0 4.1 us
+f32 sinc n 8192 seed 5: 1.2 ms terms 15 Iterative { iterations: 1 } err 1.4e-5
+  ldlt n 14 bad 0 5.5 us
+f32 sinc n 8192 seed 6: 1.2 ms terms 14 Iterative { iterations: 0 } err 2.6e-5
+  ldlt n 13 bad 0 5.2 us
+f32 sinc n 8192 seed 7: 1.1 ms terms 13 Iterative { iterations: 0 } err 5.6e-5
+  ldlt n 14 bad 0 8.0 us
+f32 sinc n 8192 seed 8: 1.2 ms terms 14 Iterative { iterations: 0 } err 2.2e-5
+  ldlt n 14 bad 0 10.8 us
+f32 sinc n 8192 seed 9: 1.2 ms terms 14 Iterative { iterations: 0 } err 3.2e-5
+  ldlt n 14 bad 0 5.1 us
+f32 sinc n 8192 seed 10: 1.2 ms terms 14 Iterative { iterations: 0 } err 2.0e-5
+  ldlt n 13 bad 0 5.3 us
+f32 sinc n 8192 seed 11: 1.1 ms terms 13 Iterative { iterations: 0 } err 6.4e-5
+## f32 gauss 8192
+  ldlt n 7 bad 0 6.2 us
+f32 gauss n 8192 seed 0: 0.8 ms terms 7 Iterative { iterations: 1 } err 8.5e-5
+  ldlt n 7 bad 0 3.9 us
+f32 gauss n 8192 seed 1: 0.7 ms terms 7 Iterative { iterations: 1 } err 9.8e-5
+  ldlt n 7 bad 0 10.5 us
+f32 gauss n 8192 seed 2: 0.8 ms terms 7 Iterative { iterations: 1 } err 4.2e-5
+  ldlt n 8 bad 0 3.2 us
+f32 gauss n 8192 seed 3: 0.7 ms terms 8 Iterative { iterations: 1 } err 8.6e-5
+  ldlt n 7 bad 0 3.5 us
+f32 gauss n 8192 seed 4: 0.7 ms terms 7 Iterative { iterations: 1 } err 1.0e-4
+  ldlt n 8 bad 0 2.0 us
+f32 gauss n 8192 seed 5: 0.7 ms terms 8 Iterative { iterations: 1 } err 5.9e-5
+  ldlt n 7 bad 0 3.2 us
+f32 gauss n 8192 seed 6: 0.8 ms terms 7 Iterative { iterations: 1 } err 2.2e-4
+  ldlt n 7 bad 0 2.2 us
+f32 gauss n 8192 seed 7: 0.8 ms terms 7 Iterative { iterations: 1 } err 2.5e-5
+  ldlt n 7 bad 0 1.7 us
+f32 gauss n 8192 seed 8: 0.6 ms terms 7 Iterative { iterations: 0 } err 1.1e-4
+  ldlt n 8 bad 0 2.0 us
+f32 gauss n 8192 seed 9: 0.8 ms terms 8 Iterative { iterations: 2 } err 5.2e-5
+  ldlt n 7 bad 0 1.5 us
+f32 gauss n 8192 seed 10: 0.7 ms terms 7 Iterative { iterations: 1 } err 3.2e-5
+  ldlt n 7 bad 0 1.7 us
+f32 gauss n 8192 seed 11: 0.8 ms terms 7 Iterative { iterations: 1 } err 4.6e-5
+## f32 modes 8192
+  ldlt n 5 bad 0 6.0 us
+f32 modes n 8192 seed 0: 2.2 ms terms 5 Iterative { iterations: 1 } err 5.4e-3
+  ldlt n 5 bad 0 4.5 us
+f32 modes n 8192 seed 1: 0.8 ms terms 5 Iterative { iterations: 1 } err 5.8e-3
+  ldlt n 5 bad 0 2.8 us
+f32 modes n 8192 seed 2: 0.7 ms terms 5 Iterative { iterations: 1 } err 7.2e-3
+  ldlt n 5 bad 0 10.8 us
+f32 modes n 8192 seed 3: 0.7 ms terms 5 Iterative { iterations: 1 } err 5.1e-3
+  ldlt n 5 bad 0 8.4 us
+f32 modes n 8192 seed 4: 0.7 ms terms 5 Iterative { iterations: 1 } err 5.5e-3
+  ldlt n 5 bad 0 2.0 us
+f32 modes n 8192 seed 5: 0.7 ms terms 5 Iterative { iterations: 1 } err 6.4e-3
+  ldlt n 5 bad 0 1.9 us
+f32 modes n 8192 seed 6: 0.7 ms terms 5 Iterative { iterations: 1 } err 5.1e-3
+  ldlt n 5 bad 0 1.7 us
+f32 modes n 8192 seed 7: 0.7 ms terms 5 Iterative { iterations: 1 } err 5.7e-3
+  ldlt n 5 bad 0 1.5 us
+f32 modes n 8192 seed 8: 0.7 ms terms 5 Iterative { iterations: 1 } err 6.4e-3
+  ldlt n 5 bad 0 1.4 us
+f32 modes n 8192 seed 9: 0.7 ms terms 5 Iterative { iterations: 1 } err 6.1e-3
+  ldlt n 5 bad 0 5.3 us
+f32 modes n 8192 seed 10: 1.4 ms terms 5 Iterative { iterations: 1 } err 5.0e-3
+  ldlt n 5 bad 0 2.1 us
+f32 modes n 8192 seed 11: 0.7 ms terms 5 Iterative { iterations: 1 } err 6.0e-3
+## f32 sinc 16384
+  ldlt n 14 bad 0 9.0 us
+f32 sinc n 16384 seed 0: 2.5 ms terms 14 Iterative { iterations: 0 } err 8.4e-5
+  ldlt n 15 bad 0 7.7 us
+f32 sinc n 16384 seed 1: 3.9 ms terms 15 Iterative { iterations: 0 } err 3.4e-5
+  ldlt n 14 bad 0 13.2 us
+f32 sinc n 16384 seed 2: 5.4 ms terms 14 Iterative { iterations: 0 } err 7.4e-5
+  ldlt n 15 bad 0 7.0 us
+f32 sinc n 16384 seed 3: 3.6 ms terms 15 Iterative { iterations: 1 } err 7.1e-5
+  ldlt n 16 bad 0 7944.6 us
+f32 sinc n 16384 seed 4: 11.1 ms terms 16 Iterative { iterations: 0 } err 2.8e-5
+  ldlt n 15 bad 0 7.3 us
+f32 sinc n 16384 seed 5: 6.4 ms terms 15 Iterative { iterations: 0 } err 6.7e-5
+  ldlt n 15 bad 0 14.5 us
+f32 sinc n 16384 seed 6: 26.9 ms terms 15 Iterative { iterations: 0 } err 4.4e-5
+  ldlt n 15 bad 0 7.7 us
+f32 sinc n 16384 seed 7: 2.6 ms terms 15 Iterative { iterations: 0 } err 7.8e-5
+  ldlt n 16 bad 0 7.4 us
+f32 sinc n 16384 seed 8: 12.7 ms terms 16 Iterative { iterations: 1 } err 2.3e-5
+  ldlt n 15 bad 0 8.9 us
+f32 sinc n 16384 seed 9: 2.5 ms terms 15 Iterative { iterations: 0 } err 4.0e-5
+  ldlt n 16 bad 0 14.7 us
+f32 sinc n 16384 seed 10: 39.5 ms terms 16 Iterative { iterations: 1 } err 5.5e-5
+  ldlt n 16 bad 0 7.2 us
+f32 sinc n 16384 seed 11: 6.9 ms terms 16 Iterative { iterations: 1 } err 4.6e-5
+## f32 gauss 16384
+  ldlt n 7 bad 1 6.6 us
+f32 gauss n 16384 seed 0: 1.8 ms terms 7 Iterative { iterations: 2 } err 1.6e-4
+  ldlt n 7 bad 0 6.2 us
+f32 gauss n 16384 seed 1: 2.8 ms terms 7 Iterative { iterations: 2 } err 8.7e-5
+  ldlt n 7 bad 0 3.0 us
+f32 gauss n 16384 seed 2: 1.7 ms terms 7 Iterative { iterations: 2 } err 5.9e-5
+  ldlt n 8 bad 0 2.7 us
+f32 gauss n 16384 seed 3: 1.9 ms terms 8 Iterative { iterations: 4 } err 7.7e-5
+  ldlt n 7 bad 0 2.2 us
+f32 gauss n 16384 seed 4: 1.7 ms terms 7 Iterative { iterations: 2 } err 9.7e-5
+  ldlt n 7 bad 0 2.6 us
+f32 gauss n 16384 seed 5: 1.9 ms terms 7 Iterative { iterations: 3 } err 9.9e-5
+  ldlt n 7 bad 0 3.4 us
+f32 gauss n 16384 seed 6: 1.7 ms terms 7 Iterative { iterations: 2 } err 1.7e-4
+  ldlt n 7 bad 1 3.5 us
+f32 gauss n 16384 seed 7: 1.9 ms terms 7 Iterative { iterations: 3 } err 1.4e-4
+  ldlt n 8 bad 0 4.9 us
+f32 gauss n 16384 seed 8: 1.8 ms terms 8 Iterative { iterations: 3 } err 7.7e-5
+  ldlt n 7 bad 1 2.1 us
+f32 gauss n 16384 seed 9: 1.9 ms terms 7 Iterative { iterations: 3 } err 8.2e-5
+  ldlt n 8 bad 0 3.1 us
+f32 gauss n 16384 seed 10: 1.8 ms terms 8 Iterative { iterations: 3 } err 7.0e-5
+  ldlt n 8 bad 0 3.6 us
+f32 gauss n 16384 seed 11: 1.8 ms terms 8 Iterative { iterations: 3 } err 1.5e-4
+## f32 modes 16384
+  ldlt n 5 bad 0 11.5 us
+f32 modes n 16384 seed 0: 3.3 ms terms 5 Iterative { iterations: 1 } err 5.0e-3
+  ldlt n 5 bad 0 2.9 us
+f32 modes n 16384 seed 1: 1.6 ms terms 5 Iterative { iterations: 1 } err 5.7e-3
+  ldlt n 5 bad 0 1.8 us
+f32 modes n 16384 seed 2: 1.5 ms terms 5 Iterative { iterations: 1 } err 5.2e-3
+  ldlt n 5 bad 0 1.8 us
+f32 modes n 16384 seed 3: 1.7 ms terms 5 Iterative { iterations: 1 } err 5.9e-3
+  ldlt n 5 bad 0 11.7 us
+f32 modes n 16384 seed 4: 3.5 ms terms 5 Iterative { iterations: 1 } err 5.9e-3
+  ldlt n 5 bad 0 13.4 us
+f32 modes n 16384 seed 5: 3.1 ms terms 5 Iterative { iterations: 1 } err 5.3e-3
+  ldlt n 5 bad 0 4.0 us
+f32 modes n 16384 seed 6: 1.6 ms terms 5 Iterative { iterations: 1 } err 4.9e-3
+  ldlt n 5 bad 0 1.8 us
+f32 modes n 16384 seed 7: 1.5 ms terms 5 Iterative { iterations: 1 } err 5.2e-3
+  ldlt n 5 bad 0 1.5 us
+f32 modes n 16384 seed 8: 1.5 ms terms 5 Iterative { iterations: 1 } err 6.9e-3
+  ldlt n 5 bad 0 1.3 us
+f32 modes n 16384 seed 9: 1.5 ms terms 5 Iterative { iterations: 1 } err 6.2e-3
+  ldlt n 5 bad 0 1.2 us
+f32 modes n 16384 seed 10: 1.5 ms terms 5 Iterative { iterations: 1 } err 5.2e-3
+  ldlt n 5 bad 0 1.3 us
+f32 modes n 16384 seed 11: 1.5 ms terms 5 Iterative { iterations: 1 } err 5.0e-3
+## f32 sinc 32768
+  ldlt n 17 bad 0 10.6 us
+f32 sinc n 32768 seed 0: 8.7 ms terms 17 Iterative { iterations: 1 } err 3.2e-5
+  ldlt n 16 bad 0 11.1 us
+f32 sinc n 32768 seed 1: 6.4 ms terms 16 Iterative { iterations: 1 } err 4.4e-5
+  ldlt n 16 bad 0 6.2 us
+f32 sinc n 32768 seed 2: 6.2 ms terms 16 Iterative { iterations: 1 } err 5.1e-5
+  ldlt n 17 bad 0 10.5 us
+f32 sinc n 32768 seed 3: 8.0 ms terms 17 Iterative { iterations: 3 } err 3.3e-5
+  ldlt n 16 bad 1 8.9 us
+f32 sinc n 32768 seed 4: 8.9 ms terms 16 Iterative { iterations: 4 } err 8.0e-5
+  ldlt n 16 bad 0 6.8 us
+f32 sinc n 32768 seed 5: 6.2 ms terms 16 Iterative { iterations: 1 } err 4.3e-5
+  ldlt n 17 bad 0 7.6 us
+f32 sinc n 32768 seed 6: 7.5 ms terms 17 Iterative { iterations: 1 } err 2.6e-5
+  ldlt n 17 bad 0 7.2 us
+f32 sinc n 32768 seed 7: 7.1 ms terms 17 Iterative { iterations: 1 } err 1.7e-5
+  ldlt n 17 bad 0 5.3 us
+f32 sinc n 32768 seed 8: 7.0 ms terms 17 Iterative { iterations: 1 } err 1.7e-5
+  ldlt n 15 bad 0 5.6 us
+f32 sinc n 32768 seed 9: 5.9 ms terms 15 Iterative { iterations: 1 } err 1.3e-4
+  ldlt n 17 bad 0 4.3 us
+f32 sinc n 32768 seed 10: 7.2 ms terms 17 Iterative { iterations: 2 } err 4.6e-5
+  ldlt n 16 bad 0 4.0 us
+f32 sinc n 32768 seed 11: 6.1 ms terms 16 Iterative { iterations: 2 } err 8.5e-5
+## f32 gauss 32768
+  ldlt n 7 bad 1 6.3 us
+f32 gauss n 32768 seed 0: 4.5 ms terms 7 Iterative { iterations: 4 } err 1.1e-4
+  ldlt n 7 bad 1 6.6 us
+f32 gauss n 32768 seed 1: 4.6 ms terms 7 Iterative { iterations: 4 } err 1.2e-4
+  ldlt n 7 bad 1 6.3 us
+f32 gauss n 32768 seed 2: 4.1 ms terms 7 Iterative { iterations: 3 } err 1.3e-4
+  ldlt n 8 bad 0 4.2 us
+f32 gauss n 32768 seed 3: 3.7 ms terms 8 Iterative { iterations: 3 } err 1.2e-4
+  ldlt n 8 bad 1 3.9 us
+f32 gauss n 32768 seed 4: 4.5 ms terms 8 Iterative { iterations: 5 } err 5.2e-4
+  ldlt n 7 bad 1 9.9 us
+f32 gauss n 32768 seed 5: 8.4 ms terms 7 Iterative { iterations: 3 } err 5.0e-4
+  ldlt n 7 bad 1 5.1 us
+f32 gauss n 32768 seed 6: 3.9 ms terms 7 Iterative { iterations: 3 } err 1.4e-4
+  ldlt n 7 bad 0 4.2 us
+f32 gauss n 32768 seed 7: 3.9 ms terms 7 Iterative { iterations: 3 } err 2.4e-4
+  ldlt n 7 bad 1 2.7 us
+f32 gauss n 32768 seed 8: 3.9 ms terms 7 Iterative { iterations: 3 } err 1.3e-4
+  ldlt n 7 bad 1 2.4 us
+f32 gauss n 32768 seed 9: 4.3 ms terms 7 Iterative { iterations: 4 } err 2.3e-4
+  ldlt n 8 bad 0 6.3 us
+f32 gauss n 32768 seed 10: 3.7 ms terms 8 Iterative { iterations: 3 } err 1.4e-4
+  ldlt n 8 bad 1 3.7 us
+f32 gauss n 32768 seed 11: 3.7 ms terms 8 Iterative { iterations: 3 } err 5.3e-4
+## f32 modes 32768
+  ldlt n 5 bad 0 8.3 us
+f32 modes n 32768 seed 0: 5.9 ms terms 5 Iterative { iterations: 1 } err 4.9e-3
+  ldlt n 5 bad 0 4.1 us
+f32 modes n 32768 seed 1: 3.3 ms terms 5 Iterative { iterations: 1 } err 1.1e-2
+  ldlt n 5 bad 0 2.4 us
+f32 modes n 32768 seed 2: 3.1 ms terms 5 Iterative { iterations: 1 } err 7.1e-3
+  ldlt n 5 bad 0 13.3 us
+f32 modes n 32768 seed 3: 3.2 ms terms 5 Iterative { iterations: 1 } err 7.8e-3
+  ldlt n 5 bad 0 4.4 us
+f32 modes n 32768 seed 4: 3.1 ms terms 5 Iterative { iterations: 1 } err 6.8e-3
+  ldlt n 5 bad 0 4.0 us
+f32 modes n 32768 seed 5: 3.1 ms terms 5 Iterative { iterations: 1 } err 7.3e-3
+  ldlt n 5 bad 0 8.7 us
+f32 modes n 32768 seed 6: 3.2 ms terms 5 Iterative { iterations: 1 } err 6.8e-3
+  ldlt n 5 bad 0 3.4 us
+f32 modes n 32768 seed 7: 3.1 ms terms 5 Iterative { iterations: 1 } err 7.2e-3
+  ldlt n 5 bad 0 4.0 us
+f32 modes n 32768 seed 8: 3.1 ms terms 5 Iterative { iterations: 1 } err 5.1e-3
+  ldlt n 5 bad 0 1.5 us
+f32 modes n 32768 seed 9: 3.1 ms terms 5 Iterative { iterations: 1 } err 7.7e-3
+  ldlt n 5 bad 0 2.4 us
+f32 modes n 32768 seed 10: 3.1 ms terms 5 Iterative { iterations: 1 } err 4.7e-3
+  ldlt n 5 bad 0 4.5 us
+f32 modes n 32768 seed 11: 3.1 ms terms 5 Iterative { iterations: 1 } err 1.3e-2
+## f32 sinc 65536
+  ldlt n 18 bad 0 12.8 us
+f32 sinc n 65536 seed 0: 17.7 ms terms 18 Iterative { iterations: 2 } err 1.9e-5
+  ldlt n 17 bad 0 8.1 us
+f32 sinc n 65536 seed 1: 21.5 ms terms 17 Iterative { iterations: 1 } err 7.5e-5
+  ldlt n 18 bad 0 10.0 us
+f32 sinc n 65536 seed 2: 18.8 ms terms 18 Iterative { iterations: 4 } err 6.0e-5
+  ldlt n 17 bad 0 17.0 us
+f32 sinc n 65536 seed 3: 14.9 ms terms 17 Iterative { iterations: 2 } err 8.8e-5
+  ldlt n 19 bad 0 7.5 us
+f32 sinc n 65536 seed 4: 15.3 ms terms 19 Iterative { iterations: 1 } err 6.0e-5
+  ldlt n 17 bad 0 12.3 us
+f32 sinc n 65536 seed 5: 15.2 ms terms 17 Iterative { iterations: 1 } err 6.0e-5
+  ldlt n 18 bad 0 8.7 us
+f32 sinc n 65536 seed 6: 22.0 ms terms 18 Iterative { iterations: 2 } err 3.0e-5
+  ldlt n 18 bad 0 8.0 us
+f32 sinc n 65536 seed 7: 15.9 ms terms 18 Iterative { iterations: 1 } err 5.9e-5
+  ldlt n 18 bad 0 7.8 us
+f32 sinc n 65536 seed 8: 16.6 ms terms 18 Iterative { iterations: 1 } err 4.7e-5
+  ldlt n 15 bad 0 6.9 us
+f32 sinc n 65536 seed 9: 12.4 ms terms 15 Iterative { iterations: 1 } err 2.3e-4
+  ldlt n 18 bad 0 7.6 us
+f32 sinc n 65536 seed 10: 17.7 ms terms 18 Iterative { iterations: 3 } err 6.7e-5
+  ldlt n 17 bad 0 7.5 us
+f32 sinc n 65536 seed 11: 15.6 ms terms 17 Iterative { iterations: 1 } err 5.0e-5
+## f32 gauss 65536
+  ldlt n 7 bad 1 14.5 us
+f32 gauss n 65536 seed 0: 19.7 ms terms 7 Iterative { iterations: 3 } err 1.8e-4
+  ldlt n 7 bad 0 5.5 us
+f32 gauss n 65536 seed 1: 8.9 ms terms 7 Iterative { iterations: 4 } err 2.5e-4
+  ldlt n 8 bad 1 6.7 us
+f32 gauss n 65536 seed 2: 9.2 ms terms 8 Iterative { iterations: 5 } err 1.9e-4
+  ldlt n 8 bad 1 5.2 us
+f32 gauss n 65536 seed 3: 7.5 ms terms 8 Iterative { iterations: 3 } err 3.3e-4
+  ldlt n 8 bad 1 4.7 us
+f32 gauss n 65536 seed 4: 8.3 ms terms 8 Iterative { iterations: 4 } err 1.4e-4
+  ldlt n 7 bad 0 5.0 us
+f32 gauss n 65536 seed 5: 8.3 ms terms 7 Iterative { iterations: 3 } err 2.3e-4
+  ldlt n 7 bad 0 3.9 us
+f32 gauss n 65536 seed 6: 8.3 ms terms 7 Iterative { iterations: 3 } err 3.3e-4
+  ldlt n 8 bad 0 3.7 us
+f32 gauss n 65536 seed 7: 8.3 ms terms 8 Iterative { iterations: 4 } err 1.3e-4
+  ldlt n 7 bad 0 17.1 us
+f32 gauss n 65536 seed 8: 8.6 ms terms 7 Iterative { iterations: 3 } err 1.5e-4
+  ldlt n 7 bad 0 3.5 us
+  ldlt n 8 bad 0 5.0 us
+f32 gauss n 65536 seed 9: 13.5 ms terms 7 Iterative { iterations: 4 } err 7.0e-4
+  ldlt n 8 bad 0 4.0 us
+f32 gauss n 65536 seed 10: 7.5 ms terms 8 Iterative { iterations: 3 } err 7.8e-4
+  ldlt n 7 bad 0 3.8 us
+f32 gauss n 65536 seed 11: 8.8 ms terms 7 Iterative { iterations: 4 } err 4.3e-4
+## f32 modes 65536
+  ldlt n 5 bad 0 14.1 us
+f32 modes n 65536 seed 0: 16.6 ms terms 5 Iterative { iterations: 1 } err 7.2e-3
+  ldlt n 5 bad 0 6.8 us
+f32 modes n 65536 seed 1: 7.3 ms terms 5 Iterative { iterations: 1 } err 5.3e-3
+  ldlt n 5 bad 0 4.6 us
+f32 modes n 65536 seed 2: 6.7 ms terms 5 Iterative { iterations: 1 } err 6.0e-3
+  ldlt n 5 bad 0 17.8 us
+f32 modes n 65536 seed 3: 7.0 ms terms 5 Iterative { iterations: 1 } err 1.6e-2
+  ldlt n 5 bad 0 7.0 us
+f32 modes n 65536 seed 4: 6.9 ms terms 5 Iterative { iterations: 1 } err 1.4e-2
+  ldlt n 5 bad 0 3.5 us
+f32 modes n 65536 seed 5: 7.1 ms terms 5 Iterative { iterations: 1 } err 9.9e-3
+  ldlt n 5 bad 0 3.5 us
+f32 modes n 65536 seed 6: 7.0 ms terms 5 Iterative { iterations: 1 } err 1.5e-2
+  ldlt n 5 bad 0 3.6 us
+f32 modes n 65536 seed 7: 6.9 ms terms 5 Iterative { iterations: 1 } err 9.4e-3
+  ldlt n 5 bad 0 4.2 us
+f32 modes n 65536 seed 8: 6.7 ms terms 5 Iterative { iterations: 1 } err 1.1e-2
+  ldlt n 5 bad 0 4.8 us
+f32 modes n 65536 seed 9: 6.8 ms terms 5 Iterative { iterations: 1 } err 1.4e-2
+  ldlt n 5 bad 0 3.5 us
+f32 modes n 65536 seed 10: 6.8 ms terms 5 Iterative { iterations: 1 } err 8.7e-3
+  ldlt n 5 bad 0 3.1 us
+f32 modes n 65536 seed 11: 6.9 ms terms 5 Iterative { iterations: 1 } err 1.7e-2
+
+######## scan_f32_64
+## f32 sinc 64
+
+thread 'main' (1099778) panicked at examples/p88.rs:30:14:
+called `Result::unwrap()` on an `Err` value: InvalidDimensions { n_samples: 64, window_len: 32, max_terms: 500 }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+## f32 gauss 64
+
+thread 'main' (1100057) panicked at examples/p88.rs:30:14:
+called `Result::unwrap()` on an `Err` value: InvalidDimensions { n_samples: 64, window_len: 32, max_terms: 500 }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+## f32 modes 64
+  ldlt n 5 bad 0 6.5 us
+f32 modes n 64 seed 0: 0.4 ms terms 5 Iterative { iterations: 0 } err 5.5e-3
+  ldlt n 5 bad 0 3.6 us
+f32 modes n 64 seed 1: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.3e-3
+  ldlt n 5 bad 0 2.2 us
+f32 modes n 64 seed 2: 0.0 ms terms 5 Iterative { iterations: 0 } err 4.8e-3
+  ldlt n 5 bad 0 3.2 us
+f32 modes n 64 seed 3: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.7e-3
+  ldlt n 5 bad 0 1.9 us
+f32 modes n 64 seed 4: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.1e-3
+  ldlt n 5 bad 0 1.8 us
+f32 modes n 64 seed 5: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.1e-3
+  ldlt n 5 bad 0 1.9 us
+f32 modes n 64 seed 6: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.8e-3
+  ldlt n 5 bad 0 1.6 us
+f32 modes n 64 seed 7: 0.0 ms terms 5 Iterative { iterations: 0 } err 6.7e-3
+  ldlt n 5 bad 0 1.5 us
+f32 modes n 64 seed 8: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.3e-3
+  ldlt n 5 bad 0 2.9 us
+f32 modes n 64 seed 9: 0.0 ms terms 5 Iterative { iterations: 0 } err 4.5e-3
+  ldlt n 5 bad 0 1.6 us
+f32 modes n 64 seed 10: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.6e-3
+  ldlt n 5 bad 0 1.5 us
+f32 modes n 64 seed 11: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.4e-3
+## f32 sinc 128
+
+thread 'main' (1100077) panicked at examples/p88.rs:30:14:
+called `Result::unwrap()` on an `Err` value: InvalidDimensions { n_samples: 128, window_len: 64, max_terms: 500 }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+## f32 gauss 128
+
+thread 'main' (1100086) panicked at examples/p88.rs:30:14:
+called `Result::unwrap()` on an `Err` value: InvalidDimensions { n_samples: 128, window_len: 64, max_terms: 500 }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+## f32 modes 128
+  ldlt n 5 bad 0 7.9 us
+f32 modes n 128 seed 0: 0.1 ms terms 5 Iterative { iterations: 0 } err 5.2e-3
+  ldlt n 5 bad 0 2.5 us
+f32 modes n 128 seed 1: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.1e-3
+  ldlt n 3 bad 0 1.7 us
+f32 modes n 128 seed 2: 0.0 ms terms 3 Iterative { iterations: 0 } err 8.4e-3
+  ldlt n 5 bad 0 2.1 us
+f32 modes n 128 seed 3: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.7e-3
+  ldlt n 3 bad 0 1.4 us
+f32 modes n 128 seed 4: 0.0 ms terms 3 Iterative { iterations: 0 } err 8.1e-3
+  ldlt n 5 bad 0 2.5 us
+f32 modes n 128 seed 5: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.1e-3
+  ldlt n 5 bad 0 1.7 us
+f32 modes n 128 seed 6: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.9e-3
+  ldlt n 5 bad 0 1.7 us
+f32 modes n 128 seed 7: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.0e-3
+  ldlt n 5 bad 0 1.5 us
+f32 modes n 128 seed 8: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.9e-3
+  ldlt n 5 bad 0 1.5 us
+f32 modes n 128 seed 9: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.0e-3
+  ldlt n 5 bad 0 1.5 us
+f32 modes n 128 seed 10: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.5e-3
+  ldlt n 5 bad 0 4.2 us
+f32 modes n 128 seed 11: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.4e-3
+## f32 sinc 256
+
+thread 'main' (1100104) panicked at examples/p88.rs:30:14:
+called `Result::unwrap()` on an `Err` value: InvalidDimensions { n_samples: 256, window_len: 128, max_terms: 500 }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+## f32 gauss 256
+
+thread 'main' (1100114) panicked at examples/p88.rs:30:14:
+called `Result::unwrap()` on an `Err` value: InvalidDimensions { n_samples: 256, window_len: 128, max_terms: 500 }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+## f32 modes 256
+  ldlt n 5 bad 0 5.7 us
+f32 modes n 256 seed 0: 0.1 ms terms 5 Iterative { iterations: 0 } err 5.8e-3
+  ldlt n 5 bad 0 2.5 us
+f32 modes n 256 seed 1: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.2e-3
+  ldlt n 5 bad 0 2.0 us
+f32 modes n 256 seed 2: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.7e-3
+  ldlt n 5 bad 0 2.6 us
+f32 modes n 256 seed 3: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.6e-3
+  ldlt n 5 bad 0 8.7 us
+f32 modes n 256 seed 4: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.6e-3
+  ldlt n 5 bad 0 1.9 us
+f32 modes n 256 seed 5: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.0e-3
+  ldlt n 5 bad 0 1.7 us
+f32 modes n 256 seed 6: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.8e-3
+  ldlt n 5 bad 0 1.5 us
+f32 modes n 256 seed 7: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.1e-3
+  ldlt n 5 bad 0 1.5 us
+f32 modes n 256 seed 8: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.5e-3
+  ldlt n 5 bad 0 3.0 us
+f32 modes n 256 seed 9: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.1e-3
+  ldlt n 5 bad 0 1.5 us
+f32 modes n 256 seed 10: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.8e-3
+  ldlt n 5 bad 0 1.5 us
+f32 modes n 256 seed 11: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.7e-3
+## f32 sinc 500
+
+thread 'main' (1100133) panicked at examples/p88.rs:30:14:
+called `Result::unwrap()` on an `Err` value: InvalidDimensions { n_samples: 500, window_len: 250, max_terms: 500 }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+## f32 gauss 500
+
+thread 'main' (1100143) panicked at examples/p88.rs:30:14:
+called `Result::unwrap()` on an `Err` value: InvalidDimensions { n_samples: 500, window_len: 250, max_terms: 500 }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+## f32 modes 500
+  ldlt n 5 bad 0 4.8 us
+f32 modes n 500 seed 0: 0.1 ms terms 5 Iterative { iterations: 0 } err 5.1e-3
+  ldlt n 5 bad 0 2.3 us
+f32 modes n 500 seed 1: 0.1 ms terms 5 Iterative { iterations: 0 } err 5.0e-3
+  ldlt n 5 bad 0 2.0 us
+f32 modes n 500 seed 2: 0.1 ms terms 5 Iterative { iterations: 0 } err 5.5e-3
+  ldlt n 5 bad 0 1.8 us
+f32 modes n 500 seed 3: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.4e-3
+  ldlt n 5 bad 0 2.9 us
+f32 modes n 500 seed 4: 0.1 ms terms 5 Iterative { iterations: 0 } err 5.1e-3
+  ldlt n 5 bad 0 1.7 us
+f32 modes n 500 seed 5: 0.1 ms terms 5 Iterative { iterations: 0 } err 5.2e-3
+  ldlt n 5 bad 0 1.5 us
+f32 modes n 500 seed 6: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.6e-3
+  ldlt n 5 bad 0 1.4 us
+f32 modes n 500 seed 7: 0.1 ms terms 5 Iterative { iterations: 0 } err 5.3e-3
+  ldlt n 5 bad 0 1.6 us
+f32 modes n 500 seed 8: 0.1 ms terms 5 Iterative { iterations: 0 } err 5.2e-3
+  ldlt n 5 bad 0 2.1 us
+f32 modes n 500 seed 9: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.2e-3
+  ldlt n 5 bad 0 1.6 us
+f32 modes n 500 seed 10: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.3e-3
+  ldlt n 5 bad 0 1.5 us
+f32 modes n 500 seed 11: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.3e-3
+## f32 sinc 1024
+  ldlt n 10 bad 0 8.1 us
+f32 sinc n 1024 seed 0: 0.1 ms terms 10 Iterative { iterations: 0 } err 8.0e-5
+  ldlt n 9 bad 0 3.1 us
+f32 sinc n 1024 seed 1: 0.1 ms terms 9 Iterative { iterations: 0 } err 7.5e-5
+  ldlt n 9 bad 0 3.9 us
+f32 sinc n 1024 seed 2: 0.1 ms terms 9 Iterative { iterations: 0 } err 7.0e-5
+  ldlt n 10 bad 0 2.7 us
+f32 sinc n 1024 seed 3: 0.1 ms terms 10 Iterative { iterations: 0 } err 1.5e-5
+  ldlt n 9 bad 0 2.4 us
+f32 sinc n 1024 seed 4: 0.1 ms terms 9 Iterative { iterations: 0 } err 5.9e-5
+  ldlt n 10 bad 0 2.5 us
+f32 sinc n 1024 seed 5: 0.1 ms terms 10 Iterative { iterations: 0 } err 7.3e-5
+  ldlt n 10 bad 0 2.5 us
+f32 sinc n 1024 seed 6: 0.1 ms terms 10 Iterative { iterations: 0 } err 5.2e-5
+  ldlt n 9 bad 0 2.3 us
+f32 sinc n 1024 seed 7: 0.1 ms terms 9 Iterative { iterations: 0 } err 6.4e-5
+  ldlt n 11 bad 0 3.8 us
+f32 sinc n 1024 seed 8: 0.1 ms terms 11 Iterative { iterations: 0 } err 1.6e-5
+  ldlt n 10 bad 0 3.5 us
+f32 sinc n 1024 seed 9: 0.1 ms terms 10 Iterative { iterations: 0 } err 1.7e-5
+  ldlt n 10 bad 0 3.0 us
+f32 sinc n 1024 seed 10: 0.1 ms terms 10 Iterative { iterations: 0 } err 1.4e-5
+  ldlt n 9 bad 0 3.2 us
+f32 sinc n 1024 seed 11: 0.1 ms terms 9 Iterative { iterations: 0 } err 7.5e-5
+## f32 gauss 1024
+  ldlt n 8 bad 0 6.7 us
+f32 gauss n 1024 seed 0: 0.1 ms terms 8 Iterative { iterations: 0 } err 2.0e-5
+  ldlt n 7 bad 0 2.7 us
+f32 gauss n 1024 seed 1: 0.1 ms terms 7 Iterative { iterations: 0 } err 4.0e-5
+  ldlt n 7 bad 0 3.3 us
+f32 gauss n 1024 seed 2: 0.1 ms terms 7 Iterative { iterations: 0 } err 1.7e-5
+  ldlt n 7 bad 0 12.2 us
+f32 gauss n 1024 seed 3: 0.1 ms terms 7 Iterative { iterations: 0 } err 2.1e-5
+  ldlt n 7 bad 0 2.6 us
+f32 gauss n 1024 seed 4: 0.1 ms terms 7 Iterative { iterations: 0 } err 2.1e-5
+  ldlt n 8 bad 0 2.8 us
+f32 gauss n 1024 seed 5: 0.1 ms terms 8 Iterative { iterations: 0 } err 2.3e-5
+  ldlt n 8 bad 0 3.4 us
+f32 gauss n 1024 seed 6: 0.1 ms terms 8 Iterative { iterations: 0 } err 6.7e-5
+  ldlt n 7 bad 0 2.1 us
+f32 gauss n 1024 seed 7: 0.1 ms terms 7 Iterative { iterations: 0 } err 2.7e-5
+  ldlt n 8 bad 0 2.2 us
+f32 gauss n 1024 seed 8: 0.1 ms terms 8 Iterative { iterations: 0 } err 9.7e-6
+  ldlt n 7 bad 0 2.0 us
+f32 gauss n 1024 seed 9: 0.1 ms terms 7 Iterative { iterations: 0 } err 1.3e-5
+  ldlt n 7 bad 0 1.9 us
+f32 gauss n 1024 seed 10: 0.1 ms terms 7 Iterative { iterations: 0 } err 6.1e-5
+  ldlt n 7 bad 0 1.8 us
+f32 gauss n 1024 seed 11: 0.1 ms terms 7 Iterative { iterations: 0 } err 5.3e-5
+## f32 modes 1024
+  ldlt n 5 bad 0 6.6 us
+f32 modes n 1024 seed 0: 0.1 ms terms 5 Iterative { iterations: 0 } err 5.0e-3
+  ldlt n 5 bad 0 2.4 us
+f32 modes n 1024 seed 1: 0.1 ms terms 5 Iterative { iterations: 0 } err 4.8e-3
+  ldlt n 5 bad 0 2.0 us
+f32 modes n 1024 seed 2: 0.1 ms terms 5 Iterative { iterations: 1 } err 5.3e-3
+  ldlt n 5 bad 0 2.6 us
+f32 modes n 1024 seed 3: 0.1 ms terms 5 Iterative { iterations: 0 } err 5.1e-3
+  ldlt n 5 bad 0 1.8 us
+f32 modes n 1024 seed 4: 0.1 ms terms 5 Iterative { iterations: 1 } err 5.6e-3
+  ldlt n 5 bad 0 1.7 us
+f32 modes n 1024 seed 5: 0.1 ms terms 5 Iterative { iterations: 0 } err 5.4e-3
+  ldlt n 5 bad 0 1.5 us
+f32 modes n 1024 seed 6: 0.1 ms terms 5 Iterative { iterations: 0 } err 5.2e-3
+  ldlt n 5 bad 0 1.5 us
+f32 modes n 1024 seed 7: 0.1 ms terms 5 Iterative { iterations: 1 } err 5.2e-3
+  ldlt n 5 bad 0 1.5 us
+f32 modes n 1024 seed 8: 0.1 ms terms 5 Iterative { iterations: 0 } err 5.1e-3
+  ldlt n 5 bad 0 2.7 us
+f32 modes n 1024 seed 9: 0.1 ms terms 5 Iterative { iterations: 0 } err 5.0e-3
+  ldlt n 5 bad 0 1.5 us
+f32 modes n 1024 seed 10: 0.1 ms terms 5 Iterative { iterations: 1 } err 5.2e-3
+  ldlt n 5 bad 0 1.4 us
+f32 modes n 1024 seed 11: 0.1 ms terms 5 Iterative { iterations: 0 } err 5.5e-3
+## f32 sinc 2048
+  ldlt n 12 bad 0 6.3 us
+f32 sinc n 2048 seed 0: 0.3 ms terms 12 Iterative { iterations: 0 } err 4.4e-5
+  ldlt n 11 bad 0 4.4 us
+f32 sinc n 2048 seed 1: 0.2 ms terms 11 Iterative { iterations: 0 } err 3.0e-5
+  ldlt n 10 bad 0 2.7 us
+f32 sinc n 2048 seed 2: 0.2 ms terms 10 Iterative { iterations: 0 } err 9.4e-5
+  ldlt n 12 bad 0 4.2 us
+f32 sinc n 2048 seed 3: 0.2 ms terms 12 Iterative { iterations: 0 } err 2.2e-5
+  ldlt n 12 bad 0 3.2 us
+f32 sinc n 2048 seed 4: 0.2 ms terms 12 Iterative { iterations: 0 } err 2.1e-5
+  ldlt n 11 bad 0 6.2 us
+f32 sinc n 2048 seed 5: 0.3 ms terms 11 Iterative { iterations: 0 } err 4.9e-5
+  ldlt n 11 bad 0 3.9 us
+f32 sinc n 2048 seed 6: 0.2 ms terms 11 Iterative { iterations: 0 } err 6.7e-5
+  ldlt n 11 bad 0 3.2 us
+f32 sinc n 2048 seed 7: 0.2 ms terms 11 Iterative { iterations: 0 } err 2.6e-5
+  ldlt n 12 bad 0 3.7 us
+f32 sinc n 2048 seed 8: 0.2 ms terms 12 Iterative { iterations: 0 } err 2.1e-5
+  ldlt n 11 bad 0 5.5 us
+f32 sinc n 2048 seed 9: 0.2 ms terms 11 Iterative { iterations: 0 } err 3.5e-5
+  ldlt n 11 bad 0 3.0 us
+f32 sinc n 2048 seed 10: 0.2 ms terms 11 Iterative { iterations: 0 } err 9.0e-5
+  ldlt n 11 bad 0 3.1 us
+f32 sinc n 2048 seed 11: 0.2 ms terms 11 Iterative { iterations: 0 } err 4.2e-5
+## f32 gauss 2048
+  ldlt n 8 bad 0 8.2 us
+f32 gauss n 2048 seed 0: 0.2 ms terms 8 Iterative { iterations: 0 } err 7.9e-5
+  ldlt n 7 bad 0 3.2 us
+f32 gauss n 2048 seed 1: 0.2 ms terms 7 Iterative { iterations: 0 } err 5.7e-5
+  ldlt n 7 bad 0 2.2 us
+f32 gauss n 2048 seed 2: 0.2 ms terms 7 Iterative { iterations: 0 } err 8.3e-5
+  ldlt n 8 bad 0 2.2 us
+f32 gauss n 2048 seed 3: 0.1 ms terms 8 Iterative { iterations: 0 } err 5.0e-5
+  ldlt n 8 bad 0 5.5 us
+f32 gauss n 2048 seed 4: 0.2 ms terms 8 Iterative { iterations: 0 } err 6.2e-5
+  ldlt n 7 bad 0 4.3 us
+f32 gauss n 2048 seed 5: 0.2 ms terms 7 Iterative { iterations: 0 } err 3.2e-5
+  ldlt n 7 bad 0 2.6 us
+f32 gauss n 2048 seed 6: 0.2 ms terms 7 Iterative { iterations: 0 } err 4.6e-5
+  ldlt n 7 bad 0 2.2 us
+f32 gauss n 2048 seed 7: 0.2 ms terms 7 Iterative { iterations: 0 } err 1.3e-4
+  ldlt n 8 bad 0 3.3 us
+f32 gauss n 2048 seed 8: 0.1 ms terms 8 Iterative { iterations: 0 } err 5.5e-5
+  ldlt n 7 bad 0 2.4 us
+f32 gauss n 2048 seed 9: 0.2 ms terms 7 Iterative { iterations: 0 } err 6.4e-5
+  ldlt n 7 bad 0 2.0 us
+f32 gauss n 2048 seed 10: 0.2 ms terms 7 Iterative { iterations: 0 } err 7.0e-5
+  ldlt n 7 bad 0 2.1 us
+f32 gauss n 2048 seed 11: 0.2 ms terms 7 Iterative { iterations: 0 } err 5.6e-5
+## f32 modes 2048
+  ldlt n 5 bad 0 5.6 us
+f32 modes n 2048 seed 0: 0.9 ms terms 5 Iterative { iterations: 0 } err 5.1e-3
+  ldlt n 5 bad 0 2.5 us
+f32 modes n 2048 seed 1: 0.2 ms terms 5 Iterative { iterations: 0 } err 5.2e-3
+  ldlt n 5 bad 0 2.0 us
+f32 modes n 2048 seed 2: 0.2 ms terms 5 Iterative { iterations: 1 } err 5.2e-3
+  ldlt n 5 bad 0 3.1 us
+f32 modes n 2048 seed 3: 0.2 ms terms 5 Iterative { iterations: 1 } err 5.2e-3
+  ldlt n 5 bad 0 2.2 us
+f32 modes n 2048 seed 4: 0.2 ms terms 5 Iterative { iterations: 1 } err 5.2e-3
+  ldlt n 5 bad 0 1.7 us
+f32 modes n 2048 seed 5: 0.2 ms terms 5 Iterative { iterations: 1 } err 5.0e-3
+  ldlt n 5 bad 0 1.7 us
+f32 modes n 2048 seed 6: 0.2 ms terms 5 Iterative { iterations: 0 } err 5.1e-3
+  ldlt n 5 bad 0 1.7 us
+f32 modes n 2048 seed 7: 0.2 ms terms 5 Iterative { iterations: 1 } err 5.0e-3
+  ldlt n 5 bad 0 1.8 us
+f32 modes n 2048 seed 8: 0.2 ms terms 5 Iterative { iterations: 0 } err 4.9e-3
+  ldlt n 5 bad 0 1.6 us
+f32 modes n 2048 seed 9: 0.2 ms terms 5 Iterative { iterations: 1 } err 4.9e-3
+  ldlt n 5 bad 0 1.5 us
+f32 modes n 2048 seed 10: 0.2 ms terms 5 Iterative { iterations: 1 } err 5.1e-3
+  ldlt n 5 bad 0 1.5 us
+f32 modes n 2048 seed 11: 0.2 ms terms 5 Iterative { iterations: 1 } err 5.0e-3
+## f32 sinc 4096
+  ldlt n 13 bad 0 20.9 us
+f32 sinc n 4096 seed 0: 0.7 ms terms 13 Iterative { iterations: 0 } err 4.1e-5
+  ldlt n 12 bad 0 4.2 us
+f32 sinc n 4096 seed 1: 0.5 ms terms 12 Iterative { iterations: 0 } err 3.3e-5
+  ldlt n 12 bad 0 5.5 us
+f32 sinc n 4096 seed 2: 0.5 ms terms 12 Iterative { iterations: 0 } err 3.9e-5
+  ldlt n 13 bad 0 5.3 us
+f32 sinc n 4096 seed 3: 0.5 ms terms 13 Iterative { iterations: 0 } err 4.4e-5
+  ldlt n 12 bad 0 5.6 us
+f32 sinc n 4096 seed 4: 0.4 ms terms 12 Iterative { iterations: 0 } err 1.0e-4
+  ldlt n 13 bad 0 3.9 us
+f32 sinc n 4096 seed 5: 0.5 ms terms 13 Iterative { iterations: 0 } err 1.3e-5
+  ldlt n 12 bad 0 3.2 us
+f32 sinc n 4096 seed 6: 0.5 ms terms 12 Iterative { iterations: 0 } err 4.4e-5
+  ldlt n 13 bad 0 4.4 us
+f32 sinc n 4096 seed 7: 0.5 ms terms 13 Iterative { iterations: 0 } err 1.4e-5
+  ldlt n 12 bad 0 3.0 us
+f32 sinc n 4096 seed 8: 0.5 ms terms 12 Iterative { iterations: 0 } err 3.6e-5
+  ldlt n 12 bad 0 2.8 us
+f32 sinc n 4096 seed 9: 0.5 ms terms 12 Iterative { iterations: 0 } err 4.3e-5
+  ldlt n 12 bad 0 7.4 us
+f32 sinc n 4096 seed 10: 0.5 ms terms 12 Iterative { iterations: 0 } err 4.4e-5
+  ldlt n 12 bad 0 3.0 us
+f32 sinc n 4096 seed 11: 0.5 ms terms 12 Iterative { iterations: 0 } err 5.4e-5
+## f32 gauss 4096
+  ldlt n 8 bad 0 5.7 us
+f32 gauss n 4096 seed 0: 0.4 ms terms 8 Iterative { iterations: 1 } err 6.8e-5
+  ldlt n 7 bad 0 3.2 us
+f32 gauss n 4096 seed 1: 0.3 ms terms 7 Iterative { iterations: 0 } err 5.5e-5
+  ldlt n 6 bad 0 2.2 us
+f32 gauss n 4096 seed 2: 0.3 ms terms 6 Iterative { iterations: 0 } err 2.6e-4
+  ldlt n 8 bad 0 2.5 us
+f32 gauss n 4096 seed 3: 0.3 ms terms 8 Iterative { iterations: 0 } err 8.6e-5
+  ldlt n 9 bad 0 3.0 us
+f32 gauss n 4096 seed 4: 0.4 ms terms 9 Iterative { iterations: 1 } err 5.8e-5
+  ldlt n 7 bad 0 2.2 us
+f32 gauss n 4096 seed 5: 0.3 ms terms 7 Iterative { iterations: 0 } err 4.2e-5
+  ldlt n 7 bad 0 2.3 us
+f32 gauss n 4096 seed 6: 0.3 ms terms 7 Iterative { iterations: 0 } err 2.6e-5
+  ldlt n 7 bad 0 2.0 us
+f32 gauss n 4096 seed 7: 0.3 ms terms 7 Iterative { iterations: 1 } err 6.1e-5
+  ldlt n 7 bad 0 2.0 us
+f32 gauss n 4096 seed 8: 0.3 ms terms 7 Iterative { iterations: 0 } err 6.4e-5
+  ldlt n 7 bad 0 1.9 us
+f32 gauss n 4096 seed 9: 0.3 ms terms 7 Iterative { iterations: 0 } err 3.2e-5
+  ldlt n 7 bad 0 1.9 us
+f32 gauss n 4096 seed 10: 0.3 ms terms 7 Iterative { iterations: 0 } err 4.0e-5
+  ldlt n 7 bad 0 1.8 us
+f32 gauss n 4096 seed 11: 0.3 ms terms 7 Iterative { iterations: 0 } err 8.2e-5
+## f32 modes 4096
+  ldlt n 5 bad 0 7.2 us
+f32 modes n 4096 seed 0: 0.4 ms terms 5 Iterative { iterations: 0 } err 5.4e-3
+  ldlt n 5 bad 0 2.7 us
+f32 modes n 4096 seed 1: 0.3 ms terms 5 Iterative { iterations: 1 } err 4.9e-3
+  ldlt n 5 bad 0 2.2 us
+f32 modes n 4096 seed 2: 0.4 ms terms 5 Iterative { iterations: 1 } err 5.2e-3
+  ldlt n 5 bad 0 4.3 us
+f32 modes n 4096 seed 3: 0.3 ms terms 5 Iterative { iterations: 0 } err 5.4e-3
+  ldlt n 5 bad 0 4.5 us
+f32 modes n 4096 seed 4: 0.4 ms terms 5 Iterative { iterations: 1 } err 5.1e-3
+  ldlt n 5 bad 0 2.8 us
+f32 modes n 4096 seed 5: 0.4 ms terms 5 Iterative { iterations: 1 } err 5.4e-3
+  ldlt n 5 bad 0 2.0 us
+f32 modes n 4096 seed 6: 0.3 ms terms 5 Iterative { iterations: 1 } err 4.9e-3
+  ldlt n 5 bad 0 1.9 us
+f32 modes n 4096 seed 7: 0.3 ms terms 5 Iterative { iterations: 1 } err 5.1e-3
+  ldlt n 5 bad 0 2.3 us
+f32 modes n 4096 seed 8: 0.3 ms terms 5 Iterative { iterations: 1 } err 5.4e-3
+  ldlt n 5 bad 0 2.8 us
+f32 modes n 4096 seed 9: 0.3 ms terms 5 Iterative { iterations: 1 } err 5.1e-3
+  ldlt n 5 bad 0 1.8 us
+f32 modes n 4096 seed 10: 0.3 ms terms 5 Iterative { iterations: 0 } err 5.0e-3
+  ldlt n 5 bad 0 1.7 us
+f32 modes n 4096 seed 11: 0.3 ms terms 5 Iterative { iterations: 1 } err 5.0e-3
+## f32 sinc 8192
+  ldlt n 14 bad 0 9.2 us
+f32 sinc n 8192 seed 0: 1.3 ms terms 14 Iterative { iterations: 0 } err 1.8e-5
+  ldlt n 13 bad 0 10.2 us
+f32 sinc n 8192 seed 1: 1.1 ms terms 13 Iterative { iterations: 0 } err 6.9e-5
+  ldlt n 14 bad 0 11.8 us
+f32 sinc n 8192 seed 2: 1.2 ms terms 14 Iterative { iterations: 0 } err 2.1e-5
+  ldlt n 15 bad 0 8.8 us
+f32 sinc n 8192 seed 3: 1.2 ms terms 15 Iterative { iterations: 0 } err 1.9e-5
+  ldlt n 13 bad 0 5.1 us
+f32 sinc n 8192 seed 4: 1.1 ms terms 13 Iterative { iterations: 0 } err 7.2e-5
+  ldlt n 15 bad 0 15.6 us
+f32 sinc n 8192 seed 5: 1.2 ms terms 15 Iterative { iterations: 0 } err 1.3e-5
+  ldlt n 14 bad 0 6.1 us
+f32 sinc n 8192 seed 6: 1.2 ms terms 14 Iterative { iterations: 0 } err 2.6e-5
+  ldlt n 13 bad 0 5.1 us
+f32 sinc n 8192 seed 7: 1.1 ms terms 13 Iterative { iterations: 0 } err 5.6e-5
+  ldlt n 14 bad 0 5.5 us
+f32 sinc n 8192 seed 8: 1.2 ms terms 14 Iterative { iterations: 0 } err 2.1e-5
+  ldlt n 14 bad 0 11.7 us
+f32 sinc n 8192 seed 9: 1.2 ms terms 14 Iterative { iterations: 0 } err 3.1e-5
+  ldlt n 14 bad 0 5.5 us
+f32 sinc n 8192 seed 10: 1.1 ms terms 14 Iterative { iterations: 0 } err 2.1e-5
+  ldlt n 13 bad 0 4.0 us
+f32 sinc n 8192 seed 11: 1.1 ms terms 13 Iterative { iterations: 0 } err 6.4e-5
+## f32 gauss 8192
+  ldlt n 7 bad 0 5.7 us
+f32 gauss n 8192 seed 0: 0.7 ms terms 7 Iterative { iterations: 0 } err 4.9e-5
+  ldlt n 7 bad 0 4.2 us
+f32 gauss n 8192 seed 1: 0.7 ms terms 7 Iterative { iterations: 1 } err 1.0e-4
+  ldlt n 7 bad 0 2.3 us
+f32 gauss n 8192 seed 2: 0.6 ms terms 7 Iterative { iterations: 0 } err 4.6e-5
+  ldlt n 8 bad 0 2.3 us
+f32 gauss n 8192 seed 3: 0.6 ms terms 8 Iterative { iterations: 0 } err 9.8e-5
+  ldlt n 7 bad 0 4.8 us
+f32 gauss n 8192 seed 4: 0.8 ms terms 7 Iterative { iterations: 1 } err 1.0e-4
+  ldlt n 8 bad 0 2.9 us
+f32 gauss n 8192 seed 5: 0.6 ms terms 8 Iterative { iterations: 0 } err 1.3e-4
+  ldlt n 7 bad 0 2.6 us
+f32 gauss n 8192 seed 6: 0.7 ms terms 7 Iterative { iterations: 0 } err 2.1e-4
+  ldlt n 7 bad 0 4.1 us
+f32 gauss n 8192 seed 7: 0.7 ms terms 7 Iterative { iterations: 0 } err 2.8e-5
+  ldlt n 7 bad 0 3.1 us
+f32 gauss n 8192 seed 8: 0.7 ms terms 7 Iterative { iterations: 1 } err 8.2e-5
+  ldlt n 8 bad 0 4.6 us
+f32 gauss n 8192 seed 9: 0.6 ms terms 8 Iterative { iterations: 0 } err 6.0e-5
+  ldlt n 7 bad 0 2.2 us
+f32 gauss n 8192 seed 10: 0.7 ms terms 7 Iterative { iterations: 1 } err 3.2e-5
+  ldlt n 7 bad 0 2.1 us
+f32 gauss n 8192 seed 11: 0.7 ms terms 7 Iterative { iterations: 1 } err 4.2e-5
+## f32 modes 8192
+  ldlt n 5 bad 0 6.0 us
+f32 modes n 8192 seed 0: 2.1 ms terms 5 Iterative { iterations: 1 } err 5.4e-3
+  ldlt n 5 bad 0 4.8 us
+f32 modes n 8192 seed 1: 0.8 ms terms 5 Iterative { iterations: 1 } err 5.8e-3
+  ldlt n 5 bad 0 3.6 us
+f32 modes n 8192 seed 2: 0.8 ms terms 5 Iterative { iterations: 1 } err 7.2e-3
+  ldlt n 5 bad 0 4.2 us
+f32 modes n 8192 seed 3: 0.8 ms terms 5 Iterative { iterations: 1 } err 5.1e-3
+  ldlt n 5 bad 0 5.4 us
+f32 modes n 8192 seed 4: 0.7 ms terms 5 Iterative { iterations: 1 } err 5.5e-3
+  ldlt n 5 bad 0 2.6 us
+f32 modes n 8192 seed 5: 0.7 ms terms 5 Iterative { iterations: 1 } err 6.4e-3
+  ldlt n 5 bad 0 2.8 us
+f32 modes n 8192 seed 6: 0.7 ms terms 5 Iterative { iterations: 1 } err 5.1e-3
+  ldlt n 5 bad 0 2.2 us
+f32 modes n 8192 seed 7: 0.7 ms terms 5 Iterative { iterations: 1 } err 5.7e-3
+  ldlt n 5 bad 0 7.3 us
+f32 modes n 8192 seed 8: 0.7 ms terms 5 Iterative { iterations: 1 } err 6.4e-3
+  ldlt n 5 bad 0 1.6 us
+f32 modes n 8192 seed 9: 0.7 ms terms 5 Iterative { iterations: 1 } err 6.1e-3
+  ldlt n 5 bad 0 5.4 us
+f32 modes n 8192 seed 10: 1.2 ms terms 5 Iterative { iterations: 1 } err 5.1e-3
+  ldlt n 5 bad 0 2.6 us
+f32 modes n 8192 seed 11: 0.8 ms terms 5 Iterative { iterations: 1 } err 6.0e-3
+## f32 sinc 16384
+  ldlt n 14 bad 0 11.5 us
+f32 sinc n 16384 seed 0: 5.9 ms terms 14 Iterative { iterations: 0 } err 8.6e-5
+  ldlt n 15 bad 0 21.9 us
+f32 sinc n 16384 seed 1: 3.3 ms terms 15 Iterative { iterations: 0 } err 3.3e-5
+  ldlt n 14 bad 0 12.9 us
+f32 sinc n 16384 seed 2: 2.4 ms terms 14 Iterative { iterations: 0 } err 7.5e-5
+  ldlt n 15 bad 0 14.1 us
+f32 sinc n 16384 seed 3: 14.2 ms terms 15 Iterative { iterations: 0 } err 7.1e-5
+  ldlt n 16 bad 0 10.0 us
+f32 sinc n 16384 seed 4: 7.9 ms terms 16 Iterative { iterations: 0 } err 2.8e-5
+  ldlt n 15 bad 0 5.5 us
+f32 sinc n 16384 seed 5: 2.5 ms terms 15 Iterative { iterations: 0 } err 7.2e-5
+  ldlt n 15 bad 0 3.9 us
+f32 sinc n 16384 seed 6: 2.5 ms terms 15 Iterative { iterations: 0 } err 4.6e-5
+  ldlt n 15 bad 0 3.8 us
+f32 sinc n 16384 seed 7: 2.5 ms terms 15 Iterative { iterations: 0 } err 6.0e-5
+  ldlt n 16 bad 0 4.2 us
+f32 sinc n 16384 seed 8: 2.4 ms terms 16 Iterative { iterations: 0 } err 3.4e-5
+  ldlt n 15 bad 0 3.7 us
+f32 sinc n 16384 seed 9: 2.5 ms terms 15 Iterative { iterations: 0 } err 4.1e-5
+  ldlt n 16 bad 0 3.8 us
+f32 sinc n 16384 seed 10: 2.3 ms terms 16 Iterative { iterations: 0 } err 5.1e-5
+  ldlt n 16 bad 0 3.9 us
+f32 sinc n 16384 seed 11: 2.3 ms terms 16 Iterative { iterations: 0 } err 4.5e-5
+## f32 gauss 16384
+  ldlt n 7 bad 0 6.9 us
+f32 gauss n 16384 seed 0: 1.6 ms terms 7 Iterative { iterations: 1 } err 1.4e-4
+  ldlt n 7 bad 0 3.6 us
+f32 gauss n 16384 seed 1: 1.5 ms terms 7 Iterative { iterations: 1 } err 8.0e-5
+  ldlt n 7 bad 0 4.1 us
+f32 gauss n 16384 seed 2: 1.5 ms terms 7 Iterative { iterations: 1 } err 7.2e-5
+  ldlt n 8 bad 0 2.8 us
+f32 gauss n 16384 seed 3: 1.2 ms terms 8 Iterative { iterations: 0 } err 1.2e-4
+  ldlt n 7 bad 0 2.5 us
+f32 gauss n 16384 seed 4: 1.3 ms terms 7 Iterative { iterations: 0 } err 1.2e-4
+  ldlt n 7 bad 0 2.8 us
+f32 gauss n 16384 seed 5: 1.3 ms terms 7 Iterative { iterations: 0 } err 8.0e-5
+  ldlt n 7 bad 0 3.2 us
+f32 gauss n 16384 seed 6: 1.3 ms terms 7 Iterative { iterations: 0 } err 3.4e-4
+  ldlt n 7 bad 0 6.8 us
+f32 gauss n 16384 seed 7: 1.3 ms terms 7 Iterative { iterations: 0 } err 9.7e-5
+  ldlt n 8 bad 0 5.1 us
+f32 gauss n 16384 seed 8: 1.4 ms terms 8 Iterative { iterations: 1 } err 8.5e-5
+  ldlt n 7 bad 0 2.4 us
+f32 gauss n 16384 seed 9: 1.5 ms terms 7 Iterative { iterations: 1 } err 7.9e-5
+  ldlt n 8 bad 0 3.8 us
+f32 gauss n 16384 seed 10: 1.4 ms terms 8 Iterative { iterations: 1 } err 7.2e-5
+  ldlt n 8 bad 0 2.2 us
+f32 gauss n 16384 seed 11: 1.4 ms terms 8 Iterative { iterations: 1 } err 1.4e-4
+## f32 modes 16384
+  ldlt n 5 bad 0 7.3 us
+f32 modes n 16384 seed 0: 1.6 ms terms 5 Iterative { iterations: 1 } err 5.0e-3
+  ldlt n 5 bad 0 2.9 us
+f32 modes n 16384 seed 1: 1.5 ms terms 5 Iterative { iterations: 1 } err 5.7e-3
+  ldlt n 5 bad 0 2.5 us
+f32 modes n 16384 seed 2: 1.5 ms terms 5 Iterative { iterations: 1 } err 5.2e-3
+  ldlt n 5 bad 0 2.1 us
+f32 modes n 16384 seed 3: 1.5 ms terms 5 Iterative { iterations: 1 } err 5.9e-3
+  ldlt n 5 bad 0 3.3 us
+f32 modes n 16384 seed 4: 1.5 ms terms 5 Iterative { iterations: 1 } err 5.9e-3
+  ldlt n 5 bad 0 1.9 us
+f32 modes n 16384 seed 5: 1.5 ms terms 5 Iterative { iterations: 1 } err 5.4e-3
+  ldlt n 5 bad 0 1.9 us
+f32 modes n 16384 seed 6: 1.5 ms terms 5 Iterative { iterations: 1 } err 5.1e-3
+  ldlt n 5 bad 0 1.8 us
+f32 modes n 16384 seed 7: 1.5 ms terms 5 Iterative { iterations: 1 } err 5.2e-3
+  ldlt n 5 bad 0 1.8 us
+f32 modes n 16384 seed 8: 1.5 ms terms 5 Iterative { iterations: 1 } err 6.9e-3
+  ldlt n 5 bad 0 2.7 us
+f32 modes n 16384 seed 9: 1.5 ms terms 5 Iterative { iterations: 1 } err 6.2e-3
+  ldlt n 5 bad 0 1.8 us
+f32 modes n 16384 seed 10: 1.5 ms terms 5 Iterative { iterations: 1 } err 5.2e-3
+  ldlt n 5 bad 0 1.6 us
+f32 modes n 16384 seed 11: 1.5 ms terms 5 Iterative { iterations: 1 } err 5.0e-3
+## f32 sinc 32768
+  ldlt n 17 bad 0 12.6 us
+f32 sinc n 32768 seed 0: 11.8 ms terms 17 Iterative { iterations: 1 } err 3.2e-5
+  ldlt n 16 bad 0 10.1 us
+f32 sinc n 32768 seed 1: 6.3 ms terms 16 Iterative { iterations: 1 } err 4.5e-5
+  ldlt n 16 bad 0 26.6 us
+f32 sinc n 32768 seed 2: 8.3 ms terms 16 Iterative { iterations: 1 } err 5.2e-5
+  ldlt n 17 bad 0 15.2 us
+f32 sinc n 32768 seed 3: 11.1 ms terms 17 Iterative { iterations: 1 } err 3.3e-5
+  ldlt n 16 bad 0 8.7 us
+f32 sinc n 32768 seed 4: 5.7 ms terms 16 Iterative { iterations: 1 } err 7.9e-5
+  ldlt n 16 bad 0 8.0 us
+f32 sinc n 32768 seed 5: 12.7 ms terms 16 Iterative { iterations: 1 } err 4.3e-5
+  ldlt n 17 bad 0 14.0 us
+f32 sinc n 32768 seed 6: 14.0 ms terms 17 Iterative { iterations: 1 } err 2.6e-5
+  ldlt n 17 bad 0 10.3 us
+f32 sinc n 32768 seed 7: 7.1 ms terms 17 Iterative { iterations: 1 } err 1.7e-5
+  ldlt n 17 bad 0 5.1 us
+f32 sinc n 32768 seed 8: 7.1 ms terms 17 Iterative { iterations: 1 } err 1.6e-5
+  ldlt n 15 bad 0 4.8 us
+f32 sinc n 32768 seed 9: 5.9 ms terms 15 Iterative { iterations: 1 } err 1.3e-4
+  ldlt n 17 bad 0 4.5 us
+f32 sinc n 32768 seed 10: 6.6 ms terms 17 Iterative { iterations: 1 } err 4.6e-5
+  ldlt n 16 bad 0 4.5 us
+f32 sinc n 32768 seed 11: 5.5 ms terms 16 Iterative { iterations: 1 } err 8.5e-5
+## f32 gauss 32768
+  ldlt n 7 bad 0 8.2 us
+f32 gauss n 32768 seed 0: 3.5 ms terms 7 Iterative { iterations: 1 } err 1.0e-4
+  ldlt n 7 bad 0 3.8 us
+f32 gauss n 32768 seed 1: 3.2 ms terms 7 Iterative { iterations: 1 } err 1.3e-4
+  ldlt n 7 bad 0 2.4 us
+f32 gauss n 32768 seed 2: 3.1 ms terms 7 Iterative { iterations: 1 } err 1.2e-4
+  ldlt n 8 bad 0 3.8 us
+f32 gauss n 32768 seed 3: 2.9 ms terms 8 Iterative { iterations: 1 } err 1.4e-4
+  ldlt n 8 bad 0 4.0 us
+f32 gauss n 32768 seed 4: 2.9 ms terms 8 Iterative { iterations: 1 } err 5.5e-4
+  ldlt n 7 bad 0 8.7 us
+f32 gauss n 32768 seed 5: 3.2 ms terms 7 Iterative { iterations: 1 } err 5.2e-4
+  ldlt n 7 bad 0 2.8 us
+f32 gauss n 32768 seed 6: 3.1 ms terms 7 Iterative { iterations: 1 } err 1.4e-4
+  ldlt n 7 bad 0 5.0 us
+f32 gauss n 32768 seed 7: 3.2 ms terms 7 Iterative { iterations: 1 } err 2.5e-4
+  ldlt n 7 bad 0 5.1 us
+f32 gauss n 32768 seed 8: 3.2 ms terms 7 Iterative { iterations: 1 } err 1.3e-4
+  ldlt n 7 bad 0 3.3 us
+f32 gauss n 32768 seed 9: 3.1 ms terms 7 Iterative { iterations: 1 } err 3.0e-4
+  ldlt n 8 bad 0 5.7 us
+f32 gauss n 32768 seed 10: 2.9 ms terms 8 Iterative { iterations: 1 } err 1.4e-4
+  ldlt n 8 bad 0 7.1 us
+f32 gauss n 32768 seed 11: 2.9 ms terms 8 Iterative { iterations: 1 } err 5.4e-4
+## f32 modes 32768
+  ldlt n 5 bad 0 9.3 us
+f32 modes n 32768 seed 0: 3.3 ms terms 5 Iterative { iterations: 1 } err 4.9e-3
+  ldlt n 5 bad 0 4.2 us
+f32 modes n 32768 seed 1: 3.1 ms terms 5 Iterative { iterations: 1 } err 1.1e-2
+  ldlt n 5 bad 0 5.1 us
+f32 modes n 32768 seed 2: 3.1 ms terms 5 Iterative { iterations: 1 } err 7.1e-3
+  ldlt n 5 bad 0 3.6 us
+f32 modes n 32768 seed 3: 3.1 ms terms 5 Iterative { iterations: 1 } err 7.8e-3
+  ldlt n 5 bad 0 3.8 us
+f32 modes n 32768 seed 4: 3.1 ms terms 5 Iterative { iterations: 1 } err 6.8e-3
+  ldlt n 5 bad 0 98.0 us
+f32 modes n 32768 seed 5: 3.9 ms terms 5 Iterative { iterations: 1 } err 7.3e-3
+  ldlt n 5 bad 0 4.4 us
+f32 modes n 32768 seed 6: 3.2 ms terms 5 Iterative { iterations: 1 } err 6.8e-3
+  ldlt n 5 bad 0 3.2 us
+f32 modes n 32768 seed 7: 3.1 ms terms 5 Iterative { iterations: 1 } err 7.2e-3
+  ldlt n 5 bad 0 2.1 us
+f32 modes n 32768 seed 8: 3.1 ms terms 5 Iterative { iterations: 1 } err 5.1e-3
+  ldlt n 5 bad 0 2.2 us
+f32 modes n 32768 seed 9: 3.1 ms terms 5 Iterative { iterations: 1 } err 7.7e-3
+  ldlt n 5 bad 0 6.4 us
+f32 modes n 32768 seed 10: 3.2 ms terms 5 Iterative { iterations: 1 } err 4.7e-3
+  ldlt n 5 bad 0 3.2 us
+f32 modes n 32768 seed 11: 3.2 ms terms 5 Iterative { iterations: 1 } err 1.3e-2
+## f32 sinc 65536
+  ldlt n 18 bad 0 16.0 us
+f32 sinc n 65536 seed 0: 22.5 ms terms 18 Iterative { iterations: 1 } err 2.0e-5
+  ldlt n 17 bad 0 7.5 us
+f32 sinc n 65536 seed 1: 14.8 ms terms 17 Iterative { iterations: 1 } err 7.5e-5
+  ldlt n 18 bad 0 46.2 us
+f32 sinc n 65536 seed 2: 15.5 ms terms 18 Iterative { iterations: 1 } err 6.2e-5
+  ldlt n 17 bad 0 19.5 us
+f32 sinc n 65536 seed 3: 13.4 ms terms 17 Iterative { iterations: 1 } err 8.8e-5
+  ldlt n 19 bad 0 8.0 us
+f32 sinc n 65536 seed 4: 15.1 ms terms 19 Iterative { iterations: 1 } err 6.0e-5
+  ldlt n 17 bad 0 6.8 us
+f32 sinc n 65536 seed 5: 15.4 ms terms 17 Iterative { iterations: 1 } err 6.0e-5
+  ldlt n 18 bad 0 6.9 us
+f32 sinc n 65536 seed 6: 16.6 ms terms 18 Iterative { iterations: 1 } err 3.0e-5
+  ldlt n 18 bad 0 7.4 us
+f32 sinc n 65536 seed 7: 15.9 ms terms 18 Iterative { iterations: 1 } err 5.9e-5
+  ldlt n 18 bad 0 6.5 us
+f32 sinc n 65536 seed 8: 15.5 ms terms 18 Iterative { iterations: 1 } err 4.2e-5
+  ldlt n 15 bad 0 5.3 us
+f32 sinc n 65536 seed 9: 12.3 ms terms 15 Iterative { iterations: 1 } err 2.3e-4
+  ldlt n 18 bad 0 8.4 us
+f32 sinc n 65536 seed 10: 14.3 ms terms 18 Iterative { iterations: 1 } err 6.6e-5
+  ldlt n 17 bad 0 6.7 us
+f32 sinc n 65536 seed 11: 15.5 ms terms 17 Iterative { iterations: 1 } err 5.0e-5
+## f32 gauss 65536
+  ldlt n 7 bad 0 7.9 us
+f32 gauss n 65536 seed 0: 6.7 ms terms 7 Iterative { iterations: 1 } err 1.7e-4
+  ldlt n 7 bad 0 5.6 us
+f32 gauss n 65536 seed 1: 6.9 ms terms 7 Iterative { iterations: 1 } err 2.5e-4
+  ldlt n 8 bad 0 6.8 us
+f32 gauss n 65536 seed 2: 6.1 ms terms 8 Iterative { iterations: 1 } err 1.9e-4
+  ldlt n 8 bad 0 5.4 us
+f32 gauss n 65536 seed 3: 6.0 ms terms 8 Iterative { iterations: 1 } err 3.3e-4
+  ldlt n 8 bad 0 13.1 us
+f32 gauss n 65536 seed 4: 6.0 ms terms 8 Iterative { iterations: 1 } err 1.4e-4
+  ldlt n 7 bad 0 6.7 us
+f32 gauss n 65536 seed 5: 6.5 ms terms 7 Iterative { iterations: 1 } err 2.5e-4
+  ldlt n 7 bad 0 4.1 us
+f32 gauss n 65536 seed 6: 6.7 ms terms 7 Iterative { iterations: 1 } err 3.5e-4
+  ldlt n 8 bad 0 4.5 us
+f32 gauss n 65536 seed 7: 6.3 ms terms 8 Iterative { iterations: 1 } err 1.3e-4
+  ldlt n 7 bad 0 4.5 us
+f32 gauss n 65536 seed 8: 6.8 ms terms 7 Iterative { iterations: 1 } err 1.5e-4
+  ldlt n 7 bad 0 3.3 us
+  ldlt n 8 bad 0 3.4 us
+f32 gauss n 65536 seed 9: 8.6 ms terms 7 Iterative { iterations: 1 } err 6.8e-4
+  ldlt n 8 bad 0 5.0 us
+f32 gauss n 65536 seed 10: 6.0 ms terms 8 Iterative { iterations: 1 } err 7.7e-4
+  ldlt n 7 bad 0 9.6 us
+f32 gauss n 65536 seed 11: 16.6 ms terms 7 Iterative { iterations: 1 } err 4.3e-4
+## f32 modes 65536
+  ldlt n 5 bad 0 10.0 us
+f32 modes n 65536 seed 0: 6.7 ms terms 5 Iterative { iterations: 1 } err 7.2e-3
+  ldlt n 5 bad 0 5.4 us
+f32 modes n 65536 seed 1: 6.4 ms terms 5 Iterative { iterations: 1 } err 5.2e-3
+  ldlt n 5 bad 0 3.7 us
+f32 modes n 65536 seed 2: 6.5 ms terms 5 Iterative { iterations: 1 } err 5.9e-3
+  ldlt n 5 bad 0 3.7 us
+f32 modes n 65536 seed 3: 6.5 ms terms 5 Iterative { iterations: 1 } err 1.6e-2
+  ldlt n 5 bad 0 4.2 us
+f32 modes n 65536 seed 4: 6.5 ms terms 5 Iterative { iterations: 1 } err 1.4e-2
+  ldlt n 5 bad 0 4.1 us
+f32 modes n 65536 seed 5: 6.5 ms terms 5 Iterative { iterations: 1 } err 9.9e-3
+  ldlt n 5 bad 0 7.3 us
+f32 modes n 65536 seed 6: 6.7 ms terms 5 Iterative { iterations: 1 } err 1.5e-2
+  ldlt n 5 bad 0 4.0 us
+f32 modes n 65536 seed 7: 6.5 ms terms 5 Iterative { iterations: 1 } err 9.4e-3
+  ldlt n 5 bad 0 3.7 us
+f32 modes n 65536 seed 8: 6.8 ms terms 5 Iterative { iterations: 1 } err 1.1e-2
+  ldlt n 5 bad 0 4.0 us
+f32 modes n 65536 seed 9: 6.5 ms terms 5 Iterative { iterations: 1 } err 1.4e-2
+  ldlt n 5 bad 0 4.0 us
+f32 modes n 65536 seed 10: 6.5 ms terms 5 Iterative { iterations: 1 } err 8.7e-3
+  ldlt n 5 bad 0 3.0 us
+f32 modes n 65536 seed 11: 6.5 ms terms 5 Iterative { iterations: 1 } err 1.7e-2
+
+######## scan_f64
+## f64 sinc 64
+
+thread 'main' (1099800) panicked at examples/p88.rs:31:14:
+called `Result::unwrap()` on an `Err` value: InvalidDimensions { n_samples: 64, window_len: 32, max_terms: 500 }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+## f64 gauss 64
+
+thread 'main' (1100056) panicked at examples/p88.rs:31:14:
+called `Result::unwrap()` on an `Err` value: InvalidDimensions { n_samples: 64, window_len: 32, max_terms: 500 }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+## f64 modes 64
+  ldlt n 5 bad 0 18.3 us
+f64 modes n 64 seed 0: 0.4 ms terms 5 Iterative { iterations: 0 } err 5.5e-3
+  ldlt n 5 bad 0 2.5 us
+f64 modes n 64 seed 1: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.3e-3
+  ldlt n 5 bad 0 1.9 us
+f64 modes n 64 seed 2: 0.0 ms terms 5 Iterative { iterations: 0 } err 4.8e-3
+  ldlt n 5 bad 0 1.7 us
+f64 modes n 64 seed 3: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.7e-3
+  ldlt n 5 bad 0 2.6 us
+f64 modes n 64 seed 4: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.1e-3
+  ldlt n 5 bad 0 1.6 us
+f64 modes n 64 seed 5: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.1e-3
+  ldlt n 5 bad 0 1.6 us
+f64 modes n 64 seed 6: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.8e-3
+  ldlt n 5 bad 0 1.5 us
+f64 modes n 64 seed 7: 0.0 ms terms 5 Iterative { iterations: 0 } err 6.7e-3
+  ldlt n 5 bad 0 1.4 us
+f64 modes n 64 seed 8: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.3e-3
+  ldlt n 5 bad 0 1.4 us
+f64 modes n 64 seed 9: 0.0 ms terms 5 Iterative { iterations: 0 } err 4.5e-3
+  ldlt n 5 bad 0 1.5 us
+f64 modes n 64 seed 10: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.6e-3
+  ldlt n 5 bad 0 1.2 us
+f64 modes n 64 seed 11: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.4e-3
+## f64 sinc 128
+
+thread 'main' (1100078) panicked at examples/p88.rs:31:14:
+called `Result::unwrap()` on an `Err` value: InvalidDimensions { n_samples: 128, window_len: 64, max_terms: 500 }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+## f64 gauss 128
+
+thread 'main' (1100087) panicked at examples/p88.rs:31:14:
+called `Result::unwrap()` on an `Err` value: InvalidDimensions { n_samples: 128, window_len: 64, max_terms: 500 }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+## f64 modes 128
+  ldlt n 5 bad 0 4.2 us
+f64 modes n 128 seed 0: 0.1 ms terms 5 Iterative { iterations: 0 } err 5.2e-3
+  ldlt n 5 bad 0 3.1 us
+f64 modes n 128 seed 1: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.1e-3
+  ldlt n 3 bad 0 1.7 us
+f64 modes n 128 seed 2: 0.0 ms terms 3 Iterative { iterations: 0 } err 8.4e-3
+  ldlt n 5 bad 0 2.0 us
+f64 modes n 128 seed 3: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.7e-3
+  ldlt n 3 bad 0 1.3 us
+f64 modes n 128 seed 4: 0.0 ms terms 3 Iterative { iterations: 0 } err 8.2e-3
+  ldlt n 5 bad 0 2.7 us
+f64 modes n 128 seed 5: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.1e-3
+  ldlt n 5 bad 0 1.5 us
+f64 modes n 128 seed 6: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.9e-3
+  ldlt n 5 bad 0 1.5 us
+f64 modes n 128 seed 7: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.0e-3
+  ldlt n 5 bad 0 1.4 us
+f64 modes n 128 seed 8: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.9e-3
+  ldlt n 5 bad 0 1.5 us
+f64 modes n 128 seed 9: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.0e-3
+  ldlt n 5 bad 0 1.4 us
+f64 modes n 128 seed 10: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.4e-3
+  ldlt n 5 bad 0 1.6 us
+f64 modes n 128 seed 11: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.4e-3
+## f64 sinc 256
+
+thread 'main' (1100106) panicked at examples/p88.rs:31:14:
+called `Result::unwrap()` on an `Err` value: InvalidDimensions { n_samples: 256, window_len: 128, max_terms: 500 }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+## f64 gauss 256
+
+thread 'main' (1100113) panicked at examples/p88.rs:31:14:
+called `Result::unwrap()` on an `Err` value: InvalidDimensions { n_samples: 256, window_len: 128, max_terms: 500 }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+## f64 modes 256
+  ldlt n 5 bad 0 8.0 us
+f64 modes n 256 seed 0: 0.1 ms terms 5 Iterative { iterations: 0 } err 5.9e-3
+  ldlt n 5 bad 0 2.2 us
+f64 modes n 256 seed 1: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.2e-3
+  ldlt n 5 bad 0 1.8 us
+f64 modes n 256 seed 2: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.7e-3
+  ldlt n 5 bad 0 1.8 us
+f64 modes n 256 seed 3: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.6e-3
+  ldlt n 5 bad 0 2.9 us
+f64 modes n 256 seed 4: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.6e-3
+  ldlt n 5 bad 0 1.7 us
+f64 modes n 256 seed 5: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.0e-3
+  ldlt n 5 bad 0 1.5 us
+f64 modes n 256 seed 6: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.9e-3
+  ldlt n 5 bad 0 1.2 us
+f64 modes n 256 seed 7: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.1e-3
+  ldlt n 5 bad 0 1.2 us
+f64 modes n 256 seed 8: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.5e-3
+  ldlt n 5 bad 0 1.8 us
+f64 modes n 256 seed 9: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.0e-3
+  ldlt n 5 bad 0 1.3 us
+f64 modes n 256 seed 10: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.8e-3
+  ldlt n 5 bad 0 1.4 us
+f64 modes n 256 seed 11: 0.0 ms terms 5 Iterative { iterations: 0 } err 5.7e-3
+## f64 sinc 500
+
+thread 'main' (1100132) panicked at examples/p88.rs:31:14:
+called `Result::unwrap()` on an `Err` value: InvalidDimensions { n_samples: 500, window_len: 250, max_terms: 500 }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+## f64 gauss 500
+
+thread 'main' (1100141) panicked at examples/p88.rs:31:14:
+called `Result::unwrap()` on an `Err` value: InvalidDimensions { n_samples: 500, window_len: 250, max_terms: 500 }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+## f64 modes 500
+  ldlt n 5 bad 0 6.8 us
+f64 modes n 500 seed 0: 0.1 ms terms 5 Iterative { iterations: 0 } err 5.1e-3
+  ldlt n 5 bad 0 2.2 us
+f64 modes n 500 seed 1: 0.1 ms terms 5 Iterative { iterations: 0 } err 4.9e-3
+  ldlt n 5 bad 0 2.0 us
+f64 modes n 500 seed 2: 0.1 ms terms 5 Iterative { iterations: 0 } err 5.5e-3
+  ldlt n 5 bad 0 1.7 us
+f64 modes n 500 seed 3: 0.1 ms terms 5 Iterative { iterations: 0 } err 5.5e-3
+  ldlt n 5 bad 0 2.8 us
+f64 modes n 500 seed 4: 0.1 ms terms 5 Iterative { iterations: 0 } err 5.0e-3
+  ldlt n 5 bad 0 1.6 us
+f64 modes n 500 seed 5: 0.1 ms terms 5 Iterative { iterations: 0 } err 5.2e-3
+  ldlt n 5 bad 0 1.3 us
+f64 modes n 500 seed 6: 0.1 ms terms 5 Iterative { iterations: 0 } err 5.7e-3
+  ldlt n 5 bad 0 1.4 us
+f64 modes n 500 seed 7: 0.1 ms terms 5 Iterative { iterations: 0 } err 5.2e-3
+  ldlt n 5 bad 0 1.5 us
+f64 modes n 500 seed 8: 0.1 ms terms 5 Iterative { iterations: 0 } err 5.2e-3
+  ldlt n 5 bad 0 1.4 us
+f64 modes n 500 seed 9: 0.1 ms terms 5 Iterative { iterations: 0 } err 5.3e-3
+  ldlt n 5 bad 0 1.5 us
+f64 modes n 500 seed 10: 0.1 ms terms 5 Iterative { iterations: 0 } err 5.3e-3
+  ldlt n 5 bad 0 1.4 us
+f64 modes n 500 seed 11: 0.1 ms terms 5 Iterative { iterations: 0 } err 5.3e-3
+## f64 sinc 1024
+  ldlt n 10 bad 0 6.3 us
+f64 sinc n 1024 seed 0: 0.2 ms terms 10 Iterative { iterations: 0 } err 8.1e-5
+  ldlt n 9 bad 0 2.8 us
+f64 sinc n 1024 seed 1: 0.1 ms terms 9 Iterative { iterations: 0 } err 7.5e-5
+  ldlt n 9 bad 0 2.3 us
+f64 sinc n 1024 seed 2: 0.1 ms terms 9 Iterative { iterations: 0 } err 7.0e-5
+  ldlt n 10 bad 0 2.5 us
+f64 sinc n 1024 seed 3: 0.2 ms terms 10 Iterative { iterations: 0 } err 1.7e-5
+  ldlt n 9 bad 0 2.1 us
+f64 sinc n 1024 seed 4: 0.1 ms terms 9 Iterative { iterations: 0 } err 6.2e-5
+  ldlt n 10 bad 0 2.5 us
+f64 sinc n 1024 seed 5: 0.1 ms terms 10 Iterative { iterations: 0 } err 7.2e-5
+  ldlt n 10 bad 0 2.2 us
+f64 sinc n 1024 seed 6: 0.1 ms terms 10 Iterative { iterations: 0 } err 5.2e-5
+  ldlt n 9 bad 0 2.1 us
+f64 sinc n 1024 seed 7: 0.1 ms terms 9 Iterative { iterations: 0 } err 6.3e-5
+  ldlt n 11 bad 0 2.8 us
+f64 sinc n 1024 seed 8: 0.1 ms terms 11 Iterative { iterations: 0 } err 1.5e-5
+  ldlt n 10 bad 0 8.6 us
+f64 sinc n 1024 seed 9: 0.2 ms terms 10 Iterative { iterations: 0 } err 1.6e-5
+  ldlt n 10 bad 0 2.5 us
+f64 sinc n 1024 seed 10: 0.2 ms terms 10 Iterative { iterations: 0 } err 1.9e-5
+  ldlt n 9 bad 0 2.2 us
+f64 sinc n 1024 seed 11: 0.1 ms terms 9 Iterative { iterations: 0 } err 7.6e-5
+## f64 gauss 1024
+  ldlt n 8 bad 0 5.5 us
+f64 gauss n 1024 seed 0: 0.2 ms terms 8 Iterative { iterations: 0 } err 9.0e-6
+  ldlt n 7 bad 0 2.4 us
+f64 gauss n 1024 seed 1: 0.1 ms terms 7 Iterative { iterations: 0 } err 1.9e-5
+  ldlt n 7 bad 0 3.5 us
+f64 gauss n 1024 seed 2: 0.1 ms terms 7 Iterative { iterations: 0 } err 1.8e-5
+  ldlt n 7 bad 0 2.0 us
+f64 gauss n 1024 seed 3: 0.1 ms terms 7 Iterative { iterations: 0 } err 1.7e-5
+  ldlt n 7 bad 0 1.8 us
+f64 gauss n 1024 seed 4: 0.1 ms terms 7 Iterative { iterations: 0 } err 1.5e-5
+  ldlt n 8 bad 0 2.3 us
+f64 gauss n 1024 seed 5: 0.1 ms terms 8 Iterative { iterations: 0 } err 1.1e-5
+  ldlt n 8 bad 0 2.2 us
+f64 gauss n 1024 seed 6: 0.1 ms terms 8 Iterative { iterations: 0 } err 1.7e-5
+  ldlt n 7 bad 0 2.0 us
+f64 gauss n 1024 seed 7: 0.1 ms terms 7 Iterative { iterations: 0 } err 1.8e-5
+  ldlt n 8 bad 0 2.0 us
+f64 gauss n 1024 seed 8: 0.1 ms terms 8 Iterative { iterations: 0 } err 9.7e-6
+  ldlt n 7 bad 0 1.8 us
+f64 gauss n 1024 seed 9: 0.1 ms terms 7 Iterative { iterations: 0 } err 1.7e-5
+  ldlt n 7 bad 0 2.0 us
+f64 gauss n 1024 seed 10: 0.1 ms terms 7 Iterative { iterations: 0 } err 2.4e-5
+  ldlt n 7 bad 0 1.8 us
+f64 gauss n 1024 seed 11: 0.1 ms terms 7 Iterative { iterations: 0 } err 2.1e-5
+## f64 modes 1024
+  ldlt n 5 bad 0 4.5 us
+f64 modes n 1024 seed 0: 0.2 ms terms 5 Iterative { iterations: 0 } err 5.1e-3
+  ldlt n 5 bad 0 2.0 us
+f64 modes n 1024 seed 1: 0.1 ms terms 5 Iterative { iterations: 0 } err 4.9e-3
+  ldlt n 5 bad 0 1.9 us
+f64 modes n 1024 seed 2: 0.1 ms terms 5 Iterative { iterations: 0 } err 5.4e-3
+  ldlt n 5 bad 0 1.7 us
+f64 modes n 1024 seed 3: 0.1 ms terms 5 Iterative { iterations: 0 } err 5.1e-3
+  ldlt n 5 bad 0 2.9 us
+f64 modes n 1024 seed 4: 0.1 ms terms 5 Iterative { iterations: 0 } err 5.5e-3
+  ldlt n 5 bad 0 1.6 us
+f64 modes n 1024 seed 5: 0.1 ms terms 5 Iterative { iterations: 0 } err 5.4e-3
+  ldlt n 5 bad 0 1.5 us
+f64 modes n 1024 seed 6: 0.1 ms terms 5 Iterative { iterations: 0 } err 5.2e-3
+  ldlt n 5 bad 0 1.6 us
+f64 modes n 1024 seed 7: 0.1 ms terms 5 Iterative { iterations: 0 } err 5.1e-3
+  ldlt n 5 bad 0 1.5 us
+f64 modes n 1024 seed 8: 0.1 ms terms 5 Iterative { iterations: 0 } err 5.1e-3
+  ldlt n 5 bad 0 1.5 us
+f64 modes n 1024 seed 9: 0.1 ms terms 5 Iterative { iterations: 0 } err 4.9e-3
+  ldlt n 5 bad 0 1.5 us
+f64 modes n 1024 seed 10: 0.1 ms terms 5 Iterative { iterations: 0 } err 5.2e-3
+  ldlt n 5 bad 0 1.4 us
+f64 modes n 1024 seed 11: 0.1 ms terms 5 Iterative { iterations: 0 } err 5.4e-3
+## f64 sinc 2048
+  ldlt n 12 bad 0 5.8 us
+f64 sinc n 2048 seed 0: 0.4 ms terms 12 Iterative { iterations: 0 } err 4.3e-5
+  ldlt n 11 bad 0 3.5 us
+f64 sinc n 2048 seed 1: 0.3 ms terms 11 Iterative { iterations: 0 } err 3.0e-5
+  ldlt n 10 bad 0 2.6 us
+f64 sinc n 2048 seed 2: 0.3 ms terms 10 Iterative { iterations: 0 } err 9.5e-5
+  ldlt n 12 bad 0 4.2 us
+f64 sinc n 2048 seed 3: 0.3 ms terms 12 Iterative { iterations: 0 } err 1.9e-5
+  ldlt n 12 bad 0 2.8 us
+f64 sinc n 2048 seed 4: 0.3 ms terms 12 Iterative { iterations: 0 } err 2.1e-5
+  ldlt n 11 bad 0 2.6 us
+f64 sinc n 2048 seed 5: 0.3 ms terms 11 Iterative { iterations: 0 } err 5.0e-5
+  ldlt n 11 bad 0 2.5 us
+f64 sinc n 2048 seed 6: 0.3 ms terms 11 Iterative { iterations: 0 } err 6.7e-5
+  ldlt n 11 bad 0 3.0 us
+f64 sinc n 2048 seed 7: 0.3 ms terms 11 Iterative { iterations: 0 } err 2.4e-5
+  ldlt n 12 bad 0 2.8 us
+f64 sinc n 2048 seed 8: 0.3 ms terms 12 Iterative { iterations: 0 } err 2.0e-5
+  ldlt n 11 bad 0 4.7 us
+f64 sinc n 2048 seed 9: 0.3 ms terms 11 Iterative { iterations: 0 } err 3.4e-5
+  ldlt n 11 bad 0 2.6 us
+f64 sinc n 2048 seed 10: 0.3 ms terms 11 Iterative { iterations: 0 } err 8.9e-5
+  ldlt n 11 bad 0 2.6 us
+f64 sinc n 2048 seed 11: 0.3 ms terms 11 Iterative { iterations: 0 } err 3.3e-5
+## f64 gauss 2048
+  ldlt n 8 bad 0 45.2 us
+f64 gauss n 2048 seed 0: 0.8 ms terms 8 Iterative { iterations: 0 } err 2.1e-5
+  ldlt n 7 bad 0 3.3 us
+f64 gauss n 2048 seed 1: 0.2 ms terms 7 Iterative { iterations: 0 } err 2.0e-5
+  ldlt n 7 bad 0 3.1 us
+f64 gauss n 2048 seed 2: 0.2 ms terms 7 Iterative { iterations: 0 } err 1.3e-5
+  ldlt n 8 bad 0 2.2 us
+f64 gauss n 2048 seed 3: 0.2 ms terms 8 Iterative { iterations: 0 } err 1.5e-5
+  ldlt n 8 bad 0 2.0 us
+f64 gauss n 2048 seed 4: 0.2 ms terms 8 Iterative { iterations: 0 } err 1.8e-5
+  ldlt n 7 bad 0 1.7 us
+f64 gauss n 2048 seed 5: 0.2 ms terms 7 Iterative { iterations: 0 } err 2.5e-5
+  ldlt n 7 bad 0 1.6 us
+f64 gauss n 2048 seed 6: 0.2 ms terms 7 Iterative { iterations: 0 } err 2.1e-5
+  ldlt n 7 bad 0 1.6 us
+f64 gauss n 2048 seed 7: 0.2 ms terms 7 Iterative { iterations: 0 } err 2.7e-5
+  ldlt n 8 bad 0 1.8 us
+f64 gauss n 2048 seed 8: 0.2 ms terms 8 Iterative { iterations: 0 } err 1.7e-5
+  ldlt n 7 bad 0 1.8 us
+f64 gauss n 2048 seed 9: 0.2 ms terms 7 Iterative { iterations: 0 } err 4.1e-5
+  ldlt n 7 bad 0 1.8 us
+f64 gauss n 2048 seed 10: 0.2 ms terms 7 Iterative { iterations: 0 } err 2.1e-5
+  ldlt n 7 bad 0 1.9 us
+f64 gauss n 2048 seed 11: 0.2 ms terms 7 Iterative { iterations: 0 } err 3.1e-5
+## f64 modes 2048
+  ldlt n 5 bad 0 25.6 us
+f64 modes n 2048 seed 0: 0.6 ms terms 5 Iterative { iterations: 0 } err 4.9e-3
+  ldlt n 5 bad 0 2.2 us
+f64 modes n 2048 seed 1: 0.2 ms terms 5 Iterative { iterations: 0 } err 5.0e-3
+  ldlt n 5 bad 0 1.9 us
+f64 modes n 2048 seed 2: 0.2 ms terms 5 Iterative { iterations: 0 } err 5.0e-3
+  ldlt n 5 bad 0 1.7 us
+f64 modes n 2048 seed 3: 0.2 ms terms 5 Iterative { iterations: 0 } err 4.9e-3
+  ldlt n 5 bad 0 2.7 us
+f64 modes n 2048 seed 4: 0.2 ms terms 5 Iterative { iterations: 0 } err 5.0e-3
+  ldlt n 5 bad 0 1.6 us
+f64 modes n 2048 seed 5: 0.2 ms terms 5 Iterative { iterations: 0 } err 5.1e-3
+  ldlt n 5 bad 0 1.6 us
+f64 modes n 2048 seed 6: 0.2 ms terms 5 Iterative { iterations: 0 } err 5.2e-3
+  ldlt n 5 bad 0 1.7 us
+f64 modes n 2048 seed 7: 0.2 ms terms 5 Iterative { iterations: 0 } err 4.9e-3
+  ldlt n 5 bad 0 1.6 us
+f64 modes n 2048 seed 8: 0.2 ms terms 5 Iterative { iterations: 0 } err 4.9e-3
+  ldlt n 5 bad 0 1.5 us
+f64 modes n 2048 seed 9: 0.2 ms terms 5 Iterative { iterations: 0 } err 5.0e-3
+  ldlt n 5 bad 0 1.6 us
+f64 modes n 2048 seed 10: 0.2 ms terms 5 Iterative { iterations: 0 } err 5.0e-3
+  ldlt n 5 bad 0 3.7 us
+f64 modes n 2048 seed 11: 0.3 ms terms 5 Iterative { iterations: 0 } err 5.0e-3
+## f64 sinc 4096
+  ldlt n 13 bad 0 13.2 us
+f64 sinc n 4096 seed 0: 0.8 ms terms 13 Iterative { iterations: 0 } err 4.1e-5
+  ldlt n 12 bad 0 4.6 us
+f64 sinc n 4096 seed 1: 0.7 ms terms 12 Iterative { iterations: 0 } err 3.8e-5
+  ldlt n 12 bad 0 4.6 us
+f64 sinc n 4096 seed 2: 0.7 ms terms 12 Iterative { iterations: 0 } err 3.8e-5
+  ldlt n 13 bad 0 4.3 us
+f64 sinc n 4096 seed 3: 0.7 ms terms 13 Iterative { iterations: 0 } err 4.5e-5
+  ldlt n 12 bad 0 2.8 us
+f64 sinc n 4096 seed 4: 0.6 ms terms 12 Iterative { iterations: 0 } err 1.0e-4
+  ldlt n 13 bad 0 6.0 us
+f64 sinc n 4096 seed 5: 0.8 ms terms 13 Iterative { iterations: 0 } err 1.4e-5
+  ldlt n 12 bad 0 8.2 us
+f64 sinc n 4096 seed 6: 0.8 ms terms 12 Iterative { iterations: 0 } err 4.4e-5
+  ldlt n 13 bad 0 4.0 us
+f64 sinc n 4096 seed 7: 0.8 ms terms 13 Iterative { iterations: 0 } err 1.5e-5
+  ldlt n 12 bad 0 3.8 us
+f64 sinc n 4096 seed 8: 0.7 ms terms 12 Iterative { iterations: 0 } err 3.8e-5
+  ldlt n 12 bad 0 3.0 us
+f64 sinc n 4096 seed 9: 0.7 ms terms 12 Iterative { iterations: 0 } err 4.2e-5
+  ldlt n 12 bad 0 3.1 us
+f64 sinc n 4096 seed 10: 0.7 ms terms 12 Iterative { iterations: 0 } err 4.3e-5
+  ldlt n 12 bad 0 3.0 us
+f64 sinc n 4096 seed 11: 0.7 ms terms 12 Iterative { iterations: 0 } err 5.4e-5
+## f64 gauss 4096
+  ldlt n 8 bad 0 5.2 us
+f64 gauss n 4096 seed 0: 0.5 ms terms 8 Iterative { iterations: 0 } err 2.4e-5
+  ldlt n 7 bad 0 4.1 us
+f64 gauss n 4096 seed 1: 0.5 ms terms 7 Iterative { iterations: 0 } err 5.3e-5
+  ldlt n 6 bad 0 2.5 us
+f64 gauss n 4096 seed 2: 0.4 ms terms 6 Iterative { iterations: 0 } err 2.0e-4
+  ldlt n 8 bad 0 2.5 us
+f64 gauss n 4096 seed 3: 0.4 ms terms 8 Iterative { iterations: 0 } err 2.1e-5
+  ldlt n 7 bad 0 2.2 us
+f64 gauss n 4096 seed 4: 0.4 ms terms 7 Iterative { iterations: 0 } err 1.8e-4
+  ldlt n 7 bad 0 2.0 us
+f64 gauss n 4096 seed 5: 0.4 ms terms 7 Iterative { iterations: 0 } err 3.2e-5
+  ldlt n 7 bad 0 2.4 us
+f64 gauss n 4096 seed 6: 0.4 ms terms 7 Iterative { iterations: 0 } err 2.5e-5
+  ldlt n 7 bad 0 4.1 us
+f64 gauss n 4096 seed 7: 0.5 ms terms 7 Iterative { iterations: 0 } err 4.3e-5
+  ldlt n 7 bad 0 2.2 us
+f64 gauss n 4096 seed 8: 0.4 ms terms 7 Iterative { iterations: 0 } err 4.3e-5
+  ldlt n 7 bad 0 2.0 us
+f64 gauss n 4096 seed 9: 0.4 ms terms 7 Iterative { iterations: 0 } err 2.6e-5
+  ldlt n 7 bad 0 1.7 us
+f64 gauss n 4096 seed 10: 0.4 ms terms 7 Iterative { iterations: 0 } err 2.8e-5
+  ldlt n 7 bad 0 1.7 us
+f64 gauss n 4096 seed 11: 0.4 ms terms 7 Iterative { iterations: 0 } err 2.9e-5
+## f64 modes 4096
+  ldlt n 5 bad 0 5.2 us
+f64 modes n 4096 seed 0: 0.5 ms terms 5 Iterative { iterations: 0 } err 5.2e-3
+  ldlt n 5 bad 0 2.6 us
+f64 modes n 4096 seed 1: 0.5 ms terms 5 Iterative { iterations: 0 } err 5.0e-3
+  ldlt n 5 bad 0 2.0 us
+f64 modes n 4096 seed 2: 0.5 ms terms 5 Iterative { iterations: 0 } err 4.9e-3
+  ldlt n 5 bad 0 1.8 us
+f64 modes n 4096 seed 3: 0.5 ms terms 5 Iterative { iterations: 0 } err 5.1e-3
+  ldlt n 5 bad 0 3.9 us
+f64 modes n 4096 seed 4: 0.5 ms terms 5 Iterative { iterations: 0 } err 5.1e-3
+  ldlt n 5 bad 0 1.8 us
+f64 modes n 4096 seed 5: 0.5 ms terms 5 Iterative { iterations: 0 } err 5.0e-3
+  ldlt n 5 bad 0 1.6 us
+f64 modes n 4096 seed 6: 0.4 ms terms 5 Iterative { iterations: 0 } err 5.0e-3
+  ldlt n 5 bad 0 1.5 us
+f64 modes n 4096 seed 7: 0.4 ms terms 5 Iterative { iterations: 0 } err 5.0e-3
+  ldlt n 5 bad 0 1.5 us
+f64 modes n 4096 seed 8: 0.4 ms terms 5 Iterative { iterations: 0 } err 4.9e-3
+  ldlt n 5 bad 0 1.5 us
+f64 modes n 4096 seed 9: 0.4 ms terms 5 Iterative { iterations: 0 } err 5.0e-3
+  ldlt n 5 bad 0 1.5 us
+f64 modes n 4096 seed 10: 0.4 ms terms 5 Iterative { iterations: 0 } err 4.9e-3
+  ldlt n 5 bad 0 1.4 us
+f64 modes n 4096 seed 11: 0.4 ms terms 5 Iterative { iterations: 0 } err 5.1e-3
+## f64 sinc 8192
+  ldlt n 14 bad 0 6.8 us
+f64 sinc n 8192 seed 0: 1.8 ms terms 14 Iterative { iterations: 0 } err 1.9e-5
+  ldlt n 13 bad 0 7.8 us
+f64 sinc n 8192 seed 1: 1.6 ms terms 13 Iterative { iterations: 0 } err 6.8e-5
+  ldlt n 14 bad 0 8.5 us
+f64 sinc n 8192 seed 2: 1.8 ms terms 14 Iterative { iterations: 0 } err 2.1e-5
+  ldlt n 15 bad 0 7.8 us
+f64 sinc n 8192 seed 3: 1.7 ms terms 15 Iterative { iterations: 0 } err 1.8e-5
+  ldlt n 13 bad 0 6.3 us
+f64 sinc n 8192 seed 4: 1.7 ms terms 13 Iterative { iterations: 0 } err 7.1e-5
+  ldlt n 15 bad 0 7.6 us
+f64 sinc n 8192 seed 5: 1.7 ms terms 15 Iterative { iterations: 0 } err 1.2e-5
+  ldlt n 14 bad 0 4.0 us
+f64 sinc n 8192 seed 6: 1.8 ms terms 14 Iterative { iterations: 0 } err 2.5e-5
+  ldlt n 13 bad 0 3.5 us
+f64 sinc n 8192 seed 7: 1.6 ms terms 13 Iterative { iterations: 0 } err 5.5e-5
+  ldlt n 14 bad 0 4.3 us
+f64 sinc n 8192 seed 8: 1.8 ms terms 14 Iterative { iterations: 0 } err 2.4e-5
+  ldlt n 14 bad 0 7.2 us
+f64 sinc n 8192 seed 9: 1.9 ms terms 14 Iterative { iterations: 0 } err 3.2e-5
+  ldlt n 14 bad 0 7.1 us
+f64 sinc n 8192 seed 10: 1.8 ms terms 14 Iterative { iterations: 0 } err 2.0e-5
+  ldlt n 13 bad 0 5.4 us
+f64 sinc n 8192 seed 11: 1.6 ms terms 13 Iterative { iterations: 0 } err 6.3e-5
+## f64 gauss 8192
+  ldlt n 7 bad 0 5.4 us
+f64 gauss n 8192 seed 0: 1.0 ms terms 7 Iterative { iterations: 0 } err 2.5e-5
+  ldlt n 7 bad 0 7.2 us
+f64 gauss n 8192 seed 1: 0.9 ms terms 7 Iterative { iterations: 0 } err 3.7e-5
+  ldlt n 7 bad 0 4.3 us
+f64 gauss n 8192 seed 2: 1.0 ms terms 7 Iterative { iterations: 0 } err 2.9e-5
+  ldlt n 8 bad 0 10.8 us
+f64 gauss n 8192 seed 3: 14.0 ms terms 8 Iterative { iterations: 0 } err 2.4e-5
+  ldlt n 7 bad 0 5.8 us
+f64 gauss n 8192 seed 4: 7.4 ms terms 7 Iterative { iterations: 0 } err 3.0e-5
+  ldlt n 8 bad 0 5.7 us
+f64 gauss n 8192 seed 5: 1.7 ms terms 8 Iterative { iterations: 0 } err 2.3e-5
+  ldlt n 7 bad 0 2.5 us
+f64 gauss n 8192 seed 6: 0.9 ms terms 7 Iterative { iterations: 0 } err 2.7e-5
+  ldlt n 7 bad 0 2.0 us
+f64 gauss n 8192 seed 7: 0.9 ms terms 7 Iterative { iterations: 0 } err 2.8e-5
+  ldlt n 7 bad 0 2.7 us
+f64 gauss n 8192 seed 8: 0.9 ms terms 7 Iterative { iterations: 0 } err 1.4e-5
+  ldlt n 8 bad 0 2.6 us
+f64 gauss n 8192 seed 9: 0.9 ms terms 8 Iterative { iterations: 0 } err 3.8e-5
+  ldlt n 7 bad 0 6.2 us
+f64 gauss n 8192 seed 10: 18.3 ms terms 7 Iterative { iterations: 0 } err 3.0e-5
+  ldlt n 7 bad 0 4.0 us
+f64 gauss n 8192 seed 11: 1.4 ms terms 7 Iterative { iterations: 0 } err 2.6e-5
+## f64 modes 8192
+  ldlt n 5 bad 0 32.4 us
+f64 modes n 8192 seed 0: 2.0 ms terms 5 Iterative { iterations: 0 } err 4.8e-3
+  ldlt n 5 bad 0 3.5 us
+f64 modes n 8192 seed 1: 1.0 ms terms 5 Iterative { iterations: 0 } err 4.9e-3
+  ldlt n 5 bad 0 2.2 us
+f64 modes n 8192 seed 2: 1.0 ms terms 5 Iterative { iterations: 0 } err 4.9e-3
+  ldlt n 5 bad 0 1.7 us
+f64 modes n 8192 seed 3: 0.9 ms terms 5 Iterative { iterations: 0 } err 5.0e-3
+  ldlt n 5 bad 0 2.6 us
+f64 modes n 8192 seed 4: 0.9 ms terms 5 Iterative { iterations: 0 } err 5.0e-3
+  ldlt n 5 bad 0 1.6 us
+f64 modes n 8192 seed 5: 0.9 ms terms 5 Iterative { iterations: 0 } err 4.8e-3
+  ldlt n 5 bad 0 1.5 us
+f64 modes n 8192 seed 6: 0.9 ms terms 5 Iterative { iterations: 0 } err 5.0e-3
+  ldlt n 5 bad 0 1.5 us
+f64 modes n 8192 seed 7: 0.9 ms terms 5 Iterative { iterations: 0 } err 4.9e-3
+  ldlt n 5 bad 0 1.6 us
+f64 modes n 8192 seed 8: 0.9 ms terms 5 Iterative { iterations: 0 } err 5.0e-3
+  ldlt n 5 bad 0 1.5 us
+f64 modes n 8192 seed 9: 0.9 ms terms 5 Iterative { iterations: 0 } err 4.8e-3
+  ldlt n 5 bad 0 1.5 us
+f64 modes n 8192 seed 10: 0.9 ms terms 5 Iterative { iterations: 0 } err 4.8e-3
+  ldlt n 5 bad 0 1.5 us
+f64 modes n 8192 seed 11: 0.9 ms terms 5 Iterative { iterations: 0 } err 5.0e-3
+## f64 sinc 16384
+  ldlt n 14 bad 0 8.8 us
+f64 sinc n 16384 seed 0: 3.9 ms terms 14 Iterative { iterations: 0 } err 8.5e-5
+  ldlt n 15 bad 0 11.5 us
+f64 sinc n 16384 seed 1: 4.1 ms terms 15 Iterative { iterations: 0 } err 3.3e-5
+  ldlt n 14 bad 0 8.0 us
+f64 sinc n 16384 seed 2: 3.7 ms terms 14 Iterative { iterations: 0 } err 8.8e-5
+  ldlt n 15 bad 0 5.7 us
+f64 sinc n 16384 seed 3: 3.5 ms terms 15 Iterative { iterations: 0 } err 6.9e-5
+  ldlt n 16 bad 0 26.7 us
+f64 sinc n 16384 seed 4: 6.1 ms terms 16 Iterative { iterations: 0 } err 1.9e-5
+  ldlt n 15 bad 0 6.8 us
+f64 sinc n 16384 seed 5: 8.4 ms terms 15 Iterative { iterations: 0 } err 4.5e-5
+  ldlt n 15 bad 0 14.8 us
+f64 sinc n 16384 seed 6: 12.1 ms terms 15 Iterative { iterations: 0 } err 3.3e-5
+  ldlt n 15 bad 0 5.9 us
+f64 sinc n 16384 seed 7: 4.0 ms terms 15 Iterative { iterations: 0 } err 4.2e-5
+  ldlt n 16 bad 0 6.8 us
+f64 sinc n 16384 seed 8: 3.8 ms terms 16 Iterative { iterations: 0 } err 2.3e-5
+  ldlt n 15 bad 0 6.6 us
+f64 sinc n 16384 seed 9: 25.4 ms terms 15 Iterative { iterations: 0 } err 3.9e-5
+  ldlt n 16 bad 0 8.4 us
+f64 sinc n 16384 seed 10: 4.0 ms terms 16 Iterative { iterations: 0 } err 5.3e-5
+  ldlt n 16 bad 0 6.9 us
+f64 sinc n 16384 seed 11: 3.8 ms terms 16 Iterative { iterations: 0 } err 4.7e-5
+## f64 gauss 16384
+  ldlt n 7 bad 0 8.3 us
+f64 gauss n 16384 seed 0: 2.1 ms terms 7 Iterative { iterations: 0 } err 2.7e-5
+  ldlt n 7 bad 0 2.8 us
+f64 gauss n 16384 seed 1: 1.9 ms terms 7 Iterative { iterations: 0 } err 3.1e-5
+  ldlt n 7 bad 0 2.7 us
+f64 gauss n 16384 seed 2: 1.9 ms terms 7 Iterative { iterations: 0 } err 2.5e-5
+  ldlt n 8 bad 0 4.2 us
+f64 gauss n 16384 seed 3: 1.8 ms terms 8 Iterative { iterations: 0 } err 2.6e-5
+  ldlt n 7 bad 0 3.5 us
+f64 gauss n 16384 seed 4: 1.9 ms terms 7 Iterative { iterations: 0 } err 3.4e-5
+  ldlt n 7 bad 0 3.7 us
+f64 gauss n 16384 seed 5: 1.9 ms terms 7 Iterative { iterations: 0 } err 3.2e-5
+  ldlt n 7 bad 0 3.8 us
+f64 gauss n 16384 seed 6: 2.0 ms terms 7 Iterative { iterations: 0 } err 3.7e-5
+  ldlt n 7 bad 0 3.0 us
+f64 gauss n 16384 seed 7: 1.9 ms terms 7 Iterative { iterations: 0 } err 2.4e-5
+  ldlt n 8 bad 0 4.0 us
+f64 gauss n 16384 seed 8: 2.7 ms terms 8 Iterative { iterations: 0 } err 3.1e-5
+  ldlt n 7 bad 0 2.6 us
+f64 gauss n 16384 seed 9: 1.9 ms terms 7 Iterative { iterations: 0 } err 3.1e-5
+  ldlt n 8 bad 0 3.3 us
+f64 gauss n 16384 seed 10: 1.8 ms terms 8 Iterative { iterations: 0 } err 2.6e-5
+  ldlt n 8 bad 0 2.2 us
+f64 gauss n 16384 seed 11: 1.8 ms terms 8 Iterative { iterations: 0 } err 2.1e-5
+## f64 modes 16384
+  ldlt n 5 bad 0 7.2 us
+f64 modes n 16384 seed 0: 2.2 ms terms 5 Iterative { iterations: 0 } err 4.8e-3
+  ldlt n 5 bad 0 4.4 us
+f64 modes n 16384 seed 1: 2.0 ms terms 5 Iterative { iterations: 0 } err 4.8e-3
+  ldlt n 5 bad 0 3.5 us
+f64 modes n 16384 seed 2: 2.0 ms terms 5 Iterative { iterations: 0 } err 4.8e-3
+  ldlt n 5 bad 0 3.0 us
+f64 modes n 16384 seed 3: 2.0 ms terms 5 Iterative { iterations: 0 } err 4.8e-3
+  ldlt n 5 bad 0 17.0 us
+f64 modes n 16384 seed 4: 2.8 ms terms 5 Iterative { iterations: 0 } err 4.9e-3
+  ldlt n 5 bad 0 8.8 us
+f64 modes n 16384 seed 5: 5.2 ms terms 5 Iterative { iterations: 0 } err 4.8e-3
+  ldlt n 5 bad 0 4.3 us
+f64 modes n 16384 seed 6: 2.1 ms terms 5 Iterative { iterations: 0 } err 4.8e-3
+  ldlt n 5 bad 0 2.5 us
+f64 modes n 16384 seed 7: 2.0 ms terms 5 Iterative { iterations: 0 } err 4.8e-3
+  ldlt n 5 bad 0 7.5 us
+f64 modes n 16384 seed 8: 2.5 ms terms 5 Iterative { iterations: 0 } err 4.8e-3
+  ldlt n 5 bad 0 6.1 us
+f64 modes n 16384 seed 9: 2.1 ms terms 5 Iterative { iterations: 0 } err 4.8e-3
+  ldlt n 5 bad 0 8.1 us
+f64 modes n 16384 seed 10: 2.9 ms terms 5 Iterative { iterations: 0 } err 4.9e-3
+  ldlt n 5 bad 0 8.5 us
+f64 modes n 16384 seed 11: 5.1 ms terms 5 Iterative { iterations: 0 } err 5.0e-3
+## f64 sinc 32768
+  ldlt n 17 bad 0 20.8 us
+f64 sinc n 32768 seed 0: 14.2 ms terms 17 Iterative { iterations: 0 } err 3.1e-5
+  ldlt n 16 bad 0 21.7 us
+f64 sinc n 32768 seed 1: 18.8 ms terms 16 Iterative { iterations: 0 } err 4.6e-5
+  ldlt n 16 bad 0 8.8 us
+f64 sinc n 32768 seed 2: 10.2 ms terms 16 Iterative { iterations: 0 } err 4.9e-5
+  ldlt n 17 bad 0 10.0 us
+f64 sinc n 32768 seed 3: 10.7 ms terms 17 Iterative { iterations: 0 } err 3.4e-5
+  ldlt n 16 bad 0 8.5 us
+f64 sinc n 32768 seed 4: 9.1 ms terms 16 Iterative { iterations: 0 } err 7.8e-5
+  ldlt n 16 bad 0 7.9 us
+f64 sinc n 32768 seed 5: 10.1 ms terms 16 Iterative { iterations: 0 } err 4.3e-5
+  ldlt n 17 bad 0 7.2 us
+f64 sinc n 32768 seed 6: 11.1 ms terms 17 Iterative { iterations: 0 } err 2.6e-5
+  ldlt n 17 bad 0 8.1 us
+f64 sinc n 32768 seed 7: 11.2 ms terms 17 Iterative { iterations: 0 } err 1.7e-5
+  ldlt n 17 bad 0 9.2 us
+f64 sinc n 32768 seed 8: 14.0 ms terms 17 Iterative { iterations: 0 } err 1.8e-5
+  ldlt n 15 bad 0 7.3 us
+f64 sinc n 32768 seed 9: 9.7 ms terms 15 Iterative { iterations: 0 } err 1.3e-4
+  ldlt n 17 bad 0 6.2 us
+f64 sinc n 32768 seed 10: 10.1 ms terms 17 Iterative { iterations: 0 } err 4.6e-5
+  ldlt n 16 bad 0 6.1 us
+f64 sinc n 32768 seed 11: 9.0 ms terms 16 Iterative { iterations: 0 } err 8.5e-5
+## f64 gauss 32768
+  ldlt n 7 bad 0 7.6 us
+f64 gauss n 32768 seed 0: 4.7 ms terms 7 Iterative { iterations: 0 } err 3.6e-5
+  ldlt n 7 bad 0 10.0 us
+f64 gauss n 32768 seed 1: 4.5 ms terms 7 Iterative { iterations: 0 } err 2.4e-5
+  ldlt n 7 bad 0 3.6 us
+f64 gauss n 32768 seed 2: 4.4 ms terms 7 Iterative { iterations: 0 } err 2.5e-5
+  ldlt n 8 bad 0 3.5 us
+f64 gauss n 32768 seed 3: 4.2 ms terms 8 Iterative { iterations: 0 } err 2.9e-5
+  ldlt n 8 bad 0 3.9 us
+f64 gauss n 32768 seed 4: 4.1 ms terms 8 Iterative { iterations: 0 } err 2.7e-5
+  ldlt n 7 bad 0 2.1 us
+f64 gauss n 32768 seed 5: 4.4 ms terms 7 Iterative { iterations: 0 } err 2.8e-5
+  ldlt n 7 bad 0 2.0 us
+f64 gauss n 32768 seed 6: 4.4 ms terms 7 Iterative { iterations: 0 } err 2.8e-5
+  ldlt n 7 bad 0 1.9 us
+f64 gauss n 32768 seed 7: 4.4 ms terms 7 Iterative { iterations: 0 } err 3.1e-5
+  ldlt n 7 bad 0 3.2 us
+f64 gauss n 32768 seed 8: 4.5 ms terms 7 Iterative { iterations: 0 } err 2.6e-5
+  ldlt n 7 bad 0 6.3 us
+f64 gauss n 32768 seed 9: 4.5 ms terms 7 Iterative { iterations: 0 } err 4.5e-5
+  ldlt n 8 bad 0 3.3 us
+f64 gauss n 32768 seed 10: 4.2 ms terms 8 Iterative { iterations: 0 } err 2.7e-5
+  ldlt n 8 bad 0 3.7 us
+f64 gauss n 32768 seed 11: 4.2 ms terms 8 Iterative { iterations: 0 } err 2.2e-5
+## f64 modes 32768
+  ldlt n 5 bad 0 7.4 us
+f64 modes n 32768 seed 0: 5.0 ms terms 5 Iterative { iterations: 0 } err 4.7e-3
+  ldlt n 5 bad 0 6.2 us
+f64 modes n 32768 seed 1: 5.1 ms terms 5 Iterative { iterations: 0 } err 4.8e-3
+  ldlt n 5 bad 0 10.3 us
+f64 modes n 32768 seed 2: 4.8 ms terms 5 Iterative { iterations: 0 } err 4.8e-3
+  ldlt n 5 bad 0 4.4 us
+f64 modes n 32768 seed 3: 4.7 ms terms 5 Iterative { iterations: 0 } err 4.8e-3
+  ldlt n 5 bad 0 5.9 us
+f64 modes n 32768 seed 4: 4.9 ms terms 5 Iterative { iterations: 0 } err 4.8e-3
+  ldlt n 5 bad 0 2.6 us
+f64 modes n 32768 seed 5: 4.7 ms terms 5 Iterative { iterations: 0 } err 4.8e-3
+  ldlt n 5 bad 0 4.9 us
+f64 modes n 32768 seed 6: 4.7 ms terms 5 Iterative { iterations: 0 } err 4.7e-3
+  ldlt n 5 bad 0 3.9 us
+f64 modes n 32768 seed 7: 4.9 ms terms 5 Iterative { iterations: 0 } err 4.8e-3
+  ldlt n 5 bad 0 2.1 us
+f64 modes n 32768 seed 8: 4.7 ms terms 5 Iterative { iterations: 0 } err 4.8e-3
+  ldlt n 5 bad 0 3.7 us
+f64 modes n 32768 seed 9: 4.9 ms terms 5 Iterative { iterations: 0 } err 4.8e-3
+  ldlt n 5 bad 0 4.0 us
+f64 modes n 32768 seed 10: 5.0 ms terms 5 Iterative { iterations: 0 } err 4.7e-3
+  ldlt n 5 bad 0 2.6 us
+f64 modes n 32768 seed 11: 4.9 ms terms 5 Iterative { iterations: 0 } err 4.8e-3
+## f64 sinc 65536
+  ldlt n 18 bad 0 15.5 us
+f64 sinc n 65536 seed 0: 23.7 ms terms 18 Iterative { iterations: 0 } err 1.8e-5
+  ldlt n 17 bad 0 7.5 us
+f64 sinc n 65536 seed 1: 22.5 ms terms 17 Iterative { iterations: 0 } err 7.5e-5
+  ldlt n 18 bad 0 13.0 us
+f64 sinc n 65536 seed 2: 20.4 ms terms 18 Iterative { iterations: 0 } err 6.2e-5
+  ldlt n 17 bad 0 12.8 us
+f64 sinc n 65536 seed 3: 27.6 ms terms 17 Iterative { iterations: 0 } err 8.7e-5
+  ldlt n 19 bad 0 8.9 us
+f64 sinc n 65536 seed 4: 21.7 ms terms 19 Iterative { iterations: 0 } err 6.0e-5
+  ldlt n 17 bad 0 8.2 us
+f64 sinc n 65536 seed 5: 21.4 ms terms 17 Iterative { iterations: 0 } err 5.8e-5
+  ldlt n 18 bad 0 8.6 us
+f64 sinc n 65536 seed 6: 26.3 ms terms 18 Iterative { iterations: 0 } err 3.1e-5
+  ldlt n 18 bad 0 7.8 us
+f64 sinc n 65536 seed 7: 23.6 ms terms 18 Iterative { iterations: 0 } err 5.8e-5
+  ldlt n 18 bad 0 7.2 us
+f64 sinc n 65536 seed 8: 23.3 ms terms 18 Iterative { iterations: 0 } err 3.9e-5
+  ldlt n 15 bad 0 7.7 us
+f64 sinc n 65536 seed 9: 19.2 ms terms 15 Iterative { iterations: 0 } err 2.3e-4
+  ldlt n 18 bad 0 7.7 us
+f64 sinc n 65536 seed 10: 22.0 ms terms 18 Iterative { iterations: 0 } err 6.6e-5
+  ldlt n 17 bad 0 6.9 us
+f64 sinc n 65536 seed 11: 22.1 ms terms 17 Iterative { iterations: 0 } err 5.2e-5
+## f64 gauss 65536
+  ldlt n 7 bad 0 8.4 us
+f64 gauss n 65536 seed 0: 10.2 ms terms 7 Iterative { iterations: 0 } err 3.0e-5
+  ldlt n 7 bad 0 13.0 us
+f64 gauss n 65536 seed 1: 8.6 ms terms 7 Iterative { iterations: 0 } err 3.0e-5
+  ldlt n 8 bad 0 7.5 us
+f64 gauss n 65536 seed 2: 8.5 ms terms 8 Iterative { iterations: 0 } err 3.0e-5
+  ldlt n 8 bad 0 6.5 us
+f64 gauss n 65536 seed 3: 8.2 ms terms 8 Iterative { iterations: 0 } err 4.8e-5
+  ldlt n 8 bad 0 5.0 us
+f64 gauss n 65536 seed 4: 8.2 ms terms 8 Iterative { iterations: 0 } err 2.7e-5
+  ldlt n 7 bad 0 7.3 us
+f64 gauss n 65536 seed 5: 8.8 ms terms 7 Iterative { iterations: 0 } err 2.8e-5
+  ldlt n 7 bad 0 4.6 us
+f64 gauss n 65536 seed 6: 8.7 ms terms 7 Iterative { iterations: 0 } err 3.1e-5
+  ldlt n 8 bad 0 6.8 us
+f64 gauss n 65536 seed 7: 8.3 ms terms 8 Iterative { iterations: 0 } err 2.2e-5
+  ldlt n 7 bad 0 7.0 us
+f64 gauss n 65536 seed 8: 9.0 ms terms 7 Iterative { iterations: 0 } err 2.9e-5
+  ldlt n 7 bad 0 5.9 us
+f64 gauss n 65536 seed 9: 8.5 ms terms 7 Iterative { iterations: 0 } err 2.5e-5
+  ldlt n 8 bad 0 7.0 us
+f64 gauss n 65536 seed 10: 8.1 ms terms 8 Iterative { iterations: 0 } err 2.7e-5
+  ldlt n 7 bad 0 5.8 us
+f64 gauss n 65536 seed 11: 9.2 ms terms 7 Iterative { iterations: 0 } err 3.3e-5
+## f64 modes 65536
+  ldlt n 5 bad 0 7.7 us
+f64 modes n 65536 seed 0: 9.5 ms terms 5 Iterative { iterations: 0 } err 4.8e-3
+  ldlt n 5 bad 0 4.5 us
+f64 modes n 65536 seed 1: 9.0 ms terms 5 Iterative { iterations: 0 } err 4.7e-3
+  ldlt n 5 bad 0 3.9 us
+f64 modes n 65536 seed 2: 8.9 ms terms 5 Iterative { iterations: 0 } err 4.7e-3
+  ldlt n 5 bad 0 5.9 us
+f64 modes n 65536 seed 3: 9.0 ms terms 5 Iterative { iterations: 0 } err 4.8e-3
+  ldlt n 5 bad 0 6.6 us
+f64 modes n 65536 seed 4: 9.0 ms terms 5 Iterative { iterations: 0 } err 4.7e-3
+  ldlt n 5 bad 0 6.0 us
+f64 modes n 65536 seed 5: 9.0 ms terms 5 Iterative { iterations: 0 } err 4.7e-3
+  ldlt n 5 bad 0 10.2 us
+f64 modes n 65536 seed 6: 11.1 ms terms 5 Iterative { iterations: 0 } err 4.7e-3
+  ldlt n 5 bad 0 5.3 us
+f64 modes n 65536 seed 7: 9.0 ms terms 5 Iterative { iterations: 0 } err 4.7e-3
+  ldlt n 5 bad 0 6.3 us
+f64 modes n 65536 seed 8: 9.6 ms terms 5 Iterative { iterations: 0 } err 4.7e-3
+  ldlt n 5 bad 0 10.9 us
+f64 modes n 65536 seed 9: 10.3 ms terms 5 Iterative { iterations: 0 } err 4.7e-3
+  ldlt n 5 bad 0 12.8 us
+f64 modes n 65536 seed 10: 14.0 ms terms 5 Iterative { iterations: 0 } err 4.8e-3
+  ldlt n 5 bad 0 7.0 us
+f64 modes n 65536 seed 11: 9.4 ms terms 5 Iterative { iterations: 0 } err 4.8e-3
+
+######## probe_32
+close_pair_c32 cond Some("3e7") oracle conv false it 100 | conv false it 100 bad 5 res 9.85e-1 | dense rank 17/20 res 5.63e-4
+clustered_c32 cond Some("1e16") oracle conv false it 100 | conv false it 100 bad 4 res 9.27e-1 | dense rank 5/12 res 3.17e-7
+clustered_noisy_c32 cond Some("1e16") oracle conv false it 100 | conv false it 100 bad 4 res 6.10e-1 | dense rank 5/12 res 9.55e-5
+decaying_c32 cond Some("2e3") oracle conv true it 0 | conv true it 0 bad 0 res 5.95e-5 | dense rank 10/10 res 2.16e-7
+decaying_tight_c32 cond Some("2e3") oracle conv true it 1 | conv true it 1 bad 0 res 8.16e-8 | dense rank 10/10 res 2.16e-7
+disk_c32 cond Some("2e7") oracle conv true it 51 | conv true it 8 bad 0 res 3.32e-2 | dense rank 18/20 res 5.46e-4
+disk_tight_c32 cond Some("2e7") oracle conv false it 100 | conv true it 26 bad 0 res 3.32e-2 | dense rank 18/20 res 5.46e-4
+disk_tight_maxit1_c32 cond Some("2e7") oracle conv false it 1 | conv false it 1 bad 0 res 1.69e-1 | dense rank 18/20 res 5.46e-4
+duplicate_c32 cond Some("3e17") oracle conv false it 100 | conv false it 100 bad 19 res NaN | dense rank 17/20 res 6.03e-4
+near_duplicate_c32 cond Some("3e8") oracle conv false it 100 | conv false it 100 bad 6 res 3.02e-1 | dense rank 17/20 res 4.98e-4
+near_unit_circle_1e-2_c32 cond Some("1e0") oracle conv true it 0 | conv true it 0 bad 0 res 3.67e-4 | dense rank 8/8 res 3.67e-4
+near_unit_circle_1e-3_c32 cond Some("1e0") oracle conv true it 0 | conv true it 0 bad 0 res 1.81e-4 | dense rank 8/8 res 1.81e-4
+near_unit_circle_1e-5_c32 cond Some("1e0") oracle conv true it 0 | conv true it 0 bad 0 res 2.24e-4 | dense rank 8/8 res 2.24e-4
+near_unit_circle_1e-7_c32 cond Some("1e0") oracle conv true it 0 | conv true it 0 bad 0 res 1.97e-4 | dense rank 8/8 res 1.97e-4
+near_unit_circle_1e-9_c32 cond Some("1e0") oracle conv true it 0 | conv true it 0 bad 0 res 2.62e-4 | dense rank 8/8 res 2.62e-4
+outside_c32 cond Some("1e0") oracle conv true it 0 | conv true it 0 bad 0 res 7.63e-5 | dense rank 6/6 res 7.36e-5
+random_c32 cond None oracle conv true it 0 | conv true it 0 bad 0 res 6.73e-4 | dense rank 20/20 res 6.72e-4
+random_f32 cond None oracle conv true it 0 | conv true it 0 bad 0 res 3.74e-2 | dense rank 20/20 res 3.74e-2
+sinc_n256_c32 cond None oracle conv true it 0 | conv true it 0 bad 0 res 5.99e-5 | dense rank 6/6 res 5.98e-5
+sinc_n256_f32 cond None oracle conv true it 0 | conv true it 0 bad 0 res 5.98e-5 | dense rank 6/6 res 5.98e-5
+unit_circle_c32 cond Some("2e0") oracle conv true it 0 | conv true it 0 bad 0 res 2.86e-4 | dense rank 8/8 res 2.86e-4
+unit_circle_exact_c32 cond Some("1e0") oracle conv true it 0 | conv true it 0 bad 0 res 2.59e-4 | dense rank 6/6 res 2.59e-4
+
+######## probe_64
+close_pair_c32 cond Some("3e7") oracle conv false it 100 | conv true it 98 bad 0 res 1.54e-1 | dense rank 17/20 res 5.63e-4
+clustered_c32 cond Some("1e16") oracle conv false it 100 | conv false it 100 bad 3 res 3.55e0 | dense rank 5/12 res 3.17e-7
+clustered_noisy_c32 cond Some("1e16") oracle conv false it 100 | conv false it 100 bad 3 res 2.01e0 | dense rank 5/12 res 9.55e-5
+decaying_c32 cond Some("2e3") oracle conv true it 0 | conv true it 0 bad 0 res 9.26e-6 | dense rank 10/10 res 2.16e-7
+decaying_tight_c32 cond Some("2e3") oracle conv true it 1 | conv true it 0 bad 0 res 9.26e-6 | dense rank 10/10 res 2.16e-7
+disk_c32 cond Some("2e7") oracle conv true it 51 | conv true it 9 bad 0 res 2.19e-2 | dense rank 18/20 res 5.46e-4
+disk_tight_c32 cond Some("2e7") oracle conv false it 100 | conv true it 17 bad 0 res 2.19e-2 | dense rank 18/20 res 5.46e-4
+disk_tight_maxit1_c32 cond Some("2e7") oracle conv false it 1 | conv false it 1 bad 0 res 7.84e-2 | dense rank 18/20 res 5.46e-4
+duplicate_c32 cond Some("3e17") oracle conv false it 100 | conv false it 100 bad 19 res NaN | dense rank 17/20 res 6.03e-4
+near_duplicate_c32 cond Some("3e8") oracle conv false it 100 | conv false it 100 bad 0 res NaN | dense rank 17/20 res 4.98e-4
+near_unit_circle_1e-2_c32 cond Some("1e0") oracle conv true it 0 | conv true it 0 bad 0 res 3.67e-4 | dense rank 8/8 res 3.67e-4
+near_unit_circle_1e-3_c32 cond Some("1e0") oracle conv true it 0 | conv true it 0 bad 0 res 1.81e-4 | dense rank 8/8 res 1.81e-4
+near_unit_circle_1e-5_c32 cond Some("1e0") oracle conv true it 0 | conv true it 0 bad 0 res 2.24e-4 | dense rank 8/8 res 2.24e-4
+near_unit_circle_1e-7_c32 cond Some("1e0") oracle conv true it 0 | conv true it 0 bad 0 res 1.97e-4 | dense rank 8/8 res 1.97e-4
+near_unit_circle_1e-9_c32 cond Some("1e0") oracle conv true it 0 | conv true it 0 bad 0 res 2.62e-4 | dense rank 8/8 res 2.62e-4
+outside_c32 cond Some("1e0") oracle conv true it 0 | conv true it 0 bad 0 res 7.36e-5 | dense rank 6/6 res 7.36e-5
+random_c32 cond None oracle conv true it 0 | conv true it 0 bad 0 res 6.72e-4 | dense rank 20/20 res 6.72e-4
+random_f32 cond None oracle conv true it 0 | conv true it 0 bad 0 res 3.74e-2 | dense rank 20/20 res 3.74e-2
+sinc_n256_c32 cond None oracle conv true it 0 | conv true it 0 bad 0 res 5.98e-5 | dense rank 6/6 res 5.98e-5
+sinc_n256_f32 cond None oracle conv true it 0 | conv true it 0 bad 0 res 5.98e-5 | dense rank 6/6 res 5.98e-5
+unit_circle_c32 cond Some("2e0") oracle conv true it 0 | conv true it 0 bad 0 res 2.86e-4 | dense rank 8/8 res 2.86e-4
+unit_circle_exact_c32 cond Some("1e0") oracle conv true it 0 | conv true it 0 bad 0 res 2.59e-4 | dense rank 6/6 res 2.59e-4
+
+######## random systems: factorization in f32 (q32n), in f64 (q32), double precision (q64)
+q32n.txt 1490 dense errors 10
+its 0-0: 1004, bad D 43, res/dense median 1.01 p90 6.65 max 63.4, over 2x: 187, over 10x: 75; largest res 1.0e-02
+its 1-1: 92, bad D 38, res/dense median 1.45 p90 15.68 max 56.1, over 2x: 40, over 10x: 14; largest res 4.6e-03
+its 2-2: 92, bad D 29, res/dense median 1.40 p90 11.89 max 49.6, over 2x: 35, over 10x: 10; largest res 7.2e-03
+its 3-3: 43, bad D 28, res/dense median 2.61 p90 18.70 max 51.5, over 2x: 29, over 10x: 12; largest res 5.4e-03
+its 4-5: 45, bad D 22, res/dense median 4.39 p90 13.73 max 55.8, over 2x: 34, over 10x: 13; largest res 6.8e-03
+its 6-10: 52, bad D 13, res/dense median 3.37 p90 19.48 max 50.3, over 2x: 32, over 10x: 11; largest res 2.2e-02
+its 11-20: 20, bad D 4, res/dense median 2.48 p90 9.90 max 18.1, over 2x: 11, over 10x: 1; largest res 4.0e-03
+its 21-50: 24, bad D 7, res/dense median 6.00 p90 10.30 max 12.6, over 2x: 21, over 10x: 4; largest res 1.5e-02
+its 51-150: 3, bad D 0, res/dense median 4.57 p90 131.74 max 131.7, over 2x: 2, over 10x: 1; largest res 6.0e-02
+not converged 115 bad D 59
+bad D total 243 of these converged 184
+q32.txt 1490 dense errors 10
+its 0-0: 1338, bad D 0, res/dense median 1.00 p90 4.61 max 102.3, over 2x: 224, over 10x: 71; largest res 1.1e-02
+its 1-1: 8, bad D 1, res/dense median 1.97 p90 6.97 max 7.0, over 2x: 3, over 10x: 0; largest res 9.9e-04
+its 2-2: 46, bad D 2, res/dense median 2.36 p90 11.58 max 60.5, over 2x: 27, over 10x: 6; largest res 7.6e-03
+its 3-3: 14, bad D 0, res/dense median 4.51 p90 23.73 max 42.2, over 2x: 11, over 10x: 5; largest res 7.5e-03
+its 4-5: 14, bad D 3, res/dense median 11.53 p90 64.25 max 75.9, over 2x: 14, over 10x: 8; largest res 2.9e-02
+its 6-10: 13, bad D 2, res/dense median 11.04 p90 111.76 max 164.8, over 2x: 11, over 10x: 7; largest res 3.6e-02
+its 11-20: 4, bad D 1, res/dense median 7.88 p90 22.01 max 22.0, over 2x: 3, over 10x: 1; largest res 6.1e-03
+its 21-50: 3, bad D 0, res/dense median 16.35 p90 23.38 max 23.4, over 2x: 3, over 10x: 2; largest res 4.3e-02
+51 150 0
+not converged 50 bad D 15
+bad D total 24 of these converged 9
+q64.txt 1498 dense errors 2
+its 0-0: 1346, bad D 0, res/dense median 1.00 p90 1.00 max 5839.0, over 2x: 71, over 10x: 47; largest res 6.1e-05
+its 1-1: 50, bad D 0, res/dense median 1.00 p90 1.43 max 2.7, over 2x: 2, over 10x: 0; largest res 6.0e-07
+its 2-2: 19, bad D 0, res/dense median 1.00 p90 1.54 max 1.6, over 2x: 0, over 10x: 0; largest res 1.2e-07
+its 3-3: 6, bad D 0, res/dense median 1.03 p90 29.73 max 29.7, over 2x: 2, over 10x: 2; largest res 2.5e-07
+its 4-5: 4, bad D 1, res/dense median 1.23 p90 2.34 max 2.3, over 2x: 1, over 10x: 0; largest res 4.4e-07
+its 6-10: 9, bad D 1, res/dense median 11.30 p90 125.48 max 125.5, over 2x: 6, over 10x: 5; largest res 6.5e-06
+its 11-20: 11, bad D 4, res/dense median 11.80 p90 477.13 max 1797.7, over 2x: 9, over 10x: 6; largest res 2.7e-05
+its 21-50: 5, bad D 2, res/dense median 6.16 p90 54.68 max 54.7, over 2x: 5, over 10x: 1; largest res 1.3e-06
+its 51-150: 3, bad D 1, res/dense median 50.24 p90 56.66 max 56.7, over 2x: 3, over 10x: 3; largest res 8.4e-07
+not converged 45 bad D 13
+bad D total 22 of these converged 9
