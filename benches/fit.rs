@@ -134,10 +134,13 @@ impl SplitMix64 {
     }
 }
 
+/// The exponents and the weights of a sum, each as `(re, im)`.
+type Terms = [Vec<(f64, f64)>; 2];
+
 /// The exponents and weights of the input of the oracle fixture
 /// `end_to_end/balanced_truncation_<scalar>.json`, each as `(re, im)`;
 /// `None` when the fixtures are absent.
-fn fixture_terms(scalar: &str) -> Option<[Vec<(f64, f64)>; 2]> {
+fn fixture_terms(scalar: &str) -> Option<Terms> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/end_to_end")
         .join(format!("balanced_truncation_{scalar}.json"));
@@ -157,7 +160,7 @@ fn fixture_terms(scalar: &str) -> Option<[Vec<(f64, f64)>; 2]> {
 
 /// The exponents and weights of the real sum of Example 3 in the scalar
 /// `scalar`: uniform in `(0, 1)`.
-fn example3_real_terms(scalar: &str) -> [Vec<(f64, f64)>; 2] {
+fn example3_real_terms(scalar: &str) -> Terms {
     fixture_terms(scalar).unwrap_or_else(|| {
         let mut rng = SplitMix64(3003);
         let mut draw = || (0..500).map(|_| (rng.uniform(), 0.0)).collect();
@@ -169,7 +172,7 @@ fn example3_real_terms(scalar: &str) -> [Vec<(f64, f64)>; 2] {
 /// `scalar`: exponents `-log(z)` with `z` uniform in the right half of the
 /// unit disk in polar coordinates, weights uniform in the square
 /// `[-1, 1) x [-1, 1)`.
-fn example3_complex_terms(scalar: &str) -> [Vec<(f64, f64)>; 2] {
+fn example3_complex_terms(scalar: &str) -> Terms {
     fixture_terms(scalar).unwrap_or_else(|| {
         let mut rng = SplitMix64(3003);
         let mut exponents = Vec::new();
@@ -184,19 +187,21 @@ fn example3_complex_terms(scalar: &str) -> [Vec<(f64, f64)>; 2] {
     })
 }
 
-/// Example 3 in the scalar `T`, which `to_scalar` makes of a pair `(re, im)` in
-/// double precision.
+/// Example 3 in the scalar `T` of the name `scalar`, by which `terms` finds the
+/// exponents and weights. `to_scalar` makes a `T` of a pair `(re, im)` in double
+/// precision.
 fn example3_case<T: Scalar>(
     group: &mut BenchmarkGroup<'_, WallTime>,
-    name: &str,
-    [exponents, weights]: [Vec<(f64, f64)>; 2],
+    scalar: &str,
+    terms: fn(&str) -> Terms,
     accuracy: Real<T>,
     to_scalar: fn((f64, f64)) -> T,
 ) {
+    let [exponents, weights] = terms(scalar);
     let scalars = |terms: Vec<(f64, f64)>| terms.into_iter().map(to_scalar).collect();
     let sum = ExponentialSum::new(scalars(exponents), scalars(weights)).unwrap();
     let mut truncation = BalancedTruncation::new();
-    group.bench_function(name, |b| {
+    group.bench_function(scalar, |b| {
         b.iter(|| {
             truncation
                 .truncate(black_box(sum.as_ref()), accuracy)
@@ -210,21 +215,21 @@ fn example3(c: &mut Criterion) {
     example3_case::<f64>(
         &mut group,
         "f64",
-        example3_real_terms("f64"),
+        example3_real_terms,
         ACCURACY_F64,
         |(re, _)| re,
     );
     example3_case::<Complex<f64>>(
         &mut group,
         "c64",
-        example3_complex_terms("c64"),
+        example3_complex_terms,
         ACCURACY_F64,
         |(re, im)| Complex::new(re, im),
     );
     example3_case::<f32>(
         &mut group,
         "f32",
-        example3_real_terms("f32"),
+        example3_real_terms,
         ACCURACY_F32,
         |(re, _)| re as f32,
     );
@@ -235,7 +240,7 @@ fn example3(c: &mut Criterion) {
         example3_case::<Complex<f32>>(
             &mut group,
             "c32",
-            example3_complex_terms("c32"),
+            example3_complex_terms,
             ACCURACY_F32,
             |(re, im)| Complex::new(re as f32, im as f32),
         );
