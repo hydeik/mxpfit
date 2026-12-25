@@ -776,6 +776,26 @@ impl<T: Scalar> FastEsprit<T> {
                 )
                 .unwrap();
             let moduli: Vec<f64> = roots.roots().iter().map(|z| z.norm()).collect();
+            // The largest distance of an exact root of Example 2, whose
+            // angles are 0, pi/4 and pi/2, from the closest root found.
+            let far = |found: &[(f64, f64)]| {
+                [0.0f64, 0.25, 0.5]
+                    .iter()
+                    .map(|t| (t * std::f64::consts::PI).sin_cos())
+                    .map(|(y, x)| {
+                        found.iter().fold(f64::INFINITY, |a, z| a.min((z.0 - x).hypot(z.1 - y)))
+                    })
+                    .fold(0.0, f64::max)
+            };
+            let narrow: Vec<_> = (self.prony_roots.roots().iter())
+                .map(|z| (f(z.real()), f(z.imag())))
+                .collect();
+            let exact: Vec<_> = roots.roots().iter().map(|z| (z.re, z.im)).collect();
+            println!(
+                "[SUMMARY-85] mode distance {:.3e} with f64 spectral matrix {:.3e}",
+                far(&narrow),
+                far(&exact)
+            );
             let largest = moduli.iter().fold(0.0f64, |a, &b| a.max(b));
             println!(
                 "[SUMMARY-79] f64 roots of this basis: outside {} max|z|-1 {:+.3e};",
@@ -820,6 +840,18 @@ impl<T: Scalar> FastEsprit<T> {
         };
         self.prony_roots.retain_unit_disk(tolerance);
         eprintln!("[DEBUG-79] kept {} roots", self.prony_roots.roots().len());
+        {
+            let f = |x: Real<T>| <f64 as NumCast>::from(x).unwrap();
+            let kept: Vec<f64> = (self.prony_roots.roots().iter())
+                .map(|z| f(z.real()).hypot(f(z.imag())))
+                .collect();
+            println!(
+                "[SUMMARY-85] kept {} kept_outside {} kept_max-1 {:+.3e}",
+                kept.len(),
+                kept.iter().filter(|&&m| m > 1.0).count(),
+                kept.iter().fold(0.0f64, |a, &b| a.max(b)) - 1.0
+            );
+        }
         let roots = self.prony_roots.roots();
         debug_assert!(roots.len() <= max_terms && cols >= roots.len());
 

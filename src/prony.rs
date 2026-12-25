@@ -313,6 +313,18 @@ impl<T: Scalar> PronyRoots<T> {
             );
             zero_upper();
         }
+        if T::IS_REAL && std::env::var_os("DIAG_SPECTRAL64").is_some() {
+            // [DEBUG-85] the inner products accumulated in double precision
+            // and rounded; the eigenvalues stay in the scalar of the fit.
+            let f = |x: T| <f64 as num_traits::NumCast>::from(x.real()).unwrap();
+            for j in 0..nterms {
+                for i in 0..nterms {
+                    let sum: f64 = (0..nc - 1).map(|r| f(basis[(r, i)]) * f(basis[(r + 1, j)])).sum();
+                    spectral[at(i, j)] =
+                        T::from_real(<Real<T> as num_traits::NumCast>::from(sum).unwrap());
+                }
+            }
+        }
         // nu: the adjoint of the last row of the basis.
         nu.clear();
         nu.extend((0..nterms).map(|j| basis[(nc - 1, j)].conj()));

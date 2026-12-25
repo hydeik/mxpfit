@@ -489,6 +489,17 @@ impl<T: Scalar> WeightsWorkspace<T> {
                 "[DEBUG-79] ldlt finite {}",
                 g.ldlt.iter().all(|x| x.is_finite())
             );
+            // No entry of D can be negative or exceed the largest squared
+            // column norm of the Vandermonde matrix.
+            let d: Vec<f64> = (0..g.n).map(|j| f(g.ldlt[j + j * g.n].real())).collect();
+            println!(
+                "[SUMMARY-85] D neg {} nonfinite {} max/N {:.3e} cg_iterations {} cg_converged {}",
+                d.iter().filter(|&&x| x < 0.0).count(),
+                d.iter().filter(|x| !x.is_finite()).count(),
+                d.iter().fold(0.0f64, |a, &b| a.max(b.abs())) / rhs.len() as f64,
+                iteration.iterations,
+                iteration.converged
+            );
         }
         if iteration.converged {
             return Ok(WeightsPath::ConjugateGradient {
