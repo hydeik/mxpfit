@@ -140,6 +140,8 @@ cargo test                  # unit tests, oracle comparisons, doctests (this fil
 cargo bench --bench fit     # Examples 1 and 3 of the paper
 ```
 
+The head of [`benches/fit.rs`](benches/fit.rs) tells how to run a part of the benchmarks, and the one case that does not run by default.
+
 The crate is tested against the results of the C++ implementation, stored as fixtures under `tests/fixtures/` (see [`tests/fixtures/README.md`](tests/fixtures/README.md)). The fixtures are not part of the package on crates.io; the tests that need them are skipped there.
 
 ## The C++ library
