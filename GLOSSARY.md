@@ -41,5 +41,9 @@ The upper bound `M`, given by the caller, on the number of terms of a fitted exp
 _Avoid_: Order, rank, model order
 
 **Lanczos rank**:
-The number of steps after which the partial Lanczos bidiagonalization of the Hankel matrix reached the requested accuracy.
+The number of steps the partial Lanczos bidiagonalization of the Hankel matrix took until it reached the requested accuracy or stopped on a breakdown.
 _Avoid_: Numerical rank, number of terms
+
+**Breakdown**:
+A step of the partial Lanczos bidiagonalization whose new Lanczos vector is zero up to rounding errors once it is orthogonal to the vectors before it. It ends the bidiagonalization and is not a failure of the fit; the error `NumericalBreakdown` names something else, a computation that left the finite numbers.
+_Avoid_: Loss of orthogonality, collapse, numerical breakdown
