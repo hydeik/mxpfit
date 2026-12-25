@@ -62,7 +62,8 @@ pub enum WeightsSolve {
         /// solve with the preconditioner, was accepted.
         iterations: usize,
     },
-    /// The iteration did not converge within 5 iterations and the weights
+    /// The iteration did not converge within 5 iterations, or its norms
+    /// overflowed for a term that grows over the samples, and the weights
     /// come from the dense solve: a column-pivoted QR factorization and a
     /// truncated singular value decomposition.
     Dense {

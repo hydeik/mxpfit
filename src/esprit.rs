@@ -164,7 +164,8 @@ impl<T: Scalar> Esprit<T> {
     ///
     /// `eps` is absolute: the fit has one Prony root for every singular value
     /// of the Hankel matrix that is at least `eps`, up to the maximum number
-    /// of terms, and is the empty sum when there is none.
+    /// of terms, without the roots whose growth exceeds the range of the
+    /// scalar (see [`Esprit`]). It is the empty sum when there is none.
     ///
     /// The exponents and weights of the sum are complex also for real
     /// samples; the terms then come in conjugate pairs or are real. A

@@ -380,7 +380,13 @@ impl<T: Scalar> PronyRoots<T> {
     pub(crate) fn retain_representable_growth(&mut self, n_samples: usize) {
         let last = real_of::<T>((n_samples - 1) as f64);
         let bound = -Float::ln(Real::<T>::min_positive_value());
-        self.roots.retain(|z| last * Float::ln(z.abs()) <= bound);
+        self.roots.retain(|z| {
+            // A product that is NaN keeps the root: that of a zero root and a
+            // single sample, whose exponent is a breakdown and not a term to
+            // leave out in silence.
+            let exceeds = last * Float::ln(z.abs()) > bound;
+            !exceeds
+        });
     }
 
     /// Discards the negative real roots of real samples: their exponents have
@@ -590,6 +596,21 @@ mod tests {
                     T::TAG
                 );
             }
+        }
+    }
+
+    /// A root that is zero does not grow. It is kept for any number of
+    /// samples, so that the sum formed from it reports the breakdown.
+    #[test]
+    fn a_zero_root_is_kept() {
+        let zero = Complex::new(0.0, 0.0);
+        for n_samples in [1, 2, 64] {
+            let mut prony_roots = PronyRoots::<Complex<f64>>::new();
+            prony_roots.roots = vec![zero];
+
+            prony_roots.retain_representable_growth(n_samples);
+
+            assert_eq!(prony_roots.roots(), [zero], "{n_samples} samples");
         }
     }
 

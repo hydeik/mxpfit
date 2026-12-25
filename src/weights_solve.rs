@@ -17,10 +17,11 @@
 //! The Vandermonde matrix, the factorization of the Gramian and the
 //! iteration are ports of `vandermonde_matrix.hpp`,
 //! `vandermonde_least_squares.hpp` and Eigen's
-//! `LeastSquaresConjugateGradient`. There are two departures from the oracle:
-//! the dense solve, for which the oracle uses Eigen's Jacobi SVD of the matrix
-//! as it is, and the precision of the factorization, which is double precision for the single
-//! precision scalars as well (ADR 0008).
+//! `LeastSquaresConjugateGradient`. There are three departures from the
+//! oracle: the dense solve, for which the oracle uses Eigen's Jacobi SVD of
+//! the matrix as it is; the precision of the factorization, which is double
+//! precision for the single precision scalars as well (ADR 0008); and an
+//! iteration whose norms overflow, which counts as not converged (ADR 0009).
 //!
 //! The kernel is generic over the four scalars. The Prony roots are complex
 //! also for real samples, so a fit calls it in the complex type, with the
@@ -420,11 +421,12 @@ struct IterationWork<T> {
 #[derive(Debug)]
 struct DenseWork<T: Scalar> {
     /// The Vandermonde matrix with its columns scaled, `V C^{-1}`, then its
-    /// factorization `V C^{-1} P = Q R`: `R` in the upper triangle, the Householder vectors of `Q` below it.
+    /// factorization `V C^{-1} P = Q R`: `R` in the upper triangle, the
+    /// Householder vectors of `Q` below it.
     /// `m x n`, column-major, as every matrix here.
     qr: Vec<T>,
     /// The diagonal of `C`: the largest modulus of each column of `V`.
-    column_sizes: Vec<Real<T>>,
+    column_scales: Vec<Real<T>>,
     /// The block reflector coefficients of `Q`.
     q_coeff: Vec<T>,
     /// The column permutation `P`: column `j` of `V C^{-1} P` is column
@@ -465,7 +467,7 @@ impl<T: Scalar> WeightsWorkspace<T> {
             },
             dense: DenseWork {
                 qr: Vec::new(),
-                column_sizes: Vec::new(),
+                column_scales: Vec::new(),
                 q_coeff: Vec::new(),
                 perm: Vec::new(),
                 perm_inv: Vec::new(),
@@ -738,17 +740,18 @@ fn cgls<T: Scalar, A: BiLinOp<T>>(
 
 /// The dense solve for the weights in the storage `work`: the
 /// column-pivoted QR factorization `V C^{-1} P = Q R` of the Vandermonde
-/// matrix with its columns scaled, then the singular value decomposition of the triangular factor `R`, of
-/// which the singular values below `max(n eps s_max, min)` are dropped (the
-/// rule of Eigen's `SVDBase::rank()`; `min` is the smallest positive normal
-/// number). The solution is written to `weights` and the number of singular
-/// values retained is returned.
+/// matrix with its columns scaled, then the singular value decomposition of
+/// the triangular factor `R`, of which the singular values below
+/// `max(n eps s_max, min)` are dropped (the rule of Eigen's
+/// `SVDBase::rank()`; `min` is the smallest positive normal number). The
+/// solution is written to `weights` and the number of singular values
+/// retained is returned.
 ///
 /// The diagonal matrix `C` holds the largest modulus of each column of `V`,
 /// `max(1, |z|^(m-1))`, and the weights are divided by it at the end. The
 /// column of a root outside the unit circle would otherwise hide the others
 /// from the truncation of the singular values, or its square would overflow
-/// (ADR 0009). The columns that do not grow are those of `V` to the last bit.
+/// (ADR 0009). The columns that do not grow are those of `V`.
 /// The caller has dropped the roots whose column overflows itself.
 ///
 /// The pivoted QR factorization in front is what gives the small singular
@@ -772,7 +775,7 @@ fn dense_solve_in<T: Scalar>(
     }
     let DenseWork {
         qr,
-        column_sizes,
+        column_scales,
         q_coeff,
         perm,
         perm_inv,
@@ -788,7 +791,7 @@ fn dense_solve_in<T: Scalar>(
     // The moduli of a column are monotonic: the largest is the first, which
     // is one, or the last.
     refill(qr, m * n, zero);
-    column_sizes.clear();
+    column_scales.clear();
     for (column, &z) in qr.chunks_exact_mut(m).zip(roots) {
         let mut power = T::one_impl();
         column[0] = power;
@@ -797,13 +800,13 @@ fn dense_solve_in<T: Scalar>(
             *entry = power;
         }
         let one = <Real<T> as num_traits::One>::one();
-        let size = Float::max(one, power.abs());
-        if size > one {
+        let largest = Float::max(one, power.abs());
+        if largest > one {
             for entry in column.iter_mut() {
-                *entry = entry.div_real(size);
+                *entry = entry.div_real(largest);
             }
         }
-        column_sizes.push(size);
+        column_scales.push(largest);
     }
 
     // V C^-1 P = Q R
@@ -895,7 +898,7 @@ fn dense_solve_in<T: Scalar>(
         }
     }
     for (j, &yj) in y.iter().enumerate() {
-        weights[perm[j]] = yj.div_real(column_sizes[perm[j]]);
+        weights[perm[j]] = yj.div_real(column_scales[perm[j]]);
     }
     Ok(rank)
 }
@@ -1363,6 +1366,15 @@ mod tests {
         in_all_scalars!(the_dense_solve_recovers_known_weights);
     }
 
+    /// The samples of the sum with [`known_weights`], the first of which is
+    /// divided by `growth`, the growth of the first root over the samples.
+    fn samples_of_a_growing_term<T: TestScalar>(rows: usize, roots: &[T], growth: f64) -> Vec<T> {
+        let mut weights = to_c64(&known_weights::<T>(roots.len()));
+        weights[0] /= growth;
+        let values = fitted_values(rows, &to_c64(roots), &weights);
+        values.iter().map(|&z| T::from_c64(z)).collect()
+    }
+
     /// A growing term does not hide the others from the dense solve, up to
     /// the bound on the growth of a Prony root (ADR 0009). With the columns
     /// of the Vandermonde matrix as they are, the truncation of the singular
@@ -1388,10 +1400,7 @@ mod tests {
                     polar(0.99, 0.0),
                 ]
             };
-            let mut weights = to_c64(&known_weights::<T>(roots.len()));
-            weights[0] /= growth;
-            let values = fitted_values(rows, &to_c64(&roots), &weights);
-            let rhs: Vec<T> = values.iter().map(|&z| T::from_c64(z)).collect();
+            let rhs = samples_of_a_growing_term(rows, &roots, growth);
 
             let solution = dense_solve(&roots, &rhs).unwrap();
 
@@ -1428,10 +1437,7 @@ mod tests {
             .iter()
             .map(|&z| T::from_parts(z, 0.0))
             .collect();
-        let mut weights = to_c64(&known_weights::<T>(roots.len()));
-        weights[0] /= growth;
-        let values = fitted_values(rows, &to_c64(&roots), &weights);
-        let rhs: Vec<T> = values.iter().map(|&z| T::from_c64(z)).collect();
+        let rhs = samples_of_a_growing_term(rows, &roots, growth);
 
         let solution = solve_weights(&roots, &rhs, tolerance::<T>(), 5).unwrap();
 
