@@ -33,6 +33,15 @@ use crate::weights_solve::{WeightsPath, WeightsWorkspace};
 /// the maximum number of terms (ADR 0003).
 const EXTRA_LANCZOS_STEPS: usize = 5;
 
+/// A fit without its negative real Prony roots is a miss when its residual
+/// exceeds this multiple of [`restart_accuracy`], and such a root is put back
+/// when its term reaches it (ADR 0007).
+const MISS_FACTOR: f64 = 100.0;
+
+/// The fit with negative real Prony roots put back is taken when its
+/// residual is at most this part of that of the fit without them (ADR 0007).
+const ACCEPTED_RESIDUAL_RATIO: f64 = 0.1;
+
 /// The seed of the default starting vector of the Lanczos bidiagonalization.
 const START_VECTOR_SEED: u64 = 0x6d78_7066_6974_5f31;
 
@@ -72,8 +81,22 @@ pub struct FitInfo {
     /// directions. The fit then does not reach the accuracy `eps` in
     /// general.
     pub capped: bool,
-    /// How the weights were obtained.
+    /// How the weights of the sum returned were obtained. A fit that puts
+    /// negative real Prony roots back (see the limits of [`FastEsprit`])
+    /// solves for the weights more than once; this is the solve that gave
+    /// the weights of the sum.
     pub weights_solve: WeightsSolve,
+    /// The number of negative real Prony roots of real samples that were
+    /// split into two terms with conjugate exponents in the sum returned.
+    /// Zero for a fit without such a root, for a complex scalar, and when
+    /// the roots were tried and the fit without them was returned.
+    ///
+    /// The maximum number of terms bounds the Prony roots, and a split root
+    /// counts once: the sum has at most `max_terms + split_roots` terms. The
+    /// two terms of a split root oscillate between the points of the grid,
+    /// with the imaginary parts $\pm \pi / \delta$ of their exponents; the
+    /// accuracy of the fit holds on the grid only.
+    pub split_roots: usize,
 }
 
 /// The fast ESPRIT method for a fixed number of samples.
@@ -83,12 +106,20 @@ pub struct FitInfo {
 ///
 /// $$ f(x) \approx \sum_{j=1}^{M} w_j \\, e^{-a_j x} $$
 ///
-/// with at most `max_terms` terms. The Prony roots $z_j = e^{-a_j \delta}$
+/// with at most `max_terms` Prony roots. The roots $z_j = e^{-a_j \delta}$
 /// are the eigenvalues of a matrix built from the right Lanczos vectors of
 /// the $L \times (N - L + 1)$ Hankel matrix of the samples, where $L$ is
-/// `window_len`; roots outside the unit disk, and negative real roots for
-/// real samples, are discarded. The weights are the least-squares solution
-/// of the Vandermonde system in the roots.
+/// `window_len`; roots outside the unit disk are discarded. The weights are
+/// the least-squares solution of the Vandermonde system in the roots.
+///
+/// Every root gives one term, with one exception. A negative real root of
+/// real samples has no conjugate partner, and most such roots do not belong
+/// to the samples. The solver discards them, and puts them back when the
+/// fit without them misses the samples (see the limits below); each is then
+/// split into two terms with conjugate exponents and half the weight, so
+/// that the sum is real on the grid. A split root adds one term: a sum has
+/// at most `max_terms` terms plus [`FitInfo::split_roots`], and never more
+/// than `2 max_terms`.
 ///
 /// A fit does not depend on the size of the samples. They are multiplied by
 /// a power of two that brings the largest to the size one, and the weights
@@ -119,12 +150,24 @@ pub struct FitInfo {
 ///
 /// # Limits
 ///
-/// Real samples whose sum has a negative real Prony root are not fitted,
-/// as $f_k = c \\, (-1)^k$ with the root $-1$: a negative real root of real
-/// samples is discarded, and the fit is returned as an `Ok` that misses the
-/// samples. [`Esprit`](crate::Esprit) fits them, by two terms with
-/// conjugate exponents, and so does the fast method with the same samples
-/// in a complex scalar. The C++ version behaves alike.
+/// A negative real Prony root of real samples, as the root $-1$ of
+/// $f_k = c \\, (-1)^k$, is put back only when the fit without it misses the
+/// scaled samples by more than $100 \max(\varepsilon, u^{3/4})$, for the
+/// accuracy $\varepsilon$ of the fit and the machine epsilon $u$, and when
+/// its term reaches that size on the grid. Below, the root stays discarded:
+/// the fit is an `Ok`, and its error can reach that threshold relative to
+/// the largest sample, not `eps`. [`Esprit`](crate::Esprit) picks up such a
+/// root, and so does the fast method with the same samples in a complex
+/// scalar. A miss can remain as well, where the roots put back do not
+/// improve the fit enough; the fit without them is returned then. A fit
+/// reports neither the roots that stay discarded nor a miss that remains: a
+/// caller who needs to know evaluates the sum on the grid. The C++ version
+/// never puts a root back.
+///
+/// The two terms of a split root oscillate between the points of the grid.
+/// They fit the samples on the grid and say nothing about the function
+/// between its points; [`FitInfo::split_roots`] tells whether a sum has
+/// such terms.
 ///
 /// A new Lanczos vector is made orthogonal to those before it by one pass
 /// of the classical Gram-Schmidt process, as in the C++ version. Where that
@@ -248,7 +291,11 @@ impl<T: Scalar> fmt::Debug for FastEsprit<T> {
 
 impl<T: Scalar> FastEsprit<T> {
     /// Creates the solver for `n_samples` samples, with a Hankel matrix of
-    /// `window_len` rows and at most `max_terms` terms in a fit.
+    /// `window_len` rows and at most `max_terms` Prony roots in a fit.
+    ///
+    /// The sum of a fit has one term for each root, and one more for each
+    /// negative real root of real samples that is split
+    /// ([`FitInfo::split_roots`]): at most `2 max_terms`.
     ///
     /// `window_len = n_samples / 2` is the usual choice. The cost of a fit
     /// grows with `max_terms`: the Lanczos bidiagonalization takes up to
@@ -412,7 +459,9 @@ impl<T: Scalar> FastEsprit<T> {
     /// fit of the scaled samples.
     ///
     /// The exponents and weights of the sum are complex also for real
-    /// samples; the terms then come in conjugate pairs or are real.
+    /// samples; the terms then come in conjugate pairs or are real. A
+    /// negative real Prony root of real samples that the fit keeps gives two
+    /// terms, so the sum can have more terms than the maximum.
     ///
     /// # Errors
     ///
@@ -492,6 +541,7 @@ impl<T: Scalar> FastEsprit<T> {
             lanczos_rank,
             capped: false,
             weights_solve: WeightsSolve::Iterative { iterations: 0 },
+            split_roots: 0,
         };
         if eps >= Real::<T>::one() {
             // The zero function is within `eps` of the samples, relative to
@@ -645,11 +695,30 @@ impl<T: Scalar> FastEsprit<T> {
             roots,
             &self.complex_samples,
             eps,
-            (5 * roots.len()).max(100),
+            max_iterations(roots.len()),
         )?;
 
+        //
+        // For real samples the negative real roots were discarded. When the
+        // samples have such a root, the fit misses them, and the fit with
+        // the roots put back and split takes its place (ADR 0007).
+        //
+        let refit = self.refit_after_a_miss(eps);
+        let (roots, path, split_roots) = match refit {
+            Some(Refit { path, split_roots }) => {
+                (self.prony_roots.roots_put_back(), path, split_roots)
+            }
+            None => (self.prony_roots.roots(), path, 0),
+        };
+
         // The weights are scaled back to the samples as they were given.
-        let sum = prony::exponential_sum::<T>(roots, self.weights.weights(), power, grid, false)?;
+        let sum = prony::exponential_sum::<T>(
+            roots,
+            self.weights.weights(),
+            power,
+            grid,
+            split_roots > 0,
+        )?;
         self.last_fit = Some(FitInfo {
             lanczos_rank,
             capped,
@@ -659,9 +728,85 @@ impl<T: Scalar> FastEsprit<T> {
                 }
                 WeightsPath::Dense { rank } => WeightsSolve::Dense { rank },
             },
+            split_roots,
         });
         Ok(sum)
     }
+
+    /// Puts the negative real Prony roots that were discarded back when the
+    /// fit without them, whose weights were solved for last, is a miss
+    /// (ADR 0007). The residuals and the terms are those of the scaled
+    /// samples.
+    ///
+    /// `Some` when the fit with roots put back is taken: its roots are
+    /// [`PronyRoots::roots_put_back`] and its weights are left in the
+    /// workspace. Otherwise the fit without them stands, and its weights are
+    /// in the workspace as before; so it is when a further solve fails.
+    fn refit_after_a_miss(&mut self, eps: Real<T>) -> Option<Refit> {
+        if self.prony_roots.roots_put_back().is_empty() {
+            return None;
+        }
+        let real = |value: f64| <Real<T> as NumCast>::from(value).expect("a constant converts");
+        let threshold = real(MISS_FACTOR) * restart_accuracy::<T>(eps);
+        let residual = self
+            .weights
+            .largest_residual(self.prony_roots.roots(), &self.complex_samples)?;
+        if residual <= threshold {
+            return None;
+        }
+        self.weights.set_aside();
+        let refit = self.refit(eps, threshold, real(ACCEPTED_RESIDUAL_RATIO) * residual);
+        if refit.is_none() {
+            self.weights.bring_back();
+        }
+        refit
+    }
+
+    /// The fit with those negative real roots put back whose term reaches
+    /// `threshold`; `None` when there is none, when the residual exceeds
+    /// `accepted_residual`, and when a solve fails.
+    fn refit(
+        &mut self,
+        eps: Real<T>,
+        threshold: Real<T>,
+        accepted_residual: Real<T>,
+    ) -> Option<Refit> {
+        let samples = &self.complex_samples[..];
+        let roots = self.prony_roots.roots_put_back();
+        let n_roots = roots.len();
+        let mut path = self
+            .weights
+            .solve(roots, samples, eps, max_iterations(n_roots))
+            .ok()?;
+        let split_roots =
+            self.prony_roots
+                .discard_small_terms(self.weights.weights(), samples.len(), threshold);
+        if split_roots == 0 {
+            return None;
+        }
+        let roots = self.prony_roots.roots_put_back();
+        if roots.len() < n_roots {
+            path = self
+                .weights
+                .solve(roots, samples, eps, max_iterations(roots.len()))
+                .ok()?;
+        }
+        let residual = self.weights.largest_residual(roots, samples)?;
+        (residual <= accepted_residual).then_some(Refit { path, split_roots })
+    }
+}
+
+/// A fit with negative real Prony roots put back that is taken.
+struct Refit {
+    /// How its weights were obtained.
+    path: WeightsPath,
+    /// The number of negative real roots, each to be split into two terms.
+    split_roots: usize,
+}
+
+/// The limit of the iteration for the weights of `n_roots` Prony roots.
+fn max_iterations(n_roots: usize) -> usize {
+    (5 * n_roots).max(100)
 }
 
 impl<T: Scalar> SubspaceTruncation<T> {

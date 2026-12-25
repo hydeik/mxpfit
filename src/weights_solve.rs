@@ -371,6 +371,8 @@ pub(crate) enum WeightsPath {
 pub(crate) struct WeightsWorkspace<T: Scalar> {
     /// The weights of the last solve.
     weights: Vec<T>,
+    /// The weights set aside by [`WeightsWorkspace::set_aside`].
+    weights_set_aside: Vec<T>,
     gramian: GramianLdlt<T>,
     iteration: IterationWork<T>,
     dense: DenseWork<T>,
@@ -423,6 +425,7 @@ impl<T: Scalar> WeightsWorkspace<T> {
     pub(crate) fn new() -> Self {
         Self {
             weights: Vec::new(),
+            weights_set_aside: Vec::new(),
             gramian: GramianLdlt::empty(),
             iteration: IterationWork {
                 residual: Vec::new(),
@@ -476,6 +479,45 @@ impl<T: Scalar> WeightsWorkspace<T> {
         }
         let rank = self.dense_solve(roots, rhs)?;
         Ok(WeightsPath::Dense { rank })
+    }
+
+    /// Sets a copy of the weights aside, so that they survive further solves.
+    pub(crate) fn set_aside(&mut self) {
+        // Copies in both directions: with a swap the two buffers would
+        // change places, and a repeated fit would grow each to the larger
+        // of the sizes.
+        self.weights_set_aside.clone_from(&self.weights);
+    }
+
+    /// Brings the weights back that were set aside last.
+    pub(crate) fn bring_back(&mut self) {
+        self.weights.clone_from(&self.weights_set_aside);
+    }
+
+    /// The largest modulus of an entry of `rhs - V w`, for the weights `w` of
+    /// the last solve, whose arguments `roots` and `rhs` were; `None` when an
+    /// entry is not finite.
+    pub(crate) fn largest_residual(&mut self, roots: &[T], rhs: &[T]) -> Option<Real<T>> {
+        let vandermonde = Vandermonde::new(rhs.len(), roots);
+        let par = Par::Seq;
+        let fitted = &mut self.iteration.tmp;
+        refill(fitted, rhs.len(), T::zero_impl());
+        vandermonde.apply(
+            ColMut::from_slice_mut(fitted).as_mat_mut(),
+            ColRef::from_slice(&self.weights).as_mat(),
+            par,
+            self.scratch.stack(vandermonde.apply_scratch(1, par)),
+        );
+        let mut largest = <Real<T> as num_traits::Zero>::zero();
+        for (&b, &value) in rhs.iter().zip(fitted.iter()) {
+            let residual = (b - value).abs();
+            // A maximum would pass over a NaN.
+            if !Float::is_finite(residual) {
+                return None;
+            }
+            largest = Float::max(largest, residual);
+        }
+        Some(largest)
     }
 
     /// The conjugate gradient iteration for the weights, preconditioned with
