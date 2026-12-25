@@ -191,7 +191,7 @@ pub struct FitInfo {
 /// matrix with a vector is then proportional to one and the same vector
 /// exactly, without a rounding error. The solver fits such samples. A fit
 /// in which no pass leaves a vector below $1 / \sqrt{2}$ of its norm is
-/// that of the C++ version.
+/// that of the C++ version up to rounding.
 ///
 /// After a breakdown [`FitInfo::lanczos_rank`] counts the steps taken, the
 /// last of which may have a left Lanczos vector that is zero: a fit of one

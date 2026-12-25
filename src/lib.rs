@@ -220,7 +220,7 @@
 //!
 //! Where an entry says that a fit "is that of the C++ version", or that it is
 //! unchanged, this holds as far as that entry is concerned: the pairwise sums
-//! of the last entry change every fit within rounding.
+//! of departure 12 change every fit within rounding.
 //!
 //! 1. **Dense solve for the weights.** Where the C++ version solved the
 //!    least-squares problem for the weights with the Jacobi SVD of Eigen,
@@ -327,10 +327,12 @@
 //!     starting vector, and the inner products of the spectral matrix, which
 //!     both methods take the Prony roots from, are computed by pairwise
 //!     summation in the scalar of the fit, for all four scalars. The C++
-//!     version adds up the terms one after the other, or in a few lanes, and
-//!     the rounding error can grow in proportion to the number of samples:
-//!     in single precision, with $2^{18}$ samples, it pushed Prony roots out
-//!     of the unit disk, and the fit failed or missed the samples.
+//!     version takes them by the vectorized sums of Eigen, in a few lanes,
+//!     whose rounding error can grow in proportion to the number of samples.
+//!     Its fast method, run in single precision on samples of the function
+//!     sinc, has Prony roots outside the unit disk from about $2^{19}$
+//!     samples on, and with $2^{21}$ the fit misses the samples without a
+//!     sign of it.
 //!
 //! Where the C++ version owes its accuracy to the order of its operations,
 //! the crate reproduces the arithmetic of the C++ build its fixtures come
