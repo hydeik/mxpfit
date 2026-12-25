@@ -24,7 +24,7 @@ impl Storage {
     }
 
     /// Adds `count` matrices of the shape `rows x cols` with entries of the
-    /// type `V`; a vector is a matrix of one column.
+    /// type `V`.
     pub(crate) fn matrices<V>(self, count: usize, rows: usize, cols: usize) -> Self {
         let bytes = self.bytes.and_then(|bytes| {
             rows.checked_mul(cols)?
@@ -35,12 +35,20 @@ impl Storage {
         Self { bytes }
     }
 
+    /// Adds `count` vectors of `len` entries of the type `V`.
+    pub(crate) fn vectors<V>(self, count: usize, len: usize) -> Self {
+        self.matrices::<V>(count, len, 1)
+    }
+
+    /// The number of bytes; `None` when the sum has overflowed.
+    #[cfg(test)]
+    pub(crate) fn bytes(self) -> Option<usize> {
+        self.bytes
+    }
+
     /// Refuses the storage, with [`Error::StorageTooLarge`], when it has more
     /// bytes than an allocation can have, `isize::MAX`.
-    ///
-    /// This is a bound on the address space. Whether the memory exists is
-    /// not checked: an allocation within the bound that fails aborts the
-    /// process, as any other.
+    /// This is a bound on the address space and not on the memory.
     pub(crate) fn check(self) -> Result<(), Error> {
         match self.bytes {
             Some(bytes) if bytes <= isize::MAX as usize => Ok(()),
@@ -58,11 +66,11 @@ mod tests {
 
     #[test]
     fn storage_is_accepted_up_to_the_largest_allocation() {
-        let largest = Storage::new().matrices::<u8>(1, LARGEST, 1);
+        let largest = Storage::new().vectors::<u8>(1, LARGEST);
 
         assert_eq!(largest.check(), Ok(()));
         assert_eq!(
-            largest.matrices::<u8>(1, 1, 1).check(),
+            largest.vectors::<u8>(1, 1).check(),
             Err(Error::StorageTooLarge)
         );
     }
@@ -74,17 +82,17 @@ mod tests {
             // The shape, the count, the size of an entry and the sum.
             Storage::new().matrices::<u8>(1, half, half),
             Storage::new().matrices::<u8>(half, half, 1),
-            Storage::new().matrices::<u64>(1, usize::MAX / 8 + 1, 1),
+            Storage::new().vectors::<u64>(1, usize::MAX / 8 + 1),
             Storage::new()
-                .matrices::<u8>(1, usize::MAX, 1)
-                .matrices::<u8>(1, 1, 1),
+                .vectors::<u8>(1, usize::MAX)
+                .vectors::<u8>(1, 1),
         ];
 
         for storage in too_large {
             assert_eq!(storage.check(), Err(Error::StorageTooLarge));
             // A later buffer does not bring the sum back into range.
             assert_eq!(
-                storage.matrices::<u8>(1, 1, 1).check(),
+                storage.vectors::<u8>(1, 1).check(),
                 Err(Error::StorageTooLarge)
             );
         }
@@ -93,9 +101,9 @@ mod tests {
     #[test]
     fn the_check_allocates_nothing() {
         let allocations = allocations::count(|| {
-            let storage = std::hint::black_box(Storage::new().matrices::<u8>(1, LARGEST, 1));
+            let storage = std::hint::black_box(Storage::new().vectors::<u8>(1, LARGEST));
             assert!(storage.check().is_ok());
-            assert!(storage.matrices::<u8>(1, 1, 1).check().is_err());
+            assert!(storage.vectors::<u8>(1, 1).check().is_err());
         });
 
         assert_eq!(allocations, 0);
