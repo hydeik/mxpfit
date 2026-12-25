@@ -55,7 +55,7 @@ The probes near the bound used the largest number of single precision, for both 
 
 ## Consequences
 
-- Samples whose own growth exceeds the bound are an `Ok` that misses them, with an error of about 0.5 to 0.7. The residual shows it (ADR 0010).
+- Samples whose own growth exceeds the bound are an `Ok` that misses them, with an error of about 0.5 to 0.9, depending on the other terms. The residual shows it (ADR 0010).
 - The bound relies on accurate long sums. With the sums of a long `f32` fit taken naively, rounding errors push roots of the signal outside the unit circle, and the wider bound keeps them; with pairwise sums no harmful spurious root was seen in long signals (none outside for sinc and the Gaussian, a growth of at most about 1.1 for undamped modes in noise from `N = 1024`).
 - Noisy fits with a maximum number of terms close to the window get more terms, with a smaller error on the grid: for `N = 200`, a maximum of 100, noise of 0.1 and `eps = 1e-6` in `f32`, 96 terms with the error `4.6e-2` in place of 53 with `9.1e-2`.
 - Terms that grow make extrapolation beyond the grid worse. The accuracy of a fit holds on the grid.
