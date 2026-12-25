@@ -106,6 +106,16 @@ pub struct TruncationInfo {
 ///
 /// In single precision, Hankel singular values below about `1e-19` are
 /// computed as zero. They belong to the terms that are discarded.
+///
+/// The small numbers behind them make subnormal products in every sweep of
+/// the one-sided Jacobi SVD, and on Intel processors an operation on
+/// subnormal numbers takes tens of times as long as one on normal numbers. A
+/// single precision truncation whose SVD runs to its limit of sweeps
+/// ([`TruncationInfo::sweep_limit_reached`]) is therefore several times
+/// slower there than on AMD or Apple processors. Flushing subnormal numbers
+/// to zero (the FTZ and DAZ modes of the processor) removes the cost but
+/// changes the results; the crate does not set these modes and is not tested
+/// with them.
 #[derive(Clone, Debug)]
 pub struct BalancedTruncation<T: Scalar> {
     /// The square roots of the weights.
