@@ -168,7 +168,7 @@ pub(crate) fn real_eigenvalues<R: RealField + Copy>(
     let n = matrix.nrows();
     let (mut re, stack) = stack.make_with(n, |_| R::zero_impl());
     let (mut im, stack) = stack.make_with(n, |_| R::zero_impl());
-    evd::evd_real(
+    crate::diag::vz!(evd::evd_real(
         matrix,
         DiagMut::from_slice_mut(&mut re),
         DiagMut::from_slice_mut(&mut im),
@@ -177,7 +177,7 @@ pub(crate) fn real_eigenvalues<R: RealField + Copy>(
         Par::Seq,
         stack,
         Default::default(),
-    )?;
+    ))?;
     for (value, (&re, &im)) in eigenvalues.iter_mut().zip(re.iter().zip(im.iter())) {
         *value = Complex::new(re, im);
     }
@@ -196,7 +196,7 @@ pub(crate) fn complex_eigenvalues<R: RealField>(
     eigenvalues: &mut [Complex<R>],
     stack: &mut MemStack,
 ) -> Result<(), EvdError> {
-    evd::evd_cplx(
+    crate::diag::vz!(evd::evd_cplx(
         matrix,
         DiagMut::from_slice_mut(eigenvalues),
         None,
@@ -204,7 +204,7 @@ pub(crate) fn complex_eigenvalues<R: RealField>(
         Par::Seq,
         stack,
         Default::default(),
-    )
+    ))
 }
 
 /// The storage of the computation of the Prony roots, kept by a solver
@@ -290,14 +290,14 @@ impl<T: Scalar> PronyRoots<T> {
         // does not.
         let mut g = MatMut::from_column_major_slice_mut(spectral, nterms, nterms);
         for j in 0..nterms {
-            matmul(
+            crate::diag::vz!(matmul(
                 g.rb_mut().get_mut(.., j..j + 1),
                 Accum::Replace,
                 basis.get(..nc - 1, ..).adjoint(),
                 basis.get(1.., j..j + 1),
                 one,
                 Par::Seq,
-            );
+            ));
         }
         // nu: the adjoint of the last row of the basis.
         nu.clear();

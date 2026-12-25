@@ -717,7 +717,7 @@ fn dense_solve_in<T: Scalar>(
         ),
         svd::svd_scratch::<T>(size, n, svd_vectors, svd_vectors, par, Default::default()),
     ]));
-    col_piv_qr::qr_in_place(
+    crate::diag::vz!(col_piv_qr::qr_in_place(
         MatMut::from_column_major_slice_mut(qr, m, n),
         MatMut::from_column_major_slice_mut(q_coeff, block_size, size),
         perm,
@@ -725,19 +725,21 @@ fn dense_solve_in<T: Scalar>(
         par,
         stack,
         Default::default(),
-    );
+    ));
 
     // c <- Q^H rhs; its first `size` entries are the right-hand side of the
     // triangular system.
     c.clear();
     c.extend_from_slice(rhs);
-    apply_block_householder_sequence_transpose_on_the_left_in_place_with_conj(
-        MatRef::from_column_major_slice(&qr[..m * size], m, size),
-        MatRef::from_column_major_slice(q_coeff, block_size, size),
-        Conj::Yes,
-        ColMut::from_slice_mut(c).as_mat_mut(),
-        par,
-        stack,
+    crate::diag::vz!(
+        apply_block_householder_sequence_transpose_on_the_left_in_place_with_conj(
+            MatRef::from_column_major_slice(&qr[..m * size], m, size),
+            MatRef::from_column_major_slice(q_coeff, block_size, size),
+            Conj::Yes,
+            ColMut::from_slice_mut(c).as_mat_mut(),
+            par,
+            stack,
+        )
     );
 
     // R = U S W^H
@@ -750,7 +752,7 @@ fn dense_solve_in<T: Scalar>(
     refill(s, size, zero);
     refill(u, size * size, zero);
     refill(w, n * size, zero);
-    svd::svd(
+    crate::diag::vz!(svd::svd(
         MatRef::from_column_major_slice(r, size, n),
         DiagMut::from_slice_mut(s),
         Some(MatMut::from_column_major_slice_mut(u, size, size)),
@@ -758,7 +760,7 @@ fn dense_solve_in<T: Scalar>(
         par,
         stack,
         Default::default(),
-    )
+    ))
     .map_err(|_| Error::NoConvergence {
         stage: Stage::Weights,
     })?;

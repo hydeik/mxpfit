@@ -340,14 +340,14 @@ fn truncate_sum<T: Scalar>(
     //   A1 = U^H diag(a) conj(U),  b1 = U^H b.
     let scaled = Mat::<T>::from_fn(n, k, |i, j| exponents[i] * u[(i, j)].conj());
     let mut a1 = Mat::<T>::zeros(k, k);
-    matmul(
+    crate::diag::vz!(matmul(
         a1.as_mut(),
         Accum::Replace,
         u.adjoint(),
         scaled.as_ref(),
         one,
         Par::Seq,
-    );
+    ));
     let b1: Vec<T> = (0..k)
         .map(|j| {
             let mut entry = zero;
@@ -405,14 +405,14 @@ fn symmetric_eigen<T: Scalar>(a: MatRef<'_, T>) -> Result<(Vec<T>, Mat<T>), EvdE
             par,
             Default::default(),
         ));
-        evd::self_adjoint_evd(
+        crate::diag::vz!(evd::self_adjoint_evd(
             a,
             DiagMut::from_slice_mut(&mut values),
             Some(vectors.as_mut()),
             par,
             MemStack::new(&mut buffer),
             Default::default(),
-        )?;
+        ))?;
         return Ok((values, vectors));
     }
 
@@ -431,7 +431,7 @@ fn symmetric_eigen<T: Scalar>(a: MatRef<'_, T>) -> Result<(Vec<T>, Mat<T>), EvdE
         par,
         Default::default(),
     ));
-    evd::evd_cplx(
+    crate::diag::vz!(evd::evd_cplx(
         a.as_ref(),
         DiagMut::from_slice_mut(&mut complex_values),
         None,
@@ -439,7 +439,7 @@ fn symmetric_eigen<T: Scalar>(a: MatRef<'_, T>) -> Result<(Vec<T>, Mat<T>), EvdE
         par,
         MemStack::new(&mut buffer),
         Default::default(),
-    )?;
+    ))?;
 
     for j in 0..n {
         values[j] = T::from_re_im(complex_values[j].re, complex_values[j].im);

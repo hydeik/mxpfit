@@ -400,6 +400,7 @@ struct ReadmeDoctests;
 mod allocations;
 mod balanced_truncation;
 mod coneigensolver;
+mod diag;
 mod error;
 mod esprit;
 mod exponential_sum;

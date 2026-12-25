@@ -1,0 +1,130 @@
+# MEASUREMENT ONLY (issue #72), not to be merged. Runs on a push to its own
+# branch only. The C++ version (branch bench/72-x86-64-cpp) and the Rust port
+# are built and timed on the same runner, in turns. Several replicas, because
+# the processor of a runner cannot be chosen.
+name: Compare with the C++ version on x86_64
+
+on:
+  push:
+    branches: [bench/72-x86-64-rust]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  measure:
+    name: ${{ matrix.part }} ${{ matrix.replica }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # main: all cases but c32, with the default starting vectors.
+        # starts32, starts64: Example 1 over ten starting vectors.
+        # heavy: Example 3 in c32, one run of which takes a minute or more.
+        part: [main, starts32, starts64, heavy]
+        replica: [1, 2, 3, 4, 5, 6]
+        exclude:
+          - { part: starts32, replica: 5 }
+          - { part: starts32, replica: 6 }
+          - { part: starts64, replica: 5 }
+          - { part: starts64, replica: 6 }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: bench/72-x86-64-cpp
+          path: cpp-version
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Libraries
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libeigen3-dev libfftw3-dev
+      - name: Build
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir bin
+          cpp() {
+            cmake -S cpp-version/cpp -B "build-$1" -DBUILD_ORACLE=ON \
+              -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS="$2" > "$1.log" 2>&1
+            cmake --build "build-$1" --target oracle_benchmark >> "$1.log" 2>&1
+            cp "build-$1/oracle/oracle_benchmark" "bin/$1"
+          }
+          cpp cpp "" & a=$!
+          cpp cpp-native "-march=native" & b=$!
+          wait $a || { tail -50 cpp.log; exit 1; }
+          wait $b || { tail -50 cpp-native.log; exit 1; }
+          rust() {
+            RUSTFLAGS="$3" cargo build --locked --release --example bench72 \
+              --features "$2" --target-dir "target/$1"
+            cp "target/$1/release/examples/bench72" "bin/$1"
+          }
+          rust rust "" ""
+          rust rust-vz diag-vz ""
+          rust rust-native "" "-C target-cpu=native"
+      - name: Environment
+        shell: bash
+        run: |
+          {
+            echo "CPU|$(lscpu | sed -n 's/^Model name: *//p' | head -1)"
+            echo "AVX512|$(grep -c -m1 avx512f /proc/cpuinfo || true)"
+            echo "GCC|$(g++ --version | head -1)"
+            echo "RUSTC|$(rustc --version)"
+            echo "IMAGE|$ImageOS $ImageVersion"
+            dpkg-query -W -f 'PACKAGE|${Package} ${Version}\n' libeigen3-dev libfftw3-dev libc6
+            for l in libfftw3 libfftw3f; do
+              echo "FFTW|$(strings /usr/lib/x86_64-linux-gnu/$l.so | grep -m1 '^fftw-3')"
+            done
+            echo "NATIVE|$(g++ -march=native -Q --help=target | sed -n 's/^ *-march= *//p' | head -1)"
+          } | tee results.txt
+      - name: Measure
+        shell: bash
+        run: |
+          set -uo pipefail
+          # run <round> <label> <binary> <arguments>
+          run() {
+            local round=$1 label=$2 bin=$3; shift 3
+            "bin/$bin" "$@" 2>&1 | sed "s/^/DATA|$round|$label|$bin|/" | tee -a results.txt
+          }
+          case "${{ matrix.part }}" in
+            main)
+              for round in 1 2 3; do
+                for v in cpp rust rust-vz cpp-native rust-native; do
+                  run $round default $v time=1 runs=3 example1 f32 f64
+                  run $round default $v time=1 runs=5 example3 f32 f64 c64
+                  run $round ftz $v time=0.5 runs=5 ftz example3 f32
+                done
+              done
+              cargo bench --bench fit --locked --target-dir target/rust -- \
+                --warm-up-time 1 --measurement-time 2 \
+                'example3_balanced_truncation/(f32|f64|c64)|example1.*/(1024|65536)$'
+              python3 benches/summary.py target/rust/criterion |
+                sed 's/^/DATA|1|criterion|rust|/' | tee -a results.txt
+              ;;
+            starts32 | starts64)
+              s=f${{ matrix.part == 'starts32' && '32' || '64' }}
+              for seed in 1 2 3 4 5 6 7 8 9 10; do
+                a="time=0.05 runs=1 example1 $s seed=$seed"
+                run $seed starts cpp $a
+                run $seed same rust $a start=cpp
+                run $seed starts rust $a start=uniform
+                run $seed starts rust-vz $a start=uniform
+              done
+              ;;
+            heavy)
+              a="time=0 runs=1 warmup=0 example3 c32"
+              for v in cpp rust cpp-native rust-native; do run 1 default $v $a; done
+              for v in cpp rust cpp-native rust-native; do run 1 ftz $v ftz $a; done
+              for v in rust cpp rust-vz; do run 2 default $v $a; done
+              ;;
+          esac
+          echo "STEAL|$(grep '^cpu ' /proc/stat)" | tee -a results.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results-${{ matrix.part }}-${{ matrix.replica }}
+          path: results.txt

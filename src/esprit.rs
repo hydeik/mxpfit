@@ -196,7 +196,7 @@ impl<T: Scalar> Esprit<T> {
             column.copy_from_slice(&samples[j..j + rows]);
         }
         let (no, thin) = (ComputeSvdVectors::No, ComputeSvdVectors::Thin);
-        let decomposition = svd::svd(
+        let decomposition = crate::diag::vz!(svd::svd(
             MatRef::from_column_major_slice(&self.hankel, rows, cols),
             DiagMut::from_slice_mut(&mut self.singular_values),
             None,
@@ -211,7 +211,7 @@ impl<T: Scalar> Esprit<T> {
                 Default::default(),
             )),
             Default::default(),
-        );
+        ));
         if decomposition.is_err() {
             // The decomposition fails on a matrix that is not finite, which
             // `fit_unchecked` lets through.

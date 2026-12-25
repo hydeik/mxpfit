@@ -36,6 +36,9 @@ rustfft = "6.4"
 criterion = "0.8"
 serde_json = { version = "1", features = ["float_roundtrip"] }
 
+[features]
+diag-vz = []
+
 [[bench]]
 name = "fit"
 harness = false

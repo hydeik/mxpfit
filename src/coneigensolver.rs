@@ -121,7 +121,14 @@ pub(crate) fn self_adjoint_coneigensolver<T: Scalar>(
 
     // Form G = D (X^T X) D.
     let mut g = Mat::<T>::zeros(n, n);
-    matmul(g.as_mut(), Accum::Replace, x.transpose(), x, one, Par::Seq);
+    crate::diag::vz!(matmul(
+        g.as_mut(),
+        Accum::Replace,
+        x.transpose(),
+        x,
+        one,
+        Par::Seq
+    ));
     for j in 0..n {
         for i in 0..n {
             g[(i, j)] = g[(i, j)].mul_real(d[i] * d[j]);
@@ -166,14 +173,14 @@ pub(crate) fn self_adjoint_coneigensolver<T: Scalar>(
 
     // U = conj(X) conj(Y).
     let mut vectors = Mat::<T>::zeros(m, n);
-    matmul(
+    crate::diag::vz!(matmul(
         vectors.as_mut(),
         Accum::Replace,
         x.conjugate(),
         y.as_ref().conjugate(),
         one,
         Par::Seq,
-    );
+    ));
 
     if !T::IS_REAL {
         // Rotate the phase of each con-eigenvector so that U^T U = I.
