@@ -230,7 +230,20 @@
 //!    space and fits the samples, as [`Esprit`] does (ADR 0005). A fit
 //!    that takes fewer steps than its Hankel matrix has rows and columns
 //!    is that of the C++ version.
-//! 5. **Samples of any size.** The norms of the fast method are computed
+//! 5. **A breakdown of the Lanczos bidiagonalization.** The C++ version
+//!    orthogonalizes a new Lanczos vector once against those before it. A
+//!    vector that is zero in exact arithmetic is then the rounding error
+//!    of that one pass; it was normalized all the same, the Lanczos
+//!    vectors lost their orthogonality, and the fit missed the samples
+//!    without a sign of it. So it was with samples that are constant, or
+//!    one undamped mode at a frequency the FFT represents exactly, in a
+//!    number that is the FFT length. [`FastEsprit`] makes a second pass
+//!    when the first left the vector below $1 / \sqrt{2}$ of its norm,
+//!    and when the second pass shrinks the vector by as much again it
+//!    takes the vector to be zero and ends the bidiagonalization, with
+//!    the Lanczos vectors it has (ADR 0006). A fit in which no first pass
+//!    cancels is that of the C++ version.
+//! 6. **Samples of any size.** The norms of the fast method are computed
 //!    from squares, which underflow or overflow for samples far from one:
 //!    for samples of about $10^{-155}$ and below in double precision the
 //!    C++ version returned a sum that misses them, or the empty sum, and
@@ -240,13 +253,13 @@
 //!    power. Both products are exact unless a number is subnormal, so that
 //!    the exponents of a fit do not depend on the size of the samples; a
 //!    fit the C++ version gets right is unchanged.
-//! 6. **Validation and errors.** The C++ version checked its input with
+//! 7. **Validation and errors.** The C++ version checked its input with
 //!    assertions or not at all and reported no failure. The crate validates
 //!    the input and returns an [`Error`], see [Errors](#errors) above; a
 //!    truncation rejects exponents outside the right half-plane and, for a
 //!    real scalar, negative weights, of which the C++ version took the
 //!    square root.
-//! 7. **Libraries.** The linear algebra is faer in place of Eigen and the
+//! 8. **Libraries.** The linear algebra is faer in place of Eigen and the
 //!    FFT is rustfft and realfft in place of FFTW, with an FFT length that
 //!    is the smallest even number of the form $2^a$ or $3 \cdot 2^a$ that
 //!    suffices. The eigenvalue decompositions, the singular value
@@ -261,7 +274,7 @@
 //!    truncation agrees with the C++ one in its number of terms and, as a
 //!    function, to about the accuracy that was asked for, not digit by
 //!    digit in its exponents and weights (ADR 0001).
-//! 8. **Guards of the truncation.** The decomposition of the Gramian stops
+//! 9. **Guards of the truncation.** The decomposition of the Gramian stops
 //!    at a pivot that is exactly zero, also when its threshold
 //!    $\varepsilon \\, u^2$ has underflowed to zero; the C++ version then
 //!    divided by the pivot, and a sum with a weight that is zero came out
@@ -331,17 +344,12 @@
 //!   limit of the working precision is sensitive to rounding: whether the
 //!   iteration for the weights is accepted after one step or two can change
 //!   the error of the fit within the accuracy asked for.
-//! - **Constant samples in the fast method.** [`FastEsprit`] does not fit
-//!   reliably samples that are constant, or one undamped mode at a
-//!   frequency the FFT represents exactly, when their number is the FFT
-//!   length: an even number of the form $2^a$ or $3 \cdot 2^a$. The
-//!   products with the Hankel matrix are then exactly proportional to one
-//!   vector, the Lanczos vectors lose their orthogonality, and the fit is a
-//!   sum that misses the samples or [`Error::NumericalBreakdown`], with a
-//!   Lanczos rank ([`FitInfo::lanczos_rank`]) equal to the number of steps
-//!   allowed. [`Esprit`] fits such samples, and so does the fast method with
-//!   another number of them; see the limits of [`FastEsprit`]. The C++
-//!   version behaves alike, for every even number of samples.
+//! - **Real samples with a negative real Prony root in the fast method.**
+//!   [`FastEsprit`] discards a negative real Prony root of real samples:
+//!   samples $c \\, (-1)^k$, whose root is $-1$, are returned as an `Ok`
+//!   that misses them. [`Esprit`] fits such samples, and so does the fast
+//!   method with a complex scalar; see the limits of [`FastEsprit`]. The
+//!   C++ version behaves alike.
 //! - **A Hankel matrix that does not hold the terms.** The dimensions
 //!   [`FastEsprit::new`] and [`Esprit::new`] accept include Hankel matrices
 //!   with fewer than $M$ rows (`window_len`) or fewer than $M + 1$ columns
