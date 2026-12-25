@@ -114,6 +114,8 @@
 //! accuracy that is not positive) is reported as an [`Error`], never by a
 //! panic, and so is a computation that does not converge or leaves the
 //! finite numbers. A sum that is returned has finite exponents and weights.
+//! It can miss the samples all the same: a poor fit is not an error, and
+//! [`FitInfo::residual`] tells how good a fit by [`FastEsprit`] is.
 //! The methods `fit_unchecked` and `truncate_unchecked` skip the scans of
 //! the input, for a caller who knows it to be valid; they keep these
 //! guarantees.
@@ -368,6 +370,9 @@
 //!   `truncate_unchecked`.
 //! - What a call did is reported by [`FastEsprit::last_fit`] ([`FitInfo`])
 //!   and [`BalancedTruncation::last_truncation`] ([`TruncationInfo`]).
+//!   [`FitInfo::residual`] is the residual of the sum returned, relative to
+//!   the largest sample, for every fit by [`FastEsprit`]; the C++ version
+//!   did not compute it (ADR 0010).
 //! - `ExponentialSum` and its view `ExponentialSumWrapper` are
 //!   [`ExponentialSum`] and [`ExponentialSumRef`]. A sum holds finite
 //!   exponents and weights of one scalar type and equal number; the
@@ -422,9 +427,16 @@
 //!   when the fit without it misses the scaled samples by more than
 //!   $100 \max(\varepsilon, u^{3/4})$ and its term reaches that size. A
 //!   smaller one is discarded: the fit is an `Ok` whose error can reach that
-//!   threshold relative to the largest sample, and nothing reports it.
+//!   threshold relative to the largest sample. The root is not reported, the
+//!   error is, by [`FitInfo::residual`].
 //!   [`Esprit`] picks up such a root, and so does the fast method with a
 //!   complex scalar; see the limits of [`FastEsprit`].
+//! - **Single precision fits of long signals.** The error of a fit in single
+//!   precision grows with the number of samples $N$ and can exceed
+//!   $\varepsilon$ by far; no size is guaranteed. Look at
+//!   [`FitInfo::residual`], and fit in double precision for $N$ above about
+//!   $2^{14}$ or $\varepsilon$ below `1e-4`. Measured examples are in the
+//!   documentation of [`FastEsprit`] (ADR 0010).
 //! - **A Hankel matrix that does not hold the terms.** The dimensions
 //!   [`FastEsprit::new`] and [`Esprit::new`] accept include Hankel matrices
 //!   with fewer than $M$ rows (`window_len`) or fewer than $M + 1$ columns

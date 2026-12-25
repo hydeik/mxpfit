@@ -54,11 +54,21 @@ pub enum Error {
     },
     /// An iterative solve of a dense eigenvalue or singular value problem did
     /// not converge.
+    ///
+    /// At the stage [`Stage::Weights`] it is the singular value decomposition
+    /// of the dense solve for the weights. That is not expected for finite
+    /// samples, and not guaranteed against, the decomposition being
+    /// iterative.
     NoConvergence {
         /// The stage that failed.
         stage: Stage,
     },
-    /// Finite, accepted input produced a non-finite exponent or weight.
+    /// The computation left the finite numbers: an exponent or a weight is
+    /// NaN or infinite, so that there is no finite sum to return.
+    ///
+    /// A sum that is finite and misses the samples of a fit is not an error,
+    /// also when its values overflow on the grid; see
+    /// [`FitInfo::residual`](crate::FitInfo::residual).
     NumericalBreakdown {
         /// The stage that failed.
         stage: Stage,

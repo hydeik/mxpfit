@@ -118,6 +118,8 @@ for_all_scalars!(
     a_starting_vector_in_the_null_space_of_the_hankel_matrix_gives_the_empty_sum,
     the_solver_stays_usable_after_an_error,
     last_fit_reports_the_last_successful_fit,
+    the_residual_reported_is_that_of_the_sum_returned,
+    the_residual_of_the_empty_sum_is_one_unless_the_samples_are_all_zero,
     an_accuracy_of_one_or_more_gives_the_empty_sum,
     zero_samples_give_the_empty_sum,
     the_default_starting_vector_is_reproducible,
@@ -739,7 +741,7 @@ fn a_starting_vector_in_the_null_space_of_the_hankel_matrix_gives_the_empty_sum<
         .unwrap();
 
     assert_eq!(T::widen(sum).len(), 0);
-    assert!(solver.last_fit().is_some());
+    assert_eq!(solver.last_fit().unwrap().residual, 1.0);
 }
 
 fn the_solver_stays_usable_after_an_error<T: Sample>() {
@@ -816,6 +818,57 @@ fn last_fit_reports_the_last_successful_fit<T: Sample>() {
             .is_err()
     );
     assert_eq!(solver.last_fit(), None);
+}
+
+/// The residual a fit reports is that of the sum it returns, relative to the
+/// largest sample, as evaluated in double precision: for a fit, for a miss,
+/// which has fewer terms than the samples, and whatever the size of the
+/// samples.
+fn the_residual_reported_is_that_of_the_sum_returned<T: Sample>() {
+    let accuracy = T::real_of(eps::<T>());
+    for (max_terms, size) in [(6, 1.0), (6, 3.0e10), (1, 1.0), (1, 3.0e10)] {
+        let samples: Vec<T> = widened(&known_samples::<T>())
+            .iter()
+            .map(|z| T::of(size * z.re, size * z.im))
+            .collect();
+        let mut solver = FastEsprit::<T>::new(N, N / 2, max_terms).unwrap();
+
+        let sum = solver.fit(&samples, grid::<T>(), accuracy).unwrap();
+
+        let residual = solver.last_fit().unwrap().residual;
+        let wide = widened(&samples);
+        let largest = wide.iter().map(|z| z.norm()).fold(0.0, f64::max);
+        let error = T::widen(sum).max_error(&wide, X0, DELTA) / largest;
+        let what = format!("{max_terms} terms, size {size:e}");
+        // The rounding errors of the residual itself.
+        assert!(
+            (residual - error).abs() <= 100.0 * T::EPSILON,
+            "{what}: residual {residual:e}, error {error:e}"
+        );
+        assert_eq!(residual > 0.01, max_terms == 1, "{what}: {residual:e}");
+    }
+}
+
+/// The empty sum misses samples that are not zero by all of them, and fits
+/// samples that are all zero.
+fn the_residual_of_the_empty_sum_is_one_unless_the_samples_are_all_zero<T: Sample>() {
+    let zeros = vec![T::of(0.0, 0.0); N];
+    let known = known_samples::<T>();
+    let small = T::real_of(eps::<T>());
+    let mut solver = FastEsprit::<T>::new(N, N / 2, 6).unwrap();
+    for fit in [FastEsprit::fit, FastEsprit::fit_unchecked] {
+        for (samples, accuracy, expected) in [
+            (&zeros, small, 0.0),
+            (&zeros, T::real_of(1.0), 0.0),
+            (&known, T::real_of(1.0), 1.0),
+            (&known, T::real_of(1.5), 1.0),
+        ] {
+            let sum = fit(&mut solver, samples, grid::<T>(), accuracy).unwrap();
+
+            assert_eq!(T::widen(sum).len(), 0);
+            assert_eq!(solver.last_fit().unwrap().residual, expected);
+        }
+    }
 }
 
 fn an_accuracy_of_one_or_more_gives_the_empty_sum<T: Sample>() {
@@ -1427,6 +1480,7 @@ macro_rules! for_real_scalars {
 for_real_scalars!(
     real_samples_with_the_prony_root_minus_one_are_fitted_by_two_terms,
     a_refit_that_gains_too_little_is_not_taken,
+    the_residual_of_a_fit_with_a_root_put_back_is_that_of_the_second_fit,
     a_negative_real_root_with_a_small_term_stays_discarded,
     a_small_negative_real_root_stays_discarded_next_to_one_put_back,
     a_fit_with_a_split_root_depends_neither_on_the_size_of_the_samples_nor_on_the_grid,
@@ -1490,6 +1544,37 @@ fn a_refit_that_gains_too_little_is_not_taken<T: Sample>() {
     assert_eq!(fitted.len(), 2, "{fitted:?}");
     let error = relative_error(&fitted, &samples);
     assert!((0.25..0.30).contains(&error), "error {error:e}");
+    // The residual reported is not that of the fit refused.
+    assert!(
+        (info.residual - error).abs() <= 1000.0 * T::EPSILON,
+        "{info:?}"
+    );
+}
+
+/// The fit without the negative real root misses the samples by about the
+/// size of its term, `0.5`; the residual reported is that of the fit with the
+/// root put back, which is returned: the size of the noise.
+fn the_residual_of_a_fit_with_a_root_put_back_is_that_of_the_second_fit<T: Sample>() {
+    use std::f64::consts::PI;
+    let mut noise = Random(8);
+    let samples: Vec<T> = real_modes::<T>(&[(1.0, 0.95, 0.0), (0.5, 1.0, PI)], 128)
+        .iter()
+        .map(|x| T::of(x.to_c64().re + 0.01 * noise.real(), 0.0))
+        .collect();
+    let mut solver = FastEsprit::<T>::new(128, 64, 2).unwrap();
+
+    let sum = solver
+        .fit(&samples, unit_grid::<T>(), T::real_of(eps::<T>()))
+        .unwrap();
+
+    let info = *solver.last_fit().unwrap();
+    assert_eq!(info.split_roots, 1);
+    assert!((1.0e-3..3.0e-2).contains(&info.residual), "{info:?}");
+    let error = relative_error(&T::widen(sum), &samples);
+    assert!(
+        (info.residual - error).abs() <= 1000.0 * T::EPSILON,
+        "{info:?}, error {error:e}"
+    );
 }
 
 /// The limit that remains: the term of the negative real root is above the

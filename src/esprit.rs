@@ -53,6 +53,11 @@ use crate::weights_solve::WeightsWorkspace;
 /// $L \approx N / 2$. It is the reference the fast method is compared with;
 /// use [`FastEsprit`] for anything else.
 ///
+/// The solver does not report how well a sum fits the samples, and a sum
+/// that misses them is an `Ok`. For the residual, evaluate the sum on the
+/// grid with [`ExponentialSumRef::eval_into`] and compare the values with the
+/// samples; [`FastEsprit`] reports it in [`FitInfo::residual`].
+///
 /// [`new`](Self::new) allocates the Hankel matrix and its singular vectors.
 /// The remaining work buffers grow to the size the fits need and are kept.
 /// The singular value decomposition of the linear algebra library allocates
@@ -71,6 +76,8 @@ use crate::weights_solve::WeightsWorkspace;
 /// (2013) 1024-1039.
 ///
 /// [`FastEsprit`]: crate::FastEsprit
+/// [`FitInfo::residual`]: crate::FitInfo::residual
+/// [`ExponentialSumRef::eval_into`]: crate::ExponentialSumRef::eval_into
 pub struct Esprit<T: Scalar> {
     dimensions: Dimensions,
     /// The Hankel matrix, column-major.
@@ -183,9 +190,35 @@ impl<T: Scalar> Esprit<T> {
     /// - [`Error::NoConvergence`] when the singular value decomposition of
     ///   the Hankel matrix, the eigenvalue solve for the Prony roots, or the
     ///   singular value decomposition of the weights solve does not
-    ///   converge;
-    /// - [`Error::NumericalBreakdown`] when an exponent or a weight of the
-    ///   result is not finite.
+    ///   converge. At the stage [`Stage::Weights`] this is not expected for
+    ///   finite samples, and not guaranteed against, the decomposition being
+    ///   iterative;
+    /// - [`Error::NumericalBreakdown`] when an exponent or a weight is not
+    ///   finite, so that there is no sum to return.
+    ///
+    /// A fit of finite samples is never an error because it is poor: a sum
+    /// that misses the samples is an `Ok`.
+    ///
+    /// The known causes, and what to do:
+    ///
+    /// - [`Error::NoConvergence`] at the stage [`Stage::PronyRoots`]: the
+    ///   samples are close to the largest number of the scalar, as
+    ///   `1e38 * 0.9^k` in `f32`. The solver does not scale its samples, as
+    ///   [`FastEsprit`](crate::FastEsprit) does. Use smaller samples, with
+    ///   `eps` scaled along, or `f64`.
+    /// - [`Error::NumericalBreakdown`] at the stage [`Stage::PronyRoots`]:
+    ///   the Hankel matrix has too few columns, as with
+    ///   `window_len = n_samples`, or the samples are concentrated in the
+    ///   last one, as `[0, 0, 1]`. Use a shorter window, which gives more
+    ///   columns, and look at the end of the samples.
+    /// - The same error when a Prony root is exactly zero, and its exponent
+    ///   infinite. Samples that are zero but for the first, as `[1, 0, 0]`,
+    ///   can have such a root.
+    /// - [`Error::NumericalBreakdown`] at the stage [`Stage::Weights`]: a
+    ///   weight leaves the range of the scalar, for samples close to its
+    ///   largest number, or as the weight is shifted by a large `grid.x0`.
+    ///   Use smaller samples, an origin of $x$ close to the grid, so that
+    ///   `grid.x0` is small, or `f64`.
     ///
     /// The solver stays usable after an error.
     pub fn fit(
