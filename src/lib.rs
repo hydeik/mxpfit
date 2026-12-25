@@ -323,6 +323,16 @@
 //!   discards, and the SVD may then run to its limit of sweeps
 //!   ([`TruncationInfo::sweep_limit_reached`]); the result is accepted all
 //!   the same. The C++ version behaves alike.
+//! - **Running time of a single precision truncation on Intel processors.**
+//!   The small entries behind those con-eigenvalues make subnormal products
+//!   in every sweep of the one-sided Jacobi SVD. On Intel processors an
+//!   operation on subnormal numbers takes tens of times as long as one on
+//!   normal numbers, so that a single precision truncation whose SVD runs
+//!   to its limit of sweeps is several times slower there than on AMD or
+//!   Apple processors, where the cost is small. Double precision is not
+//!   affected. Flushing subnormal numbers to zero (the FTZ and DAZ modes of
+//!   the processor) removes the cost but changes the results; the crate
+//!   does not set these modes and is not tested with them.
 //! - **Reproducibility of a fit.** The default starting vector of
 //!   [`FastEsprit`] is the same within one version of the crate, on every
 //!   platform; it may change between versions. Set the vector with
