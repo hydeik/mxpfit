@@ -104,7 +104,8 @@ for_all_scalars!(
     esprit_recovers_known_exponents_and_weights,
     the_one_shot_function_is_a_fit_with_half_the_samples_as_window,
     dimensions_out_of_range_are_rejected,
-    dimensions_whose_storage_cannot_exist_are_rejected,
+    dimensions_whose_storage_is_too_large_are_rejected,
+    the_storage_is_bounded_as_a_sum,
     samples_of_another_length_are_rejected,
     an_invalid_accuracy_or_grid_is_rejected,
     a_non_finite_sample_is_rejected_with_its_index,
@@ -317,8 +318,6 @@ fn dimensions_out_of_range_are_rejected<T: Sample>() {
             Esprit::<T>::new(n_samples, window_len, max_terms).unwrap_err(),
             expected
         );
-        // The message names the inequality, not the storage.
-        assert!(expected.to_string().ends_with("is required"), "{expected}");
     }
     for (n_samples, window_len, max_terms) in [(10, 5, 5), (10, 8, 3), (10, 3, 3), (1, 1, 1)] {
         assert!(FastEsprit::<T>::new(n_samples, window_len, max_terms).is_ok());
@@ -326,9 +325,9 @@ fn dimensions_out_of_range_are_rejected<T: Sample>() {
     }
 }
 
-/// Dimensions that satisfy the inequalities, of a solver whose storage has
-/// more bytes than an allocation can have: an error, not a panic.
-fn dimensions_whose_storage_cannot_exist_are_rejected<T: Sample>() {
+/// Dimensions that satisfy the inequality, of a solver whose storage has more
+/// bytes than an allocation can have: an error of its own, not a panic.
+fn dimensions_whose_storage_is_too_large_are_rejected<T: Sample>() {
     // (n_samples, window_len, max_terms)
     let too_large = [
         (usize::MAX, 1, 1),
@@ -337,18 +336,13 @@ fn dimensions_whose_storage_cannot_exist_are_rejected<T: Sample>() {
         (usize::MAX / 2, usize::MAX / 4, 3),
     ];
     for (n_samples, window_len, max_terms) in too_large {
-        let expected = Error::InvalidDimensions {
-            n_samples,
-            window_len,
-            max_terms,
-        };
         assert_eq!(
             FastEsprit::<T>::new(n_samples, window_len, max_terms).unwrap_err(),
-            expected
+            Error::StorageTooLarge
         );
         assert_eq!(
             Esprit::<T>::new(n_samples, window_len, max_terms).unwrap_err(),
-            expected
+            Error::StorageTooLarge
         );
     }
     // The samples would fit in memory; the Hankel matrix of the plain
@@ -360,11 +354,28 @@ fn dimensions_whose_storage_cannot_exist_are_rejected<T: Sample>() {
     let (n_samples, window_len) = (usize::MAX >> 1, usize::MAX >> 2);
     assert_eq!(
         Esprit::<T>::new(n_samples, window_len, 1).unwrap_err(),
-        Error::InvalidDimensions {
-            n_samples,
-            window_len,
-            max_terms: 1
-        }
+        Error::StorageTooLarge
+    );
+}
+
+/// The bound is on the sum of the buffers: a square matrix of the order used
+/// here has fewer bytes than an allocation can have, and each solver holds
+/// more than one of them.
+fn the_storage_is_bounded_as_a_sum<T: Sample>() {
+    let order = (0.9 * (isize::MAX as f64 / size_of::<T>() as f64).sqrt()) as usize;
+    let one_matrix = order * order * size_of::<T>();
+    assert!(one_matrix < isize::MAX as usize && one_matrix > isize::MAX as usize / 2);
+
+    let n_samples = 2 * order - 1;
+    // The left and the right Lanczos vectors.
+    assert_eq!(
+        FastEsprit::<T>::new(n_samples, order, order).unwrap_err(),
+        Error::StorageTooLarge
+    );
+    // The Hankel matrix and its right singular vectors.
+    assert_eq!(
+        Esprit::<T>::new(n_samples, order, 1).unwrap_err(),
+        Error::StorageTooLarge
     );
 }
 

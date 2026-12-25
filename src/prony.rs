@@ -20,6 +20,7 @@ use crate::error::{Error, Parameter, Stage};
 use crate::exponential_sum::ExponentialSum;
 use crate::scalar::{Field, Real, Scalar};
 use crate::scratch::{Scratch, refill};
+use crate::storage::Storage;
 
 /// The complex scalar over the real type of `T`, as a scalar of the crate:
 /// `Complex<Real<T>>`.
@@ -77,31 +78,23 @@ impl Dimensions {
         })
     }
 
-    /// Refuses the dimensions, with [`Error::InvalidDimensions`], unless a
-    /// vector of `len` values of the type `V` can be allocated; `None`
-    /// stands for a length that overflowed.
-    ///
-    /// A solver calls this for its large buffers before it allocates
-    /// anything, so that dimensions whose storage cannot be addressed are an
-    /// error and not a panic (a number of bytes above `isize::MAX`). The
-    /// vector is reserved and released again, without being written to.
-    ///
-    /// The check is no guarantee that the memory exists: an operating system
-    /// that hands out address space before memory accepts a reservation far
-    /// beyond the memory of the machine, and each buffer is checked on its
-    /// own, not their sum. A solver of such dimensions fails, or exhausts
-    /// the memory, when it writes to its storage.
-    pub(crate) fn check_storage<V>(&self, len: Option<usize>) -> Result<(), Error> {
-        let reserved = len.is_some_and(|len| Vec::<V>::new().try_reserve_exact(len).is_ok());
-        if reserved {
-            Ok(())
-        } else {
-            Err(Error::InvalidDimensions {
-                n_samples: self.n_samples,
-                window_len: self.rows,
-                max_terms: self.max_terms,
-            })
-        }
+    /// The buffers every solver of these dimensions needs in a fit of
+    /// `max_terms` terms, beside those of its own: the complex samples, the
+    /// Prony roots and the weights. A solver adds its own buffers and checks
+    /// the sum before it allocates anything.
+    pub(crate) fn fit_storage<T: Scalar>(&self) -> Storage {
+        let (n, m) = (self.n_samples, self.max_terms);
+        Storage::new()
+            // The samples, the two residuals of that length of the conjugate
+            // gradient iteration, and the right-hand side of the dense solve.
+            .matrices::<ComplexOf<T>>(4, n, 1)
+            // The spectral matrix, and two more for its eigenvalues.
+            .matrices::<T>(3, m, m)
+            // The factorization of the Gramian; of the dense solve, the
+            // Vandermonde matrix, then the triangular factor, its singular
+            // vectors on both sides and six matrices for their computation.
+            .matrices::<ComplexOf<T>>(1 + 3 + 6, m, m)
+            .matrices::<ComplexOf<T>>(1, n, m)
     }
 }
 

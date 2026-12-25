@@ -254,11 +254,16 @@ impl<T: Scalar> FastEsprit<T> {
     ///
     /// # Errors
     ///
-    /// [`Error::InvalidDimensions`] unless
-    /// `1 <= max_terms <= min(window_len, n_samples - window_len + 1)`, and
-    /// when the storage of a solver of these dimensions cannot be reserved.
-    /// A reservation that succeeds does not promise that the memory exists
-    /// (the operating system may hand out address space before memory).
+    /// - [`Error::InvalidDimensions`] unless
+    ///   `1 <= max_terms <= min(window_len, n_samples - window_len + 1)`;
+    /// - [`Error::StorageTooLarge`] when the large buffers of a solver of
+    ///   these dimensions, those of a fit of `max_terms` terms included, have
+    ///   more than `isize::MAX` bytes together.
+    ///
+    /// The second is a bound on the address space and does not promise that
+    /// the memory exists: a solver within the bound and beyond the memory
+    /// ends in an abort of the process, here or in a fit, as any failed
+    /// allocation in Rust does.
     pub fn new(n_samples: usize, window_len: usize, max_terms: usize) -> Result<Self, Error> {
         let dimensions = Dimensions::new(n_samples, window_len, max_terms)?;
         let Dimensions { rows, cols, .. } = dimensions;
@@ -266,12 +271,29 @@ impl<T: Scalar> FastEsprit<T> {
         let nsteps = rows
             .min(cols)
             .min(max_terms.saturating_add(EXTRA_LANCZOS_STEPS));
-        // The buffers of the FFTs, of a length below `2 (n_samples + 1)`,
-        // and the Lanczos vectors.
-        let fft_bound = n_samples.checked_add(1).and_then(|n| n.checked_mul(2));
-        dimensions.check_storage::<Complex<Real<T>>>(fft_bound)?;
-        dimensions.check_storage::<T>(rows.checked_mul(nsteps))?;
-        dimensions.check_storage::<T>(cols.checked_mul(nsteps))?;
+        dimensions
+            .fit_storage::<T>()
+            // The samples, scaled and, in this function, zero; two vectors
+            // as long as a row of the Hankel matrix and one as long as a
+            // column.
+            .matrices::<T>(2, n_samples, 1)
+            .matrices::<T>(2, cols, 1)
+            .matrices::<T>(1, rows, 1)
+            // The FFTs, whose length is less than twice the number of
+            // samples but for the smallest: the signal, two spectra, the
+            // scratch buffer and the twiddle factors of two plans.
+            .matrices::<T>(2, n_samples, 1)
+            .matrices::<Complex<Real<T>>>(2 * 5, n_samples, 1)
+            // The Lanczos vectors.
+            .matrices::<T>(1, rows, nsteps)
+            .matrices::<T>(1, cols, nsteps)
+            // The truncation of the Lanczos subspace: the bidiagonal matrix,
+            // its singular vectors and four matrices for their computation;
+            // the dominant ones and the basis.
+            .matrices::<Real<T>>(2 + 4, nsteps, nsteps)
+            .matrices::<T>(1, nsteps, max_terms)
+            .matrices::<T>(1, cols, max_terms)
+            .check()?;
         let mut start_vector = default_start_vector::<T>(cols);
         let normalized = normalize(&mut start_vector);
         debug_assert!(normalized, "the default starting vector is not zero");
@@ -701,8 +723,10 @@ impl<T: Scalar> SubspaceTruncation<T> {
 ///
 /// # Errors
 ///
-/// [`Error::InvalidDimensions`] for fewer than two samples, and the errors
-/// of [`FastEsprit::fit`].
+/// [`Error::InvalidDimensions`] for fewer than two samples,
+/// [`Error::StorageTooLarge`] for so many that the storage of the solver
+/// exceeds the bound of [`FastEsprit::new`], and the errors of
+/// [`FastEsprit::fit`].
 pub fn fast_esprit<T: Scalar>(
     samples: &[T],
     grid: Grid<Real<T>>,
