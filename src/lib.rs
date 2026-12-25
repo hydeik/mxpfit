@@ -448,6 +448,7 @@ mod scratch;
 mod storage;
 #[cfg(test)]
 mod test_support;
+mod vector_state;
 mod weights_solve;
 
 pub use balanced_truncation::{BalancedTruncation, TruncationInfo, balanced_truncation};

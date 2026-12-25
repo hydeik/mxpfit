@@ -19,6 +19,7 @@ use crate::prony::{
 use crate::scalar::{Real, Scalar};
 use crate::scratch::Scratch;
 use crate::storage::Storage;
+use crate::vector_state::zero_upper;
 use crate::weights_solve::WeightsWorkspace;
 
 /// The ESPRIT method for a fixed number of samples.
@@ -252,6 +253,7 @@ impl<T: Scalar> Esprit<T> {
             )),
             Default::default(),
         );
+        zero_upper();
         if decomposition.is_err() {
             // The decomposition fails on a matrix that is not finite, which
             // `fit_unchecked` lets through.

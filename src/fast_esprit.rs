@@ -26,6 +26,7 @@ use crate::prony::{
 use crate::scalar::{Field, Real, Scalar};
 use crate::scratch::{Scratch, refill};
 use crate::storage::Storage;
+use crate::vector_state::zero_upper;
 use crate::weights_solve::{WeightsPath, WeightsWorkspace};
 
 /// The Lanczos bidiagonalization runs for at most this many steps more than
@@ -834,7 +835,7 @@ impl<T: Scalar> SubspaceTruncation<T> {
         refill(&mut self.singular_values, k, zero);
         refill(&mut self.v, k * k, zero);
         let (no, full) = (ComputeSvdVectors::No, ComputeSvdVectors::Full);
-        svd::svd(
+        let decomposition = svd::svd(
             MatRef::from_column_major_slice(&self.bidiagonal, k, k),
             DiagMut::from_slice_mut(&mut self.singular_values),
             None,
@@ -849,8 +850,9 @@ impl<T: Scalar> SubspaceTruncation<T> {
                 Default::default(),
             )),
             Default::default(),
-        )
-        .map_err(|_| Error::NoConvergence {
+        );
+        zero_upper();
+        decomposition.map_err(|_| Error::NoConvergence {
             stage: Stage::PronyRoots,
         })?;
 
@@ -870,6 +872,7 @@ impl<T: Scalar> SubspaceTruncation<T> {
                 T::one_impl(),
                 par,
             );
+            zero_upper();
         }
         Ok(MatRef::from_column_major_slice(
             &self.basis,
