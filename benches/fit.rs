@@ -3,26 +3,45 @@
 //!
 //! - **Example 1** of the paper (Ikeno 2018): the fit of
 //!   $\operatorname{sinc}(x)$ sampled with the spacing $1/16$, for
-//!   $N = 2^8, \dots, 2^{18}$ samples, with the window length $N / 2$, at
-//!   most $\min(N / 2, 500)$ terms and the accuracy $10^{-12}$. The time is
+//!   $N = 2^8, \dots, 2^{18}$ samples, with the window length $N / 2$ and at
+//!   most $\min(N / 2, 500)$ terms, in `f64` and in `f32`. The samples are
+//!   evaluated in double precision and rounded to the scalar. The time is
 //!   that of [`FastEsprit::fit`] alone; the solver is created outside the
 //!   measurement.
 //! - **Example 3**: the balanced truncation of a random exponential sum of
-//!   500 terms to the accuracy $10^{-12}$, with a real and with a complex
-//!   scalar.
+//!   500 terms, with a real and with a complex scalar, in double and in
+//!   single precision.
+//!
+//! The accuracy is $10^{-12}$ in double and $10^{-4}$ in single precision,
+//! that of the oracle fixtures of the same cases.
 //!
 //! Everything runs on one thread. Run a part of them with a filter:
 //!
 //! ```text
 //! cargo bench --bench fit -- example1
 //! cargo bench --bench fit -- example3
+//! cargo bench --bench fit -- /f32
 //! ```
 //!
+//! Example 3 in `c32` does not run unless it is asked for with
+//! `MXPFIT_BENCH_C32=1` in the environment, alone or with the others:
+//!
+//! ```text
+//! MXPFIT_BENCH_C32=1 cargo bench --bench fit -- /c32
+//! MXPFIT_BENCH_C32=1 cargo bench --bench fit
+//! ```
+//!
+//! One truncation of it takes 23 s on an Apple M4 and about 3 minutes on an
+//! Intel Xeon 6975P-C, and ten samples of one truncation each are taken
+//! after the warm-up: some minutes on the former, more than half an hour on
+//! the latter.
+//!
 //! The sums of Example 3 are those of the oracle fixtures
-//! (`tests/fixtures/end_to_end/balanced_truncation_{f64,c64}.json`), so that
-//! the C++ version (`oracle/benchmark.cpp`) truncates the same sums. Where
-//! the fixtures are absent, as in the package published on crates.io, sums
-//! of the same distribution are drawn instead.
+//! (`tests/fixtures/end_to_end/balanced_truncation_<scalar>.json`), so that
+//! the C++ version truncates the same sums (`oracle/benchmark.cpp`, which
+//! runs the cases in double precision). Where the fixtures are absent, as in
+//! the package published on crates.io, sums of the same distribution are
+//! drawn instead.
 
 use std::f64::consts::PI;
 use std::fs;
@@ -30,8 +49,19 @@ use std::hint::black_box;
 use std::path::Path;
 use std::time::Duration;
 
-use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
-use mxpfit::{BalancedTruncation, Complex, ExponentialSum, FastEsprit, Grid};
+use criterion::measurement::WallTime;
+use criterion::{
+    BenchmarkGroup, BenchmarkId, Criterion, SamplingMode, criterion_group, criterion_main,
+};
+use mxpfit::{BalancedTruncation, Complex, ExponentialSum, FastEsprit, Grid, Real, Scalar};
+
+/// Environment variable that asks for Example 3 in `c32`.
+const BENCH_C32: &str = "MXPFIT_BENCH_C32";
+
+/// The accuracy of the double precision cases.
+const ACCURACY_F64: f64 = 1e-12;
+/// The accuracy of the single precision cases.
+const ACCURACY_F32: f32 = 1e-4;
 
 /// $\sin(x) / x$.
 fn sinc(x: f64) -> f64 {
@@ -42,26 +72,48 @@ fn sinc(x: f64) -> f64 {
     }
 }
 
+/// The spacing of the samples of Example 1.
+const SPACING: f64 = 1.0 / 16.0;
+
+/// The case of Example 1 with `n` samples in the real scalar `T`, which
+/// `to_scalar` makes of a number in double precision.
+fn example1_case<T: Scalar<Real = T>>(
+    group: &mut BenchmarkGroup<'_, WallTime>,
+    id: BenchmarkId,
+    n: usize,
+    accuracy: T,
+    to_scalar: fn(f64) -> T,
+) {
+    let grid = Grid {
+        x0: to_scalar(0.0),
+        delta: to_scalar(SPACING),
+    };
+    let window_len = n / 2;
+    let max_terms = window_len.min(500);
+    let samples: Vec<T> = (0..n)
+        .map(|k| to_scalar(sinc(k as f64 * SPACING)))
+        .collect();
+    let mut solver = FastEsprit::<T>::new(n, window_len, max_terms).unwrap();
+    group.bench_function(id, |b| {
+        b.iter(|| solver.fit(black_box(&samples), grid, accuracy).unwrap())
+    });
+}
+
 fn example1(c: &mut Criterion) {
     let mut group = c.benchmark_group("example1_fast_esprit_sinc");
-    let grid = Grid {
-        x0: 0.0,
-        delta: 1.0 / 16.0,
-    };
     for log2_n in 8..=18 {
         let n = 1usize << log2_n;
-        let window_len = n / 2;
-        let max_terms = window_len.min(500);
-        let samples: Vec<f64> = (0..n).map(|k| sinc(k as f64 * grid.delta)).collect();
-        let mut solver = FastEsprit::<f64>::new(n, window_len, max_terms).unwrap();
         if log2_n >= 14 {
             group
                 .sample_size(10)
                 .measurement_time(Duration::from_secs(10));
         }
-        group.bench_function(BenchmarkId::from_parameter(n), |b| {
-            b.iter(|| solver.fit(black_box(&samples), grid, 1e-12).unwrap())
-        });
+        // The cases in `f64` are named by the number of samples alone, as
+        // they were before there were others.
+        let id = BenchmarkId::from_parameter(n);
+        example1_case::<f64>(&mut group, id, n, ACCURACY_F64, |x| x);
+        let id = BenchmarkId::new("f32", n);
+        example1_case::<f32>(&mut group, id, n, ACCURACY_F32, |x| x as f32);
     }
     group.finish();
 }
@@ -82,10 +134,13 @@ impl SplitMix64 {
     }
 }
 
+/// The exponents and the weights of a sum, each as `(re, im)`.
+type Terms = [Vec<(f64, f64)>; 2];
+
 /// The exponents and weights of the input of the oracle fixture
 /// `end_to_end/balanced_truncation_<scalar>.json`, each as `(re, im)`;
 /// `None` when the fixtures are absent.
-fn fixture_terms(scalar: &str) -> Option<[Vec<(f64, f64)>; 2]> {
+fn fixture_terms(scalar: &str) -> Option<Terms> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/end_to_end")
         .join(format!("balanced_truncation_{scalar}.json"));
@@ -103,22 +158,22 @@ fn fixture_terms(scalar: &str) -> Option<[Vec<(f64, f64)>; 2]> {
     Some([numbers("exponents")?, numbers("weights")?])
 }
 
-/// The real sum of Example 3: exponents and weights uniform in `(0, 1)`.
-fn example3_real_sum() -> ExponentialSum<f64> {
-    let [exponents, weights] = fixture_terms("f64").unwrap_or_else(|| {
+/// The exponents and weights of the real sum of Example 3 in the scalar
+/// `scalar`: uniform in `(0, 1)`.
+fn example3_real_terms(scalar: &str) -> Terms {
+    fixture_terms(scalar).unwrap_or_else(|| {
         let mut rng = SplitMix64(3003);
         let mut draw = || (0..500).map(|_| (rng.uniform(), 0.0)).collect();
         [draw(), draw()]
-    });
-    let real = |terms: Vec<(f64, f64)>| terms.into_iter().map(|(re, _)| re).collect();
-    ExponentialSum::new(real(exponents), real(weights)).unwrap()
+    })
 }
 
-/// The complex sum of Example 3: exponents `-log(z)` with `z` uniform in the
-/// right half of the unit disk in polar coordinates, weights uniform in the
-/// square `[-1, 1) x [-1, 1)`.
-fn example3_complex_sum() -> ExponentialSum<Complex<f64>> {
-    let [exponents, weights] = fixture_terms("c64").unwrap_or_else(|| {
+/// The exponents and weights of the complex sum of Example 3 in the scalar
+/// `scalar`: exponents `-log(z)` with `z` uniform in the right half of the
+/// unit disk in polar coordinates, weights uniform in the square
+/// `[-1, 1) x [-1, 1)`.
+fn example3_complex_terms(scalar: &str) -> Terms {
+    fixture_terms(scalar).unwrap_or_else(|| {
         let mut rng = SplitMix64(3003);
         let mut exponents = Vec::new();
         let mut weights = Vec::new();
@@ -129,31 +184,72 @@ fn example3_complex_sum() -> ExponentialSum<Complex<f64>> {
             weights.push((2.0 * rng.uniform() - 1.0, 2.0 * rng.uniform() - 1.0));
         }
         [exponents, weights]
+    })
+}
+
+/// Example 3 in the scalar `T` of the name `scalar`, by which `terms` finds the
+/// exponents and weights. `to_scalar` makes a `T` of a pair `(re, im)` in double
+/// precision.
+fn example3_case<T: Scalar>(
+    group: &mut BenchmarkGroup<'_, WallTime>,
+    scalar: &str,
+    terms: fn(&str) -> Terms,
+    accuracy: Real<T>,
+    to_scalar: fn((f64, f64)) -> T,
+) {
+    let [exponents, weights] = terms(scalar);
+    let scalars = |terms: Vec<(f64, f64)>| terms.into_iter().map(to_scalar).collect();
+    let sum = ExponentialSum::new(scalars(exponents), scalars(weights)).unwrap();
+    let mut truncation = BalancedTruncation::new();
+    group.bench_function(scalar, |b| {
+        b.iter(|| {
+            truncation
+                .truncate(black_box(sum.as_ref()), accuracy)
+                .unwrap()
+        })
     });
-    let complex = |terms: Vec<(f64, f64)>| {
-        terms
-            .into_iter()
-            .map(|(re, im)| Complex::new(re, im))
-            .collect()
-    };
-    ExponentialSum::new(complex(exponents), complex(weights)).unwrap()
 }
 
 fn example3(c: &mut Criterion) {
     let mut group = c.benchmark_group("example3_balanced_truncation");
-
-    let sum = example3_real_sum();
-    let mut truncation = BalancedTruncation::new();
-    group.bench_function("f64", |b| {
-        b.iter(|| truncation.truncate(black_box(sum.as_ref()), 1e-12).unwrap())
-    });
-
-    let sum = example3_complex_sum();
-    let mut truncation = BalancedTruncation::new();
-    group.bench_function("c64", |b| {
-        b.iter(|| truncation.truncate(black_box(sum.as_ref()), 1e-12).unwrap())
-    });
-
+    example3_case::<f64>(
+        &mut group,
+        "f64",
+        example3_real_terms,
+        ACCURACY_F64,
+        |(re, _)| re,
+    );
+    example3_case::<Complex<f64>>(
+        &mut group,
+        "c64",
+        example3_complex_terms,
+        ACCURACY_F64,
+        |(re, im)| Complex::new(re, im),
+    );
+    example3_case::<f32>(
+        &mut group,
+        "f32",
+        example3_real_terms,
+        ACCURACY_F32,
+        |(re, _)| re as f32,
+    );
+    if std::env::var_os(BENCH_C32).is_some_and(|value| value == "1") {
+        // A truncation in `c32` runs the Jacobi SVD to its sweep limit and
+        // takes from seconds to minutes: ten samples of one truncation each.
+        group.sample_size(10).sampling_mode(SamplingMode::Flat);
+        example3_case::<Complex<f32>>(
+            &mut group,
+            "c32",
+            example3_complex_terms,
+            ACCURACY_F32,
+            |(re, im)| Complex::new(re as f32, im as f32),
+        );
+    } else {
+        eprintln!(
+            "notice: example3_balanced_truncation/c32 is skipped, \
+             it runs with {BENCH_C32}=1 in the environment"
+        );
+    }
     group.finish();
 }
 
