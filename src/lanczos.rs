@@ -1,4 +1,5 @@
-//! The partial Lanczos bidiagonalization with full reorthogonalization.
+//! The partial Lanczos bidiagonalization, every new Lanczos vector
+//! orthogonalized against all those before it.
 //!
 //! Port of `partial_lanczos_bidiagonalization.hpp`. For an $m \times n$
 //! matrix $A$, given as an operator, and a tolerance $\epsilon$ the kernel
@@ -17,8 +18,25 @@
 //!    \le \epsilon^2, $$
 //!
 //! so that $\\| A - P_k B_k Q_k^{\ast} \\|_F \lesssim \epsilon \\, \\| A \\|_F$,
-//! or after the given number of steps. For the Hankel matrix of a fit, $k$
-//! is the Lanczos rank.
+//! or after the given number of steps, or on a breakdown. For the Hankel
+//! matrix of a fit, $k$ is the Lanczos rank.
+//!
+//! A new vector is orthogonalized by one pass of the classical Gram-Schmidt
+//! process, as in the oracle, and by a second pass when the first left it
+//! below $1 / \sqrt{2}$ of the norm it had after the recurrence. When the
+//! second pass shrinks the vector below $1 / \sqrt{2}$ of its norm again,
+//! the vector is zero up to rounding errors: a breakdown, which ends the
+//! bidiagonalization (ADR 0006, a departure).
+//!
+//! - A breakdown of the right vector $q_{k+1}$: the vector is dropped, $k$ steps.
+//! - A breakdown of the left vector $p_{k+1}$: the vector is set to zero, with
+//!   $\alpha_{k+1} = 0$, and its right vector $q_{k+1}$ is kept: $k + 1$
+//!   steps, of which $P$ has one column that is zero. If the step meets the
+//!   stopping test above, the bidiagonalization has $k$ steps as without a
+//!   breakdown.
+//!
+//! A bidiagonalization in which no first pass leaves a vector below
+//! $1 / \sqrt{2}$ of its norm is that of the oracle, to the last bit.
 //!
 //! Reference: D. Potts and M. Tasche, "Fast ESPRIT algorithms based on
 //! partial singular value decompositions", Appl. Numer. Math. **88** (2015)
@@ -97,7 +115,8 @@ impl<T: Scalar> PartialLanczosBidiagonalization<T> {
 
     /// Bidiagonalizes `matrix`, starting from the right Lanczos vector
     /// `start_vector`, until the estimated relative error in the Frobenius
-    /// norm is at most `tolerance` or the storage is full.
+    /// norm is at most `tolerance`, a new vector is zero up to rounding
+    /// errors (a breakdown) or the storage is full.
     ///
     /// `start_vector` must have norm one; it is used as it is. `stack` must
     /// satisfy [`compute_scratch`](Self::compute_scratch).
@@ -154,8 +173,15 @@ impl<T: Scalar> PartialLanczosBidiagonalization<T> {
                 stack,
             );
             subtract_scaled(q2, self.alpha[irank - 1], q1);
-            reorthogonalize(q2, MatRef::from_column_major_slice(q_done, n, irank), tmp);
-            let b1 = normalize(q2);
+            let Some(b1) =
+                orthogonalize(q2, MatRef::from_column_major_slice(q_done, n, irank), tmp)
+            else {
+                // A breakdown: the right vector is zero up to rounding
+                // errors and is dropped. The right vectors of the steps
+                // before span the row space.
+                break;
+            };
+            scale_to_norm_one(q2, b1);
             self.beta[irank - 1] = b1;
             //
             // --- Recursion for the left Lanczos vector
@@ -168,8 +194,20 @@ impl<T: Scalar> PartialLanczosBidiagonalization<T> {
                 stack,
             );
             subtract_scaled(p2, b1, p1);
-            reorthogonalize(p2, MatRef::from_column_major_slice(p_done, m, irank), tmp);
-            let a2 = normalize(p2);
+            let left_norm =
+                orthogonalize(p2, MatRef::from_column_major_slice(p_done, m, irank), tmp);
+            let a2 = match left_norm {
+                Some(a2) => {
+                    scale_to_norm_one(p2, a2);
+                    a2
+                }
+                None => {
+                    // A breakdown: the left vector is zero up to rounding
+                    // errors and is set to zero, with its coefficient.
+                    p2.fill(T::from_real(Real::<T>::zero()));
+                    Real::<T>::zero()
+                }
+            };
             self.alpha[irank] = a2;
             //
             // Update the estimate of the Frobenius norm of A,
@@ -183,14 +221,20 @@ impl<T: Scalar> PartialLanczosBidiagonalization<T> {
                 break; // converged
             }
             irank += 1;
+            if left_norm.is_none() {
+                // The right vector of the step is sound and is kept: with
+                // it the right vectors span the row space.
+                break;
+            }
         }
 
         self.rank = irank;
     }
 
     /// Number of steps `k` of the last [`compute`](Self::compute): the first
-    /// at which the tolerance was met, or the number of steps of the storage.
-    /// Zero before the first computation.
+    /// at which the tolerance was met, the number taken until a breakdown,
+    /// or the number of steps of the storage. Zero before the first
+    /// computation.
     pub(crate) fn rank(&self) -> usize {
         self.rank
     }
@@ -223,15 +267,12 @@ impl<T: Scalar> PartialLanczosBidiagonalization<T> {
             stack,
         );
         subtract_scaled(work, self.alpha[k - 1], &self.q[(k - 1) * n..k * n]);
-        reorthogonalize(
+        gram_schmidt_pass(
             work,
             MatRef::from_column_major_slice(&self.q[..k * n], n, k),
             &mut self.workspace[..k],
         );
-        Float::sqrt(
-            work.iter()
-                .fold(Real::<T>::zero(), |sum, &x| sum + x.abs2()),
-        )
+        norm(work)
     }
 
     /// The estimate of `||A - P B Q^H||_F^2 / ||A||_F^2` of the last step
@@ -241,7 +282,8 @@ impl<T: Scalar> PartialLanczosBidiagonalization<T> {
         self.error
     }
 
-    /// The left Lanczos vectors: the `nrows x rank` matrix `P`.
+    /// The left Lanczos vectors: the `nrows x rank` matrix `P`. Its last
+    /// column is zero after a breakdown of a left vector.
     pub(crate) fn p(&self) -> MatRef<'_, T> {
         MatRef::from_column_major_slice(&self.p[..self.nrows * self.rank], self.nrows, self.rank)
     }
@@ -269,21 +311,69 @@ fn subtract_scaled<T: Scalar>(v: &mut [T], a: Real<T>, w: &[T]) {
     }
 }
 
-/// Scales `v` to norm one, unless it is zero, and returns the norm it had.
-fn normalize<T: Scalar>(v: &mut [T]) -> Real<T> {
-    let norm = Float::sqrt(v.iter().fold(Real::<T>::zero(), |sum, &x| sum + x.abs2()));
+/// The Euclidean norm of `v`.
+fn norm<T: Scalar>(v: &[T]) -> Real<T> {
+    Float::sqrt(v.iter().fold(Real::<T>::zero(), |sum, &x| sum + x.abs2()))
+}
+
+/// Scales `v`, which has the norm `norm`, to norm one, unless it is zero.
+fn scale_to_norm_one<T: Scalar>(v: &mut [T], norm: Real<T>) {
     if norm > Real::<T>::zero() {
         let scale = Real::<T>::one() / norm;
         for x in v.iter_mut() {
             *x = x.mul_real(scale);
         }
     }
+}
+
+/// Scales `v` to norm one, unless it is zero, and returns the norm it had.
+fn normalize<T: Scalar>(v: &mut [T]) -> Real<T> {
+    let norm = norm(v);
+    scale_to_norm_one(v, norm);
     norm
+}
+
+/// A pass of the Gram-Schmidt process has cancelled when it left the vector
+/// below this fraction of the norm it had: $1 / \sqrt{2}$, the criterion of
+/// Daniel, Gragg, Kaufman and Stewart (Math. Comp. **30** (1976) 772-795).
+fn cancellation_threshold<T: Scalar>() -> Real<T> {
+    let one = Real::<T>::one();
+    Float::sqrt(one / (one + one))
+}
+
+/// Orthogonalizes the new Lanczos vector `v` against the columns of
+/// `basis`, the vectors before it, and returns the norm it is left with;
+/// `v` is not scaled. `None` is a breakdown: `v` is zero up to rounding
+/// errors. `tmp` holds one entry per column.
+///
+/// The oracle makes one pass of the classical Gram-Schmidt process. A pass
+/// that cancels leaves rounding errors of the size of what it removed, and
+/// they are not orthogonal to the basis: a second pass removes them. A
+/// second pass that cancels again has found nothing but the rounding errors
+/// of the first, and no vector to normalize. The test is relative to the
+/// vector itself and needs no threshold on its size (ADR 0006).
+///
+/// A norm that is NaN fails both tests and is returned.
+fn orthogonalize<T: Scalar>(v: &mut [T], basis: MatRef<'_, T>, tmp: &mut [T]) -> Option<Real<T>> {
+    let threshold = cancellation_threshold::<T>();
+    let before = norm(v);
+    gram_schmidt_pass(v, basis, tmp);
+    let after = norm(v);
+    if after < threshold * before {
+        // A departure from here on: the oracle has no second pass.
+        gram_schmidt_pass(v, basis, tmp);
+        let again = norm(v);
+        if again < threshold * after {
+            return None;
+        }
+        return Some(again);
+    }
+    Some(after)
 }
 
 /// `v <- v - B (B^H v)`: one pass of the classical Gram-Schmidt process
 /// against the columns of `basis`. `tmp` holds one entry per column.
-fn reorthogonalize<T: Scalar>(v: &mut [T], basis: MatRef<'_, T>, tmp: &mut [T]) {
+fn gram_schmidt_pass<T: Scalar>(v: &mut [T], basis: MatRef<'_, T>, tmp: &mut [T]) {
     let one = T::from_real(Real::<T>::one());
     matmul(
         ColMut::from_slice_mut(tmp).as_mat_mut(),
@@ -593,6 +683,139 @@ mod tests {
         the_bidiagonalization_stops_at_the_rank_of_a_matrix_of_low_rank::<Complex<f32>>();
         the_bidiagonalization_stops_at_the_rank_of_a_matrix_of_low_rank::<f64>();
         the_bidiagonalization_stops_at_the_rank_of_a_matrix_of_low_rank::<Complex<f64>>();
+    }
+
+    /// The matrix of ones: its products with a vector, and those of its
+    /// adjoint, are multiples of the vector of ones without a rounding
+    /// error, every entry being the same sum of the same terms.
+    fn ones<T: TestScalar>(nrows: usize, ncols: usize) -> Mat<T> {
+        Mat::from_fn(nrows, ncols, |_, _| T::from_parts(1.0, 0.0))
+    }
+
+    /// Asserts `A = P B Q^H` up to rounding errors.
+    fn assert_reconstructs<T: TestScalar>(
+        lanczos: &PartialLanczosBidiagonalization<T>,
+        a: MatRef<'_, T>,
+        context: &str,
+    ) {
+        let a = Wide::of(a);
+        let difference: Vec<C64> = reconstruction(lanczos)
+            .data
+            .iter()
+            .zip(&a.data)
+            .map(|(x, y)| x - y)
+            .collect();
+        assert!(
+            norm(&difference) <= RELATION_BOUND * T::EPSILON * a.frobenius_norm(),
+            "{context}: ||A - P B Q^H|| = {:.1} eps ||A||",
+            norm(&difference) / a.frobenius_norm() / T::EPSILON
+        );
+    }
+
+    /// The shapes of the tests of a breakdown, and the steps allowed.
+    const BREAKDOWN_SHAPES: [(usize, usize, usize); 5] =
+        [(40, 30, 6), (7, 5, 5), (16, 16, 4), (5, 9, 2), (33, 48, 3)];
+
+    /// From a starting vector with a part outside the row space the second
+    /// right vector completes the row space, and the second left vector is
+    /// zero in exact arithmetic: a breakdown in `alpha_2` (ADR 0006).
+    fn a_breakdown_of_a_left_vector_sets_it_to_zero_and_ends_the_bidiagonalization<
+        T: TestScalar,
+    >() {
+        let mut random = Random(0xb4ea);
+        for (nrows, ncols, nsteps) in BREAKDOWN_SHAPES {
+            let context = format!("{} {nrows} x {ncols}, {nsteps} steps", T::TAG);
+            let a = ones::<T>(nrows, ncols);
+            let start_vector = unit_vector::<T>(&mut random, ncols);
+
+            let lanczos = bidiagonalize(&a, nsteps, 0.0, &start_vector);
+
+            // The right vector of the step is kept: the rank is `k + 1`.
+            assert_eq!(lanczos.rank(), 2, "{context}");
+            let (alpha, beta) = (widen::<T>(lanczos.alpha()), widen::<T>(lanczos.beta()));
+            assert!(alpha[0] > 0.0 && beta[0] > 0.0, "{context}");
+            assert_eq!(alpha[1], 0.0, "{context}");
+            let (p, q) = (Wide::of(lanczos.p()), Wide::of(lanczos.q()));
+            assert!(
+                p.col(1).iter().all(|&x| x == C64::new(0.0, 0.0)),
+                "{context}: {:?}",
+                p.col(1)
+            );
+            let p_before = Wide {
+                nrows,
+                ncols: 1,
+                data: p.col(0).to_vec(),
+            };
+            assert!(
+                p_before.orthogonality_defect() <= ORTHOGONALITY_BOUND * T::EPSILON,
+                "{context}: P^H P - I = {:.1} eps",
+                p_before.orthogonality_defect() / T::EPSILON
+            );
+            assert!(
+                q.orthogonality_defect() <= ORTHOGONALITY_BOUND * T::EPSILON,
+                "{context}: Q^H Q - I = {:.1} eps",
+                q.orthogonality_defect() / T::EPSILON
+            );
+            // The two right vectors span the row space.
+            assert_reconstructs(&lanczos, a.as_ref(), &context);
+
+            // A step that meets the accuracy ends the bidiagonalization
+            // before it, with or without a breakdown.
+            let lanczos = bidiagonalize(&a, nsteps, 1.0, &start_vector);
+            assert_eq!(lanczos.rank(), 1, "{context}, tolerance 1");
+        }
+    }
+
+    #[test]
+    fn a_breakdown_of_a_left_vector_sets_it_to_zero_and_ends_the_bidiagonalization_in_all_scalars()
+    {
+        a_breakdown_of_a_left_vector_sets_it_to_zero_and_ends_the_bidiagonalization::<f32>();
+        a_breakdown_of_a_left_vector_sets_it_to_zero_and_ends_the_bidiagonalization::<Complex<f32>>(
+        );
+        a_breakdown_of_a_left_vector_sets_it_to_zero_and_ends_the_bidiagonalization::<f64>();
+        a_breakdown_of_a_left_vector_sets_it_to_zero_and_ends_the_bidiagonalization::<Complex<f64>>(
+        );
+    }
+
+    /// From a starting vector in the row space the second right vector is
+    /// zero in exact arithmetic: a breakdown in `beta_1` (ADR 0006).
+    fn a_breakdown_of_a_right_vector_drops_it_and_ends_the_bidiagonalization<T: TestScalar>() {
+        for (nrows, ncols, nsteps) in BREAKDOWN_SHAPES {
+            let context = format!("{} {nrows} x {ncols}, {nsteps} steps", T::TAG);
+            let a = ones::<T>(nrows, ncols);
+            let mut start_vector = vec![T::from_parts(1.0, 0.0); ncols];
+            normalize(&mut start_vector);
+
+            let lanczos = bidiagonalize(&a, nsteps, 0.0, &start_vector);
+
+            assert_eq!(lanczos.rank(), 1, "{context}");
+            assert_eq!(
+                (lanczos.alpha().len(), lanczos.beta().len()),
+                (1, 0),
+                "{context}"
+            );
+            let (p, q) = (Wide::of(lanczos.p()), Wide::of(lanczos.q()));
+            assert_eq!((p.ncols, q.ncols), (1, 1), "{context}");
+            assert!(
+                p.orthogonality_defect() <= ORTHOGONALITY_BOUND * T::EPSILON,
+                "{context}: P^H P - I = {:.1} eps",
+                p.orthogonality_defect() / T::EPSILON
+            );
+            assert!(
+                q.orthogonality_defect() <= ORTHOGONALITY_BOUND * T::EPSILON,
+                "{context}: Q^H Q - I = {:.1} eps",
+                q.orthogonality_defect() / T::EPSILON
+            );
+            assert_reconstructs(&lanczos, a.as_ref(), &context);
+        }
+    }
+
+    #[test]
+    fn a_breakdown_of_a_right_vector_drops_it_and_ends_the_bidiagonalization_in_all_scalars() {
+        a_breakdown_of_a_right_vector_drops_it_and_ends_the_bidiagonalization::<f32>();
+        a_breakdown_of_a_right_vector_drops_it_and_ends_the_bidiagonalization::<Complex<f32>>();
+        a_breakdown_of_a_right_vector_drops_it_and_ends_the_bidiagonalization::<f64>();
+        a_breakdown_of_a_right_vector_drops_it_and_ends_the_bidiagonalization::<Complex<f64>>();
     }
 
     /// A matrix of a fixture (`rows`, `cols`, column-major `data`).

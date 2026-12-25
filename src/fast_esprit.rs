@@ -57,11 +57,13 @@ pub enum WeightsSolve {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct FitInfo {
-    /// The Lanczos rank: the number of steps after which the partial Lanczos
-    /// bidiagonalization of the Hankel matrix reached the accuracy `eps`, or
-    /// the number of steps it is allowed. For a bidiagonalization that was
-    /// restarted from the row space of the matrix, that of the restart. Zero when the fit returned the
-    /// empty sum without running it.
+    /// The Lanczos rank: the number of steps the partial Lanczos
+    /// bidiagonalization of the Hankel matrix took until it reached the
+    /// accuracy `eps` or stopped on a breakdown (see the limits of
+    /// [`FastEsprit`]), or the number of steps it is allowed. For a
+    /// bidiagonalization that was restarted from the row space of the
+    /// matrix, that of the restart. Zero when the fit returned the empty
+    /// sum without running it.
     pub lanczos_rank: usize,
     /// `true` when the maximum number of terms cut the fit: the Lanczos rank
     /// exceeds it, and the Lanczos subspace was truncated to its dominant
@@ -115,33 +117,34 @@ pub struct FitInfo {
 ///
 /// # Limits
 ///
-/// Samples that are constant, or one undamped mode at a frequency the FFT
-/// represents exactly ($f_k = c$, $c \\, (-1)^k$, $c \\, i^k$), are not
-/// fitted reliably when their number $N$ is the FFT length of the solver,
-/// so that the FFTs are not zero-padded: an even $N$ of the form $2^a$ or
-/// $3 \cdot 2^a$. Every product of the Hankel matrix with a vector is then
-/// proportional to one and the same vector exactly, without a rounding
-/// error. The second left Lanczos vector, zero in exact arithmetic, is the
-/// rounding error of the one orthogonalization the bidiagonalization makes,
-/// and it is exactly parallel to the first. Unless that error happens to be
-/// exactly zero, the Lanczos vectors are no longer orthogonal, and the
-/// bidiagonalization takes all the steps it is allowed without reaching
-/// the accuracy. The fit then returns a sum that misses the samples, the
-/// Prony root of the mode not being among its roots, or
-/// [`Error::NumericalBreakdown`]. Whether a fit succeeds, and how it fails
-/// otherwise, depends on rounding: on the scalar, the starting vector and
-/// the platform. Another starting vector does not avoid the failure.
+/// Real samples whose sum has a negative real Prony root are not fitted,
+/// as $f_k = c \\, (-1)^k$ with the root $-1$: a negative real root of real
+/// samples is discarded, and the fit is returned as an `Ok` that misses the
+/// samples. [`Esprit`](crate::Esprit) fits them, by two terms with
+/// conjugate exponents, and so does the fast method with the same samples
+/// in a complex scalar. The C++ version behaves alike.
 ///
-/// A fit that failed in this way has a [`FitInfo::lanczos_rank`] equal to
-/// the number of steps allowed, the smallest of `max_terms + 5`,
-/// `window_len` and `n_samples - window_len + 1`, where a fit of one term
-/// has the Lanczos rank 2 (or 1 after a restart, see below, which may fit
-/// such samples when the Hankel matrix limits the steps).
-/// [`Esprit`](crate::Esprit) fits such samples. So does the fast method with a number of samples that is not an FFT length
-/// (63, 65 or 100 in place of 64), and for samples that hold anything
-/// besides the mode: a second term of relative size $10^{-12}$ is enough.
-/// The C++ version behaves alike; its FFT has the length $N$ for every even
-/// $N$, where it fails in the same way.
+/// A new Lanczos vector is made orthogonal to those before it by one pass
+/// of the classical Gram-Schmidt process, as in the C++ version. Where that
+/// pass leaves the vector below $1 / \sqrt{2}$ of its norm, the solver
+/// makes a second pass, and where the second pass shrinks the vector by as
+/// much again, it takes the vector to be zero and ends the
+/// bidiagonalization: a breakdown. The C++ version normalizes such a vector
+/// of rounding errors, so that its Lanczos vectors are no longer orthogonal
+/// and the fit misses the samples. That happens with samples that are
+/// constant, or one undamped mode at a frequency the FFT represents exactly
+/// ($f_k = c$, $c \\, (-1)^k$, $c \\, i^k$), when their number $N$ is the
+/// FFT length of the solver, so that the FFTs are not zero-padded: an even
+/// $N$ of the form $2^a$ or $3 \cdot 2^a$. Every product of the Hankel
+/// matrix with a vector is then proportional to one and the same vector
+/// exactly, without a rounding error. The solver fits such samples. A fit
+/// in which no pass leaves a vector below $1 / \sqrt{2}$ of its norm is
+/// that of the C++ version.
+///
+/// After a breakdown [`FitInfo::lanczos_rank`] counts the steps taken, the
+/// last of which may have a left Lanczos vector that is zero: a fit of one
+/// term has the Lanczos rank 2, as it has without a breakdown, or 1 after
+/// a restart (see below).
 ///
 /// The Hankel matrix has to hold the terms of the samples: for $M$ terms
 /// it needs `window_len >= M` rows and `n_samples - window_len + 1 >= M + 1`
@@ -514,6 +517,18 @@ impl<T: Scalar> FastEsprit<T> {
         // in the row space, from which the right vectors stay in it and
         // span it at the number of terms (ADR 0005).
         //
+        // A bidiagonalization that stopped on a breakdown is not restarted
+        // for it: its right vectors span the row space, and it has taken
+        // fewer steps than the matrix has rows and columns (ADR 0006). The
+        // one stop that has not is that of a left vector in the last step
+        // the matrix allows, which the number of steps does not tell from
+        // a bidiagonalization that ran out of them; the test of ADR 0005
+        // decides as for any other. With more columns than rows the
+        // coefficient of the step that would follow is exactly zero, the
+        // left vector being zero, and there is no restart. With as many
+        // steps as columns the right vectors span every vector, breakdown
+        // or not, and the restart is needed.
+        //
         if lanczos_spans_too_little(
             &mut self.lanczos,
             &self.hankel,
@@ -769,6 +784,10 @@ fn power_of_two_of_the_largest<T: Scalar>(samples: &[T]) -> Option<i32> {
 /// when the step that would follow has a coefficient $\\beta$ within the
 /// accuracy of a restart ([`restart_accuracy`]), by the stopping test of
 /// the bidiagonalization. `work` holds one entry per column.
+///
+/// A stop on a breakdown is not asked for: the number of steps decides, and
+/// a bidiagonalization that stopped has taken fewer than the matrix has rows
+/// and columns unless the breakdown is that of its last left vector.
 fn lanczos_spans_too_little<T: Scalar>(
     lanczos: &mut PartialLanczosBidiagonalization<T>,
     hankel: &HankelOperator<T>,

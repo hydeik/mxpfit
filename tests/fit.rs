@@ -123,7 +123,9 @@ for_all_scalars!(
     a_fit_capped_by_the_maximum_number_of_terms_keeps_the_roots_of_the_signal,
     a_negative_real_root_is_split_by_esprit_and_dropped_by_fast_esprit_for_real_samples,
     constant_samples_are_fitted_when_the_fft_is_zero_padded,
-    constant_samples_whose_number_is_the_fft_length_are_a_documented_limit,
+    one_undamped_mode_whose_number_is_the_fft_length_is_fitted,
+    constant_samples_in_a_window_of_four_rows_are_fitted,
+    a_breakdown_in_the_last_step_the_hankel_matrix_allows_is_fitted,
     fast_esprit_fits_the_terms_with_the_hankel_matrices_esprit_needs,
     a_window_run_through_for_an_accuracy_below_the_rounding_errors_is_fitted,
     the_smallest_hankel_matrix_is_fitted_with_an_accuracy_below_the_rounding_errors,
@@ -1179,68 +1181,187 @@ fn constant_samples_are_fitted_when_the_fft_is_zero_padded<T: Sample>() {
     }
 }
 
-/// The documented limit of the fast method (`FastEsprit`, "Limits"), which
-/// the oracle shares: when the number of constant samples is the FFT length,
-/// a power of two here, every product with the Hankel matrix is exactly
-/// proportional to one vector, the second left Lanczos vector is the
-/// rounding error of an orthogonalization and exactly parallel to the first,
-/// and the bidiagonalization runs through all the steps it is allowed.
+/// `n` samples of the undamped mode `i^(q k)`, without a rounding error: the
+/// constant for `q = 0`, `i^k` for `q = 1` and `(-1)^k` for `q = 2`.
+fn undamped_mode<T: Sample>(quarter_turns: usize, n: usize) -> Vec<T> {
+    let powers = [(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)];
+    (0..n)
+        .map(|k| {
+            let (re, im) = powers[quarter_turns * k % 4];
+            T::of(re, im)
+        })
+        .collect()
+}
+
+/// The numbers of samples of the tests of a breakdown: FFT lengths of the
+/// solver, `2^a` and `3 * 2^a`, so that its FFTs are not zero-padded.
+const FFT_LENGTHS: [usize; 9] = [16, 24, 32, 48, 64, 96, 128, 192, 256];
+
+/// The bound of the tests of a breakdown on the error of a fit of
+/// `n_samples` samples of one undamped mode of modulus one: rounding level.
+/// A rounding error of the exponent grows with the index of the sample;
+/// errors of up to `5 n_samples` machine epsilons were measured.
+fn rounding_level<T: Sample>(n_samples: usize) -> f64 {
+    20.0 * n_samples as f64 * T::EPSILON
+}
+
+/// With a number of samples that is the FFT length, every product of the
+/// Hankel matrix of one undamped mode at a frequency the FFT represents
+/// exactly is proportional to one and the same vector without a rounding
+/// error, and the second left Lanczos vector is zero up to the rounding
+/// errors of its orthogonalization: a breakdown. The bidiagonalization
+/// stops there, with the Lanczos rank two that one mode has with any other
+/// number of samples, and the fit is right (ADR 0006). The oracle
+/// normalizes the vector of rounding errors and misses the samples.
 ///
-/// Whether that happens in one fit depends on rounding (not if the rounding
-/// error is exactly zero), so the test pins what holds in every case: a fit
-/// is right with a Lanczos rank of at most two, or it fails and shows it by
-/// a Lanczos rank that is the number of steps allowed, or by a breakdown.
-/// The plain method fits the same samples. With 16 samples the window
-/// allows fewer steps than `max_terms + 5`: the bidiagonalization is then
-/// restarted from the row space of the matrix and the fit is right
-/// (ADR 0005).
-fn constant_samples_whose_number_is_the_fft_length_are_a_documented_limit<T: Sample>() {
+/// Real samples `(-1)^k` are not among them:
+/// [`real_samples_with_the_prony_root_minus_one_are_a_documented_limit`].
+fn one_undamped_mode_whose_number_is_the_fft_length_is_fitted<T: Sample>() {
     let accuracy = T::real_of(eps::<T>());
-    let tolerance = if T::SINGLE { 1.0e-3 } else { 1.0e-9 };
-    let max_terms = 6;
-    let mut failed = Vec::new();
-    for n in [16, 32, 64, 128, 256] {
-        let samples = vec![T::of(1.0, 0.0); n];
-        let steps_allowed = (n / 2).min(max_terms + 5);
-
-        let plain = Esprit::<T>::new(n, n / 2, max_terms)
-            .unwrap()
-            .fit(&samples, unit_grid::<T>(), accuracy)
-            .unwrap();
-        let error = constant_fit_error::<T>(plain, n);
-        assert!(error <= tolerance, "ESPRIT, N = {n}: error {error:e}");
-
-        let mut solver = FastEsprit::<T>::new(n, n / 2, max_terms).unwrap();
-        match solver.fit(&samples, unit_grid::<T>(), accuracy) {
-            Ok(sum) => {
-                let info = *solver.last_fit().unwrap();
-                let error = constant_fit_error::<T>(sum, n);
-                if info.lanczos_rank <= 2 {
-                    assert!(error <= tolerance, "N = {n}: error {error:e}");
-                } else {
-                    // A sum is returned, and it misses the samples.
-                    assert_eq!(info.lanczos_rank, steps_allowed, "N = {n}");
-                    assert_eq!(info.capped, steps_allowed > max_terms, "N = {n}");
-                    assert!(error > tolerance, "N = {n}: error {error:e}");
-                    failed.push(n);
+    let signals: &[usize] = if T::COMPLEX { &[0, 1, 2] } else { &[0] };
+    for &quarter_turns in signals {
+        for n in FFT_LENGTHS {
+            let samples = undamped_mode::<T>(quarter_turns, n);
+            let wide = widened(&samples);
+            // With the default starting vector, and with vectors of the
+            // caller.
+            for seed in [None, Some(5), Some(6)] {
+                let case = format!("i^({quarter_turns} k), N = {n}, {seed:?}");
+                let mut solver = FastEsprit::<T>::new(n, n / 2, 6).unwrap();
+                if let Some(seed) = seed {
+                    solver
+                        .set_start_vector(&Random(seed).vector::<T>(n - n / 2 + 1))
+                        .unwrap();
                 }
-            }
-            Err(error) => {
-                assert_eq!(
-                    error,
-                    Error::NumericalBreakdown {
-                        stage: Stage::PronyRoots
-                    },
-                    "N = {n}"
-                );
-                failed.push(n);
+
+                let sum = solver.fit(&samples, unit_grid::<T>(), accuracy).unwrap();
+
+                let info = *solver.last_fit().unwrap();
+                assert_eq!((info.lanczos_rank, info.capped), (2, false), "{case}");
+                let error = T::widen(sum).max_error(&wide, 0.0, 1.0);
+                assert!(error <= rounding_level::<T>(n), "{case}: error {error:e}");
             }
         }
     }
-    // If no fit fails any more, the limit is gone: remove it from the
-    // documentation of `FastEsprit` and of the crate, and make this test
-    // one that the fits are right.
-    assert!(!failed.is_empty(), "the documented limit does not show");
+}
+
+/// The case ADR 0005 left open: a window of four rows stops the
+/// bidiagonalization of the oracle at four steps, a restart from the row
+/// space met the same breakdown, and the fit depended on rounding. The
+/// bidiagonalization stops on the breakdown at the Lanczos rank two; with
+/// one term allowed the Lanczos subspace is truncated to the row space.
+fn constant_samples_in_a_window_of_four_rows_are_fitted<T: Sample>() {
+    let accuracy = T::real_of(eps::<T>());
+    let samples = undamped_mode::<T>(0, 16);
+    for max_terms in 1..=4 {
+        for seed in [None, Some(5), Some(6)] {
+            let case = format!("max_terms = {max_terms}, {seed:?}");
+            let mut solver = FastEsprit::<T>::new(16, 4, max_terms).unwrap();
+            if let Some(seed) = seed {
+                solver
+                    .set_start_vector(&Random(seed).vector::<T>(13))
+                    .unwrap();
+            }
+
+            let sum = solver.fit(&samples, unit_grid::<T>(), accuracy).unwrap();
+
+            let info = *solver.last_fit().unwrap();
+            assert_eq!(
+                (info.lanczos_rank, info.capped),
+                (2, max_terms < 2),
+                "{case}"
+            );
+            let error = constant_fit_error::<T>(sum, 16);
+            assert!(error <= rounding_level::<T>(16), "{case}: error {error:e}");
+        }
+    }
+}
+
+/// A breakdown of a left Lanczos vector in the last step the Hankel matrix
+/// allows leaves a bidiagonalization of as many steps as the matrix has
+/// rows or columns, and whether it is restarted is the test of ADR 0005.
+/// With two columns the two right vectors span every vector: the restart
+/// from the row space is needed, and it stops on a breakdown itself, at the
+/// Lanczos rank one. With two rows, and more columns, the right vectors
+/// span the row space and there is no restart.
+fn a_breakdown_in_the_last_step_the_hankel_matrix_allows_is_fitted<T: Sample>() {
+    let accuracy = T::real_of(eps::<T>());
+    let signals: &[usize] = if T::COMPLEX { &[0, 1, 2] } else { &[0] };
+    for &quarter_turns in signals {
+        let samples = undamped_mode::<T>(quarter_turns, 16);
+        let wide = widened(&samples);
+        for (window_len, lanczos_rank) in [(15, 1), (2, 2)] {
+            for max_terms in 1..=2 {
+                for seed in [None, Some(5), Some(6)] {
+                    let case = format!(
+                        "i^({quarter_turns} k), window {window_len}, max_terms = {max_terms}, {seed:?}"
+                    );
+                    let mut solver = FastEsprit::<T>::new(16, window_len, max_terms).unwrap();
+                    if let Some(seed) = seed {
+                        solver
+                            .set_start_vector(&Random(seed).vector::<T>(17 - window_len))
+                            .unwrap();
+                    }
+
+                    let sum = solver.fit(&samples, unit_grid::<T>(), accuracy).unwrap();
+
+                    let info = *solver.last_fit().unwrap();
+                    assert_eq!(
+                        (info.lanczos_rank, info.capped),
+                        (lanczos_rank, max_terms < lanczos_rank),
+                        "{case}"
+                    );
+                    let error = T::widen(sum).max_error(&wide, 0.0, 1.0);
+                    assert!(error <= rounding_level::<T>(16), "{case}: error {error:e}");
+                }
+            }
+        }
+    }
+}
+
+/// A documented limit of the root selection of the fast method
+/// (`FastEsprit`, "Limits"), which the oracle shares: the Prony root of
+/// real samples `(-1)^k` is `-1`, and a negative real root of real samples
+/// is discarded. The bidiagonalization is sound, also where the number of
+/// samples is the FFT length and it stops on a breakdown: the Lanczos rank
+/// is two. The fit is an `Ok` that misses the samples. The plain method
+/// fits them, by two terms with conjugate exponents.
+fn real_samples_with_the_prony_root_minus_one_are_a_documented_limit<T: Sample>() {
+    assert!(!T::COMPLEX);
+    let accuracy = T::real_of(eps::<T>());
+    let tolerance = if T::SINGLE { 1.0e-3 } else { 1.0e-9 };
+    for n in FFT_LENGTHS {
+        let samples = undamped_mode::<T>(2, n);
+        let wide = widened(&samples);
+
+        let plain = Esprit::<T>::new(n, n / 2, 6)
+            .unwrap()
+            .fit(&samples, unit_grid::<T>(), accuracy)
+            .unwrap();
+        let error = T::widen(plain).max_error(&wide, 0.0, 1.0);
+        assert!(error <= tolerance, "ESPRIT, N = {n}: error {error:e}");
+
+        let mut solver = FastEsprit::<T>::new(n, n / 2, 6).unwrap();
+        let sum = solver.fit(&samples, unit_grid::<T>(), accuracy).unwrap();
+
+        let info = *solver.last_fit().unwrap();
+        assert_eq!((info.lanczos_rank, info.capped), (2, false), "N = {n}");
+        // If the fit is right, the limit is gone: remove it from the
+        // documentation of `FastEsprit` and of the crate, and make this
+        // test one of `one_undamped_mode_whose_number_is_the_fft_length_is_fitted`.
+        let error = T::widen(sum).max_error(&wide, 0.0, 1.0);
+        assert!(error >= 0.5, "N = {n}: error {error:e}");
+    }
+}
+
+#[test]
+fn real_samples_with_the_prony_root_minus_one_are_a_documented_limit_f32() {
+    real_samples_with_the_prony_root_minus_one_are_a_documented_limit::<f32>();
+}
+
+#[test]
+fn real_samples_with_the_prony_root_minus_one_are_a_documented_limit_f64() {
+    real_samples_with_the_prony_root_minus_one_are_a_documented_limit::<f64>();
 }
 
 /// `n` samples of the sum of the modes `z^k`, one for every modulus in
