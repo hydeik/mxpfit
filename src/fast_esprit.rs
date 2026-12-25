@@ -646,7 +646,7 @@ impl<T: Scalar> SubspaceTruncation<T> {
         refill(&mut self.singular_values, k, zero);
         refill(&mut self.v, k * k, zero);
         let (no, full) = (ComputeSvdVectors::No, ComputeSvdVectors::Full);
-        svd::svd(
+        crate::diag::vz!(svd::svd(
             MatRef::from_column_major_slice(&self.bidiagonal, k, k),
             DiagMut::from_slice_mut(&mut self.singular_values),
             None,
@@ -661,7 +661,7 @@ impl<T: Scalar> SubspaceTruncation<T> {
                 Default::default(),
             )),
             Default::default(),
-        )
+        ))
         .map_err(|_| Error::NoConvergence {
             stage: Stage::PronyRoots,
         })?;
@@ -674,14 +674,14 @@ impl<T: Scalar> SubspaceTruncation<T> {
         let v_dominant = MatRef::from_column_major_slice(&self.v_dominant, k, max_terms);
         let mut basis = MatMut::from_column_major_slice_mut(&mut self.basis, q.nrows(), max_terms);
         for j in 0..max_terms {
-            matmul(
+            crate::diag::vz!(matmul(
                 basis.rb_mut().get_mut(.., j..j + 1),
                 Accum::Replace,
                 q,
                 v_dominant.get(.., j..j + 1),
                 T::one_impl(),
                 par,
-            );
+            ));
         }
         Ok(MatRef::from_column_major_slice(
             &self.basis,

@@ -48,6 +48,7 @@ fn real_of<T: Scalar>(value: usize) -> Real<T> {
 /// The quotient `a / b` of two scalars, by the division of the oracle.
 ///
 /// On a generic scalar `a.div(b)` is ambiguous with `std::ops::Div::div`.
+#[cfg_attr(feature = "diag-kernel", inline(always))]
 fn div<T: Scalar>(a: T, b: T) -> T {
     Field::div(a, b)
 }
@@ -228,6 +229,22 @@ impl<T: Scalar> GramianLdlt<T> {
     /// $h_{kk}$ the diagonal entry of the Gramian: the quotient the algorithm
     /// takes otherwise is rounding noise on and next to the unit circle.
     pub(crate) fn factorize(&mut self, rows: usize, roots: &[T]) {
+        #[cfg(all(target_arch = "x86_64", feature = "diag-kernel"))]
+        if std::arch::is_x86_feature_detected!("fma") {
+            // SAFETY: the processor has the `fma` feature.
+            return unsafe { self.factorize_fma(rows, roots) };
+        }
+        self.factorize_body(rows, roots)
+    }
+
+    #[cfg(all(target_arch = "x86_64", feature = "diag-kernel"))]
+    #[target_feature(enable = "fma")]
+    fn factorize_fma(&mut self, rows: usize, roots: &[T]) {
+        self.factorize_body(rows, roots)
+    }
+
+    #[inline(always)]
+    fn factorize_body(&mut self, rows: usize, roots: &[T]) {
         let z = roots;
         let (m, n) = (rows, z.len());
         let one = T::one_impl();
@@ -717,7 +734,7 @@ fn dense_solve_in<T: Scalar>(
         ),
         svd::svd_scratch::<T>(size, n, svd_vectors, svd_vectors, par, Default::default()),
     ]));
-    col_piv_qr::qr_in_place(
+    crate::diag::vz!(col_piv_qr::qr_in_place(
         MatMut::from_column_major_slice_mut(qr, m, n),
         MatMut::from_column_major_slice_mut(q_coeff, block_size, size),
         perm,
@@ -725,19 +742,21 @@ fn dense_solve_in<T: Scalar>(
         par,
         stack,
         Default::default(),
-    );
+    ));
 
     // c <- Q^H rhs; its first `size` entries are the right-hand side of the
     // triangular system.
     c.clear();
     c.extend_from_slice(rhs);
-    apply_block_householder_sequence_transpose_on_the_left_in_place_with_conj(
-        MatRef::from_column_major_slice(&qr[..m * size], m, size),
-        MatRef::from_column_major_slice(q_coeff, block_size, size),
-        Conj::Yes,
-        ColMut::from_slice_mut(c).as_mat_mut(),
-        par,
-        stack,
+    crate::diag::vz!(
+        apply_block_householder_sequence_transpose_on_the_left_in_place_with_conj(
+            MatRef::from_column_major_slice(&qr[..m * size], m, size),
+            MatRef::from_column_major_slice(q_coeff, block_size, size),
+            Conj::Yes,
+            ColMut::from_slice_mut(c).as_mat_mut(),
+            par,
+            stack,
+        )
     );
 
     // R = U S W^H
@@ -750,7 +769,7 @@ fn dense_solve_in<T: Scalar>(
     refill(s, size, zero);
     refill(u, size * size, zero);
     refill(w, n * size, zero);
-    svd::svd(
+    crate::diag::vz!(svd::svd(
         MatRef::from_column_major_slice(r, size, n),
         DiagMut::from_slice_mut(s),
         Some(MatMut::from_column_major_slice_mut(u, size, size)),
@@ -758,7 +777,7 @@ fn dense_solve_in<T: Scalar>(
         par,
         stack,
         Default::default(),
-    )
+    ))
     .map_err(|_| Error::NoConvergence {
         stage: Stage::Weights,
     })?;

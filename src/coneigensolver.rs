@@ -121,7 +121,14 @@ pub(crate) fn self_adjoint_coneigensolver<T: Scalar>(
 
     // Form G = D (X^T X) D.
     let mut g = Mat::<T>::zeros(n, n);
-    matmul(g.as_mut(), Accum::Replace, x.transpose(), x, one, Par::Seq);
+    crate::diag::vz!(matmul(
+        g.as_mut(),
+        Accum::Replace,
+        x.transpose(),
+        x,
+        one,
+        Par::Seq
+    ));
     for j in 0..n {
         for i in 0..n {
             g[(i, j)] = g[(i, j)].mul_real(d[i] * d[j]);
@@ -166,14 +173,14 @@ pub(crate) fn self_adjoint_coneigensolver<T: Scalar>(
 
     // U = conj(X) conj(Y).
     let mut vectors = Mat::<T>::zeros(m, n);
-    matmul(
+    crate::diag::vz!(matmul(
         vectors.as_mut(),
         Accum::Replace,
         x.conjugate(),
         y.as_ref().conjugate(),
         one,
         Par::Seq,
-    );
+    ));
 
     if !T::IS_REAL {
         // Rotate the phase of each con-eigenvector so that U^T U = I.
@@ -212,7 +219,23 @@ pub(crate) fn self_adjoint_coneigensolver<T: Scalar>(
 /// for the reflectors. Every reflector is applied, whatever the size of the
 /// column: the columns of the matrix are graded, and the small ones carry
 /// the small con-eigenvalues.
-fn householder_qr_in_place<T: Scalar>(mut a: MatMut<'_, T>) {
+fn householder_qr_in_place<T: Scalar>(a: MatMut<'_, T>) {
+    #[cfg(all(target_arch = "x86_64", feature = "diag-kernel"))]
+    if std::arch::is_x86_feature_detected!("fma") {
+        // SAFETY: the processor has the `fma` feature.
+        return unsafe { householder_qr_in_place_fma(a) };
+    }
+    householder_qr_in_place_body(a)
+}
+
+#[cfg(all(target_arch = "x86_64", feature = "diag-kernel"))]
+#[target_feature(enable = "fma")]
+fn householder_qr_in_place_fma<T: Scalar>(a: MatMut<'_, T>) {
+    householder_qr_in_place_body(a)
+}
+
+#[inline(always)]
+fn householder_qr_in_place_body<T: Scalar>(mut a: MatMut<'_, T>) {
     let (m, n) = (a.nrows(), a.ncols());
     let zero = T::from_real(Zero::zero());
     let tiny = <Real<T> as Float>::min_positive_value();
@@ -264,7 +287,23 @@ fn householder_qr_in_place<T: Scalar>(mut a: MatMut<'_, T>) {
 /// Solves `R Y = B` for the upper triangle `R` of `r`, column by column of
 /// `b`, which `Y` overwrites. The part of `r` below the diagonal is not
 /// read.
-fn solve_upper_triangular_in_place<T: Scalar>(r: MatRef<'_, T>, mut b: MatMut<'_, T>) {
+pub(crate) fn solve_upper_triangular_in_place<T: Scalar>(r: MatRef<'_, T>, b: MatMut<'_, T>) {
+    #[cfg(all(target_arch = "x86_64", feature = "diag-kernel"))]
+    if std::arch::is_x86_feature_detected!("fma") {
+        // SAFETY: the processor has the `fma` feature.
+        return unsafe { solve_upper_triangular_in_place_fma(r, b) };
+    }
+    solve_upper_triangular_in_place_body(r, b)
+}
+
+#[cfg(all(target_arch = "x86_64", feature = "diag-kernel"))]
+#[target_feature(enable = "fma")]
+fn solve_upper_triangular_in_place_fma<T: Scalar>(r: MatRef<'_, T>, b: MatMut<'_, T>) {
+    solve_upper_triangular_in_place_body(r, b)
+}
+
+#[inline(always)]
+fn solve_upper_triangular_in_place_body<T: Scalar>(r: MatRef<'_, T>, mut b: MatMut<'_, T>) {
     let n = r.ncols();
     for j in 0..b.ncols() {
         for k in (0..n).rev() {

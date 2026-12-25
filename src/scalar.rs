@@ -275,7 +275,8 @@ macro_rules! impl_complex_scalar {
             fn scalbn(self, n: i32) -> Self {
                 Complex::new($scalbn(self.re, n), $scalbn(self.im, n))
             }
-            #[inline]
+            #[cfg_attr(feature = "diag-kernel", inline(always))]
+            #[cfg_attr(not(feature = "diag-kernel"), inline)]
             fn div(self, rhs: Self) -> Self {
                 $divide(self, rhs)
             }
@@ -305,9 +306,27 @@ macro_rules! impl_complex_scalar {
 /// in the build of the oracle that produced the fixtures (Apple clang on
 /// arm64); with them the quotient agrees with the oracle to the last bit.
 macro_rules! complex_division {
-    ($divide:ident, $non_finite:ident, $real:ty, $ilogb:path, $scalbn:path) => {
-        #[inline]
+    ($divide:ident, $body:ident, $non_finite:ident, $real:ty, $ilogb:path, $scalbn:path) => {
+        #[cfg_attr(feature = "diag-kernel", inline(always))]
+        #[cfg_attr(not(feature = "diag-kernel"), inline)]
         fn $divide(z: Complex<$real>, w: Complex<$real>) -> Complex<$real> {
+            #[target_feature(enable = "fma")]
+            #[cfg(all(target_arch = "x86_64", feature = "diag-div"))]
+            fn with_fma(z: Complex<$real>, w: Complex<$real>) -> Complex<$real> {
+                $body(z, w)
+            }
+            #[cfg(feature = "diag-count")]
+            crate::diag::DIVISIONS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            #[cfg(all(target_arch = "x86_64", feature = "diag-div"))]
+            if std::arch::is_x86_feature_detected!("fma") {
+                // SAFETY: the processor has the `fma` feature.
+                return unsafe { with_fma(z, w) };
+            }
+            $body(z, w)
+        }
+
+        #[inline(always)]
+        fn $body(z: Complex<$real>, w: Complex<$real>) -> Complex<$real> {
             let (a, b, mut c, mut d) = (z.re, z.im, w.re, w.im);
             let mut ilogbw = 0;
             // `logb` of the larger component: finite unless that component
@@ -363,6 +382,7 @@ macro_rules! complex_division {
 
 complex_division!(
     divide_c32,
+    divide_body_c32,
     divide_non_finite_c32,
     f32,
     libm::ilogbf,
@@ -370,6 +390,7 @@ complex_division!(
 );
 complex_division!(
     divide_c64,
+    divide_body_c64,
     divide_non_finite_c64,
     f64,
     libm::ilogb,

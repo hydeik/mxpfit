@@ -375,22 +375,22 @@ fn orthogonalize<T: Scalar>(v: &mut [T], basis: MatRef<'_, T>, tmp: &mut [T]) ->
 /// against the columns of `basis`. `tmp` holds one entry per column.
 fn gram_schmidt_pass<T: Scalar>(v: &mut [T], basis: MatRef<'_, T>, tmp: &mut [T]) {
     let one = T::from_real(Real::<T>::one());
-    matmul(
+    crate::diag::vz!(matmul(
         ColMut::from_slice_mut(tmp).as_mat_mut(),
         Accum::Replace,
         basis.adjoint(),
         ColRef::from_slice(v).as_mat(),
         one,
         Par::Seq,
-    );
-    matmul(
+    ));
+    crate::diag::vz!(matmul(
         ColMut::from_slice_mut(v).as_mat_mut(),
         Accum::Add,
         basis,
         ColRef::from_slice(tmp).as_mat(),
         T::from_real(-Real::<T>::one()),
         Par::Seq,
-    );
+    ));
 }
 
 #[cfg(test)]

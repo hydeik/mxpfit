@@ -72,6 +72,30 @@ pub(crate) fn self_adjoint_quasi_cauchy_rrd<T: Scalar>(
     x: &[T],
     threshold: Real<T>,
 ) -> QuasiCauchyRrd<T> {
+    #[cfg(all(target_arch = "x86_64", feature = "diag-kernel"))]
+    if std::arch::is_x86_feature_detected!("fma") {
+        // SAFETY: the processor has the `fma` feature.
+        return unsafe { self_adjoint_quasi_cauchy_rrd_fma(a, x, threshold) };
+    }
+    self_adjoint_quasi_cauchy_rrd_body(a, x, threshold)
+}
+
+#[cfg(all(target_arch = "x86_64", feature = "diag-kernel"))]
+#[target_feature(enable = "fma")]
+fn self_adjoint_quasi_cauchy_rrd_fma<T: Scalar>(
+    a: &[T],
+    x: &[T],
+    threshold: Real<T>,
+) -> QuasiCauchyRrd<T> {
+    self_adjoint_quasi_cauchy_rrd_body(a, x, threshold)
+}
+
+#[inline(always)]
+fn self_adjoint_quasi_cauchy_rrd_body<T: Scalar>(
+    a: &[T],
+    x: &[T],
+    threshold: Real<T>,
+) -> QuasiCauchyRrd<T> {
     assert_eq!(a.len(), x.len(), "a and x differ in length");
     let n = a.len();
 
@@ -107,6 +131,7 @@ pub(crate) fn self_adjoint_quasi_cauchy_rrd<T: Scalar>(
 ///
 /// On return `a`, `x` are in pivot order, `ipiv[i]` is the original index of
 /// the element at position `i`, and the value is the rank revealed.
+#[cfg_attr(feature = "diag-kernel", inline(always))]
 fn pivot_order<T: Scalar>(
     a: &mut [T],
     x: &mut [T],
@@ -164,6 +189,7 @@ fn pivot_order<T: Scalar>(
 /// Computes the columns of `L` and the diagonal of `D` from the parameters
 /// in pivot order; the number of columns of `mat_pl` is the rank. The
 /// generators `a` are overwritten.
+#[cfg_attr(feature = "diag-kernel", inline(always))]
 fn factorize<T: Scalar>(a: &mut [T], x: &[T], mat_pl: &mut Mat<T>, vec_d: &mut [Real<T>]) {
     let n = mat_pl.nrows();
     let m = mat_pl.ncols();

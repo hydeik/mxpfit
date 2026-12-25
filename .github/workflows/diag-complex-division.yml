@@ -1,0 +1,103 @@
+# DIAGNOSTIC ONLY (issue #59), not to be merged. Runs on a push to its own
+# branch only. Several replicas, because the processor of a runner cannot be
+# chosen; every variant is timed on the same runner, in turns.
+name: Measure the complex division
+
+on:
+  push:
+    branches: [diag/59-complex-division]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  MXPFIT_REQUIRE_FIXTURES: 1
+
+jobs:
+  build:
+    name: Build ${{ matrix.name }}
+    strategy:
+      matrix:
+        include:
+          - { name: base, features: "" }
+          - { name: div, features: diag-div }
+          - { name: kernel, features: diag-kernel }
+          - { name: vz, features: diag-vz }
+          - { name: div+vz, features: "diag-div,diag-vz" }
+          - { name: kernel+vz, features: "diag-kernel,diag-vz" }
+          - { name: count, features: diag-count }
+          # The whole crate compiled with the instructions: the upper bound.
+          - { name: fma, features: "", flags: "-C target-feature=+fma" }
+    runs-on: ubuntu-latest
+    env:
+      RUSTFLAGS: ${{ matrix.flags }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --locked --release --example diag59 --features "${{ matrix.features }}"
+      - run: cp target/release/examples/diag59 "diag59-${{ matrix.name }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bin-${{ matrix.name }}
+          path: diag59-${{ matrix.name }}
+
+  # The division against the oracle, and the kernels, in the changed builds.
+  test:
+    name: Test ${{ matrix.features }}
+    strategy:
+      fail-fast: false
+      matrix:
+        features: ["diag-div,diag-vz", "diag-kernel,diag-vz"]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --locked --lib --features "${{ matrix.features }}" -- scalar quasi_cauchy coneigensolver weights_solve oracle_fits
+
+  measure:
+    name: Measure ${{ matrix.part }} ${{ matrix.replica }}
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [calls, heavy]
+        replica: [1, 2, 3, 4, 5, 6, 7, 8]
+        exclude:
+          - { part: heavy, replica: 5 }
+          - { part: heavy, replica: 6 }
+          - { part: heavy, replica: 7 }
+          - { part: heavy, replica: 8 }
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bin-*
+          path: bin
+          merge-multiple: true
+      - name: Measure
+        shell: bash
+        run: |
+          chmod +x bin/*
+          # The same binary again: the noise of the measurement.
+          cp bin/diag59-base bin/diag59-base2
+          model=$(lscpu | sed -n 's/^Model name: *//p' | head -1)
+          echo "CPU,$model,avx512f=$(grep -c -m1 avx512f /proc/cpuinfo || true)"
+          run() { "bin/diag59-$1" "$2" | sed "s/^/ROUND,$3,$1,/"; }
+          if [ "${{ matrix.part }}" = heavy ]; then
+            for round in 1 2; do
+              for v in base vz kernel+vz; do run $v heavy $round; done
+            done
+          else
+            run count calls 0
+            for round in 1 2 3 4 5; do
+              for v in base div kernel vz div+vz kernel+vz fma base2; do
+                run $v calls $round
+              done
+            done
+            for round in 1 2 3; do
+              for v in base div kernel; do run $v kernels $round; done
+            done
+          fi
