@@ -20,6 +20,7 @@ use crate::error::{Error, Parameter, Stage};
 use crate::exponential_sum::ExponentialSum;
 use crate::hankel::HankelOperator;
 use crate::lanczos::PartialLanczosBidiagonalization;
+use crate::pairwise::squared_norm;
 use crate::prony::{
     self, ComplexOf, Dimensions, Grid, PronyRoots, check_finite, check_parameters, real_of,
     to_complex,
@@ -190,7 +191,7 @@ pub struct FitInfo {
 /// matrix with a vector is then proportional to one and the same vector
 /// exactly, without a rounding error. The solver fits such samples. A fit
 /// in which no pass leaves a vector below $1 / \sqrt{2}$ of its norm is
-/// that of the C++ version.
+/// that of the C++ version up to rounding.
 ///
 /// After a breakdown [`FitInfo::lanczos_rank`] counts the steps taken, the
 /// last of which may have a left Lanczos vector that is zero: a fit of one
@@ -868,7 +869,9 @@ impl<T: Scalar> SubspaceTruncation<T> {
         self.v_dominant
             .extend(self.v[..k * max_terms].iter().map(|&x| T::from_real(x)));
         refill(&mut self.basis, q.nrows() * max_terms, T::zero_impl());
-        // Column by column: see `PronyRoots::compute`.
+        // Column by column: a product of two matrices goes through a kernel of
+        // faer that allocates its packing buffers, a product with a vector
+        // does not.
         let v_dominant = MatRef::from_column_major_slice(&self.v_dominant, k, max_terms);
         let mut basis = MatMut::from_column_major_slice_mut(&mut self.basis, q.nrows(), max_terms);
         for j in 0..max_terms {
@@ -1043,12 +1046,10 @@ fn normalize<T: Scalar>(v: &mut [T]) -> bool {
     if largest == zero {
         return false;
     }
-    let mut norm2 = zero;
     for x in v.iter_mut() {
         *x = x.div_real(largest);
-        norm2 += x.abs2();
     }
-    let scale = Real::<T>::one() / Float::sqrt(norm2);
+    let scale = Real::<T>::one() / Float::sqrt(squared_norm(v));
     for x in v.iter_mut() {
         *x = x.mul_real(scale);
     }
@@ -1059,6 +1060,7 @@ fn normalize<T: Scalar>(v: &mut [T]) -> bool {
 mod tests {
     use super::*;
     use crate::allocations;
+    use crate::test_support::{TestScalar, unit_norm_defect};
 
     /// A fit of one term by six Lanczos steps holds less than 50 numbers for
     /// each sample; with that many, the storage would fill the largest
@@ -1118,6 +1120,24 @@ mod tests {
         the_default_starting_vector_is_uniform_and_fixed::<Complex<f32>>();
         the_default_starting_vector_is_uniform_and_fixed::<f64>();
         the_default_starting_vector_is_uniform_and_fixed::<Complex<f64>>();
+    }
+
+    /// A long starting vector, too, has norm one up to a few rounding errors.
+    fn a_long_starting_vector_is_scaled_to_norm_one<T: TestScalar>() {
+        let mut vector = default_start_vector::<T>(1 << 17);
+
+        assert!(normalize(&mut vector));
+
+        let defect = unit_norm_defect(&vector);
+        assert!(defect <= 8.0, "{}: {defect:.1} eps", T::TAG);
+    }
+
+    #[test]
+    fn a_long_starting_vector_is_scaled_to_norm_one_in_all_scalars() {
+        a_long_starting_vector_is_scaled_to_norm_one::<f32>();
+        a_long_starting_vector_is_scaled_to_norm_one::<Complex<f32>>();
+        a_long_starting_vector_is_scaled_to_norm_one::<f64>();
+        a_long_starting_vector_is_scaled_to_norm_one::<Complex<f64>>();
     }
 
     /// The generator is SplitMix64: the first outputs for the seed 0 are

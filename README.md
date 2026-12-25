@@ -121,6 +121,7 @@ The crate keeps the algorithms of the C++ library and, where the accuracy depend
 - **Departures**, where the crate deliberately takes another path:
   - the dense solve for the weights, which is the fallback of the fast method and the only path of `Esprit`, is a column-pivoted QR factorization followed by a truncated singular value decomposition ([ADR 0004](docs/adr/0004-weights-solve-corrected-gramian-diagonal-and-dense-solve-by-pivoted-qr.md));
   - the Gramian of single precision fits, whose factorization preconditions the iteration for the weights, is factorized in double precision, and the iteration is given up after 5 iterations, for all four scalars ([ADR 0008](docs/adr/0008-factorize-the-gramian-of-single-precision-fits-in-double-precision.md));
+  - the long sums of a fit, which are the norms of the Lanczos vectors and the inner products of the spectral matrix, are taken pairwise, so that their rounding errors do not grow in proportion to the number of samples;
   - the starting vector of the Lanczos bidiagonalization is drawn from a fixed seed, so that a fit is reproducible, and can be replaced;
   - a fit by `FastEsprit` of samples that are all zero, or with an accuracy `eps >= 1`, is the empty sum;
   - a Lanczos bidiagonalization that a dimension of the Hankel matrix stops before it reached the accuracy is restarted from a starting vector in the row space of the matrix, so that `FastEsprit` fits `M` terms with `window_len = M`, as `Esprit` does ([ADR 0005](docs/adr/0005-restart-the-lanczos-bidiagonalization-in-the-row-space.md));

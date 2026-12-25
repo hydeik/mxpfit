@@ -218,6 +218,10 @@
 //!
 //! ## Departures
 //!
+//! Where an entry says that a fit "is that of the C++ version", or that it is
+//! unchanged, this holds as far as that entry is concerned: the pairwise sums
+//! of departure 12 change every fit within rounding.
+//!
 //! 1. **Dense solve for the weights.** Where the C++ version solved the
 //!    least-squares problem for the weights with the Jacobi SVD of Eigen,
 //!    the crate takes a column-pivoted QR factorization followed by a
@@ -319,6 +323,16 @@
 //!     four scalars, and the dense solve follows; the C++ version allowed
 //!     $\max(100, 5 n)$ iterations for $n$ roots. An iteration that
 //!     converges late converges to a poor fit (ADR 0008).
+//! 12. **Pairwise sums.** The norms of the Lanczos vectors and of the
+//!     starting vector, and the inner products of the spectral matrix, which
+//!     both methods take the Prony roots from, are computed by pairwise
+//!     summation in the scalar of the fit, for all four scalars. The C++
+//!     version takes them by the vectorized sums of Eigen, in a few lanes,
+//!     whose rounding error can grow in proportion to the number of samples.
+//!     Its fast method, run in single precision on samples of the function
+//!     sinc, has Prony roots outside the unit disk from about $2^{19}$
+//!     samples on, and with $2^{21}$ the fit misses the samples without a
+//!     sign of it.
 //!
 //! Where the C++ version owes its accuracy to the order of its operations,
 //! the crate reproduces the arithmetic of the C++ build its fixtures come
@@ -449,6 +463,7 @@ mod jacobi_svd;
 mod lanczos;
 #[cfg(test)]
 mod oracle_fits;
+mod pairwise;
 mod prony;
 mod quasi_cauchy_rrd;
 mod scalar;
