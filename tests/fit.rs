@@ -785,7 +785,7 @@ fn last_fit_reports_the_last_successful_fit<T: Sample>() {
     assert!(info.lanczos_rank >= T::widen(sum).len());
     assert!(!info.capped);
     match info.weights_solve {
-        WeightsSolve::Iterative { iterations } => assert!(iterations <= 100),
+        WeightsSolve::Iterative { iterations } => assert!(iterations <= 5),
         WeightsSolve::Dense { rank } => assert!((1..=6).contains(&rank)),
         other => panic!("unknown weights solve {other:?}"),
     }
