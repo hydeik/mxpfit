@@ -1,0 +1,103 @@
+//! The bound on the bytes of the storage of a solver or of a truncation.
+
+use crate::error::Error;
+
+/// The number of bytes of the large buffers of a computation, added up from
+/// its dimensions before anything is allocated.
+///
+/// The sum is taken in checked arithmetic and allocates nothing; it depends
+/// on the dimensions and on the width of `usize` only. An upper bound of the
+/// buffers is enough: where it is within the bound of [`check`](Self::check),
+/// so is each buffer, and the product of the dimensions of a matrix does not
+/// overflow. Buffers of a lower order than those counted (the diagonals, the
+/// coefficients of the Householder reflectors) are left out.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Storage {
+    /// `None` once the sum has overflowed.
+    bytes: Option<usize>,
+}
+
+impl Storage {
+    /// The storage without a buffer.
+    pub(crate) fn new() -> Self {
+        Self { bytes: Some(0) }
+    }
+
+    /// Adds `count` matrices of the shape `rows x cols` with entries of the
+    /// type `V`; a vector is a matrix of one column.
+    pub(crate) fn matrices<V>(self, count: usize, rows: usize, cols: usize) -> Self {
+        let bytes = self.bytes.and_then(|bytes| {
+            rows.checked_mul(cols)?
+                .checked_mul(count)?
+                .checked_mul(size_of::<V>())?
+                .checked_add(bytes)
+        });
+        Self { bytes }
+    }
+
+    /// Refuses the storage, with [`Error::StorageTooLarge`], when it has more
+    /// bytes than an allocation can have, `isize::MAX`.
+    ///
+    /// This is a bound on the address space. Whether the memory exists is
+    /// not checked: an allocation within the bound that fails aborts the
+    /// process, as any other.
+    pub(crate) fn check(self) -> Result<(), Error> {
+        match self.bytes {
+            Some(bytes) if bytes <= isize::MAX as usize => Ok(()),
+            _ => Err(Error::StorageTooLarge),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::allocations;
+
+    const LARGEST: usize = isize::MAX as usize;
+
+    #[test]
+    fn storage_is_accepted_up_to_the_largest_allocation() {
+        let largest = Storage::new().matrices::<u8>(1, LARGEST, 1);
+
+        assert_eq!(largest.check(), Ok(()));
+        assert_eq!(
+            largest.matrices::<u8>(1, 1, 1).check(),
+            Err(Error::StorageTooLarge)
+        );
+    }
+
+    #[test]
+    fn a_sum_that_overflows_is_refused() {
+        let half = 1 << (usize::BITS / 2);
+        let too_large = [
+            // The shape, the count, the size of an entry and the sum.
+            Storage::new().matrices::<u8>(1, half, half),
+            Storage::new().matrices::<u8>(half, half, 1),
+            Storage::new().matrices::<u64>(1, usize::MAX / 8 + 1, 1),
+            Storage::new()
+                .matrices::<u8>(1, usize::MAX, 1)
+                .matrices::<u8>(1, 1, 1),
+        ];
+
+        for storage in too_large {
+            assert_eq!(storage.check(), Err(Error::StorageTooLarge));
+            // A later buffer does not bring the sum back into range.
+            assert_eq!(
+                storage.matrices::<u8>(1, 1, 1).check(),
+                Err(Error::StorageTooLarge)
+            );
+        }
+    }
+
+    #[test]
+    fn the_check_allocates_nothing() {
+        let allocations = allocations::count(|| {
+            let storage = std::hint::black_box(Storage::new().matrices::<u8>(1, LARGEST, 1));
+            assert!(storage.check().is_ok());
+            assert!(storage.matrices::<u8>(1, 1, 1).check().is_err());
+        });
+
+        assert_eq!(allocations, 0);
+    }
+}

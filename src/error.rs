@@ -2,8 +2,6 @@
 
 use std::fmt;
 
-use crate::prony::Dimensions;
-
 /// Why a constructor, a fit or a truncation failed.
 ///
 /// Invalid input is reported through this type and never by a panic.
@@ -11,9 +9,7 @@ use crate::prony::Dimensions;
 #[non_exhaustive]
 pub enum Error {
     /// The dimensions of a fit violate
-    /// `1 <= max_terms <= min(window_len, n_samples - window_len + 1)`, or
-    /// they satisfy it and the storage of a solver of these dimensions cannot
-    /// be allocated.
+    /// `1 <= max_terms <= min(window_len, n_samples - window_len + 1)`.
     InvalidDimensions {
         /// Number of samples.
         n_samples: usize,
@@ -22,6 +18,16 @@ pub enum Error {
         /// Maximum number of terms.
         max_terms: usize,
     },
+    /// The storage for the dimensions of a solver, or for the number of terms
+    /// of a sum to truncate, has more bytes than an allocation can have: the
+    /// sum over the large buffers exceeds `isize::MAX`.
+    ///
+    /// The bound is on the address space, and it does not depend on the
+    /// machine beyond the width of `usize`. This error does not stand for a
+    /// lack of memory: storage within the bound for which there is no memory
+    /// ends in an abort of the process, as any failed allocation in Rust
+    /// does.
+    StorageTooLarge,
     /// A slice does not have the expected length.
     LengthMismatch {
         /// The length the slice must have.
@@ -95,22 +101,15 @@ impl fmt::Display for Error {
                 n_samples,
                 window_len,
                 max_terms,
-            } => {
-                write!(
-                    f,
-                    "invalid dimensions (n_samples = {n_samples}, window_len = {window_len}, \
-                     max_terms = {max_terms}): "
-                )?;
-                // Dimensions in range are refused only for their storage.
-                f.write_str(
-                    if Dimensions::new(n_samples, window_len, max_terms).is_ok() {
-                        "the storage of a solver of these dimensions cannot be allocated"
-                    } else {
-                        "1 <= max_terms <= min(window_len, n_samples - window_len + 1) \
-                         is required"
-                    },
-                )
-            }
+            } => write!(
+                f,
+                "invalid dimensions (n_samples = {n_samples}, window_len = {window_len}, \
+                 max_terms = {max_terms}): \
+                 1 <= max_terms <= min(window_len, n_samples - window_len + 1) is required"
+            ),
+            Error::StorageTooLarge => f.write_str(
+                "the storage for these dimensions has more bytes than an allocation can have",
+            ),
             Error::LengthMismatch { expected, found } => {
                 write!(f, "a slice has length {found} where {expected} is expected")
             }

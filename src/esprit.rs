@@ -82,19 +82,30 @@ impl<T: Scalar> Esprit<T> {
     ///
     /// # Errors
     ///
-    /// [`Error::InvalidDimensions`] unless
-    /// `1 <= max_terms <= min(window_len, n_samples - window_len + 1)`, and
-    /// when the storage of a solver of these dimensions cannot be reserved.
-    /// A reservation that succeeds does not promise that the memory exists
-    /// (the operating system may hand out address space before memory).
+    /// - [`Error::InvalidDimensions`] unless
+    ///   `1 <= max_terms <= min(window_len, n_samples - window_len + 1)`;
+    /// - [`Error::StorageTooLarge`] when the large buffers of a solver of
+    ///   these dimensions, those of a fit of `max_terms` terms included, have
+    ///   more than `isize::MAX` bytes together.
+    ///
+    /// The second is a bound on the address space and does not promise that
+    /// the memory exists: a solver within the bound and beyond the memory
+    /// ends in an abort of the process, here or in a fit, as any failed
+    /// allocation in Rust does.
     pub fn new(n_samples: usize, window_len: usize, max_terms: usize) -> Result<Self, Error> {
         let dimensions = Dimensions::new(n_samples, window_len, max_terms)?;
         let Dimensions { rows, cols, .. } = dimensions;
         let size = rows.min(cols);
         let zero = T::zero_impl();
-        // The Hankel matrix and its right singular vectors.
-        dimensions.check_storage::<T>(rows.checked_mul(cols))?;
-        dimensions.check_storage::<T>(cols.checked_mul(size))?;
+        dimensions
+            .fit_storage::<T>()
+            // The Hankel matrix and its right singular vectors, and the
+            // matrices for their computation: four of the shape of the
+            // Hankel matrix and seven of its smaller dimension.
+            .matrices::<T>(1 + 4, rows, cols)
+            .matrices::<T>(1, cols, size)
+            .matrices::<T>(7, size, size)
+            .check()?;
         Ok(Self {
             dimensions,
             hankel: vec![zero; rows * cols],
