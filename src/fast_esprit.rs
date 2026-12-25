@@ -25,6 +25,7 @@ use crate::prony::{
 };
 use crate::scalar::{Field, Real, Scalar};
 use crate::scratch::{Scratch, refill};
+use crate::storage::Storage;
 use crate::weights_solve::{WeightsPath, WeightsWorkspace};
 
 /// The Lanczos bidiagonalization runs for at most this many steps more than
@@ -256,44 +257,17 @@ impl<T: Scalar> FastEsprit<T> {
     ///
     /// - [`Error::InvalidDimensions`] unless
     ///   `1 <= max_terms <= min(window_len, n_samples - window_len + 1)`;
-    /// - [`Error::StorageTooLarge`] when the large buffers of a solver of
-    ///   these dimensions, those of a fit of `max_terms` terms included, have
-    ///   more than `isize::MAX` bytes together.
-    ///
-    /// The second is a bound on the address space and does not promise that
-    /// the memory exists: a solver within the bound and beyond the memory
-    /// ends in an abort of the process, here or in a fit, as any failed
-    /// allocation in Rust does.
+    /// - [`Error::StorageTooLarge`] when an upper estimate of the storage of
+    ///   the solver, for the largest fit of `max_terms` terms, exceeds
+    ///   `isize::MAX` bytes. The bound is on the address space: without the
+    ///   memory for a storage within it, this function or a fit aborts the
+    ///   process, see [Memory](crate#memory).
     pub fn new(n_samples: usize, window_len: usize, max_terms: usize) -> Result<Self, Error> {
         let dimensions = Dimensions::new(n_samples, window_len, max_terms)?;
         let Dimensions { rows, cols, .. } = dimensions;
         let zero = T::from_real(Real::<T>::zero());
-        let nsteps = rows
-            .min(cols)
-            .min(max_terms.saturating_add(EXTRA_LANCZOS_STEPS));
-        dimensions
-            .fit_storage::<T>()
-            // The samples, scaled and, in this function, zero; two vectors
-            // as long as a row of the Hankel matrix and one as long as a
-            // column.
-            .matrices::<T>(2, n_samples, 1)
-            .matrices::<T>(2, cols, 1)
-            .matrices::<T>(1, rows, 1)
-            // The FFTs, whose length is less than twice the number of
-            // samples but for the smallest: the signal, two spectra, the
-            // scratch buffer and the twiddle factors of two plans.
-            .matrices::<T>(2, n_samples, 1)
-            .matrices::<Complex<Real<T>>>(2 * 5, n_samples, 1)
-            // The Lanczos vectors.
-            .matrices::<T>(1, rows, nsteps)
-            .matrices::<T>(1, cols, nsteps)
-            // The truncation of the Lanczos subspace: the bidiagonal matrix,
-            // its singular vectors and four matrices for their computation;
-            // the dominant ones and the basis.
-            .matrices::<Real<T>>(2 + 4, nsteps, nsteps)
-            .matrices::<T>(1, nsteps, max_terms)
-            .matrices::<T>(1, cols, max_terms)
-            .check()?;
+        let nsteps = Self::max_steps(&dimensions);
+        Self::storage(&dimensions).check()?;
         let mut start_vector = default_start_vector::<T>(cols);
         let normalized = normalize(&mut start_vector);
         debug_assert!(normalized, "the default starting vector is not zero");
@@ -318,6 +292,53 @@ impl<T: Scalar> FastEsprit<T> {
             scratch: Scratch::new(),
             last_fit: None,
         })
+    }
+
+    /// The number of steps the Lanczos bidiagonalization is allowed.
+    fn max_steps(dimensions: &Dimensions) -> usize {
+        let Dimensions {
+            rows,
+            cols,
+            max_terms,
+            ..
+        } = *dimensions;
+        rows.min(cols)
+            .min(max_terms.saturating_add(EXTRA_LANCZOS_STEPS))
+    }
+
+    /// The large buffers of a solver of these dimensions, in a fit of
+    /// `max_terms` terms whose Lanczos subspace is truncated and whose
+    /// weights come from the dense solve.
+    fn storage(dimensions: &Dimensions) -> Storage {
+        let Dimensions {
+            n_samples,
+            rows,
+            cols,
+            max_terms,
+        } = *dimensions;
+        let nsteps = Self::max_steps(dimensions);
+        dimensions
+            .fit_storage::<T>()
+            // The samples, scaled and, in this function, zero; two vectors
+            // as long as a row of the Hankel matrix and one as long as a
+            // column.
+            .vectors::<T>(2, n_samples)
+            .vectors::<T>(2, cols)
+            .vectors::<T>(1, rows)
+            // The FFTs, whose length is less than twice the number of
+            // samples but for the smallest: the signal, two spectra, the
+            // scratch buffer and the twiddle factors of two plans.
+            .vectors::<T>(2, n_samples)
+            .vectors::<Complex<Real<T>>>(2 * 5, n_samples)
+            // The Lanczos vectors.
+            .matrices::<T>(1, rows, nsteps)
+            .matrices::<T>(1, cols, nsteps)
+            // The truncation of the Lanczos subspace: the bidiagonal matrix,
+            // its singular vectors and four matrices for their computation;
+            // the dominant ones and the basis.
+            .matrices::<Real<T>>(2 + 4, nsteps, nsteps)
+            .matrices::<T>(1, nsteps, max_terms)
+            .matrices::<T>(1, cols, max_terms)
     }
 
     /// The number of samples the solver fits.
@@ -878,6 +899,29 @@ fn normalize<T: Scalar>(v: &mut [T]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::allocations;
+
+    /// A fit of one term by six Lanczos steps holds less than 50 numbers for
+    /// each sample; with that many, the storage would fill the largest
+    /// allocation.
+    fn dimensions_below_the_bound_are_accepted<T: Scalar>() {
+        let n_samples = isize::MAX as usize / (50 * size_of::<T>());
+        let dimensions = Dimensions::new(n_samples, n_samples / 2, 1).unwrap();
+
+        let allocations = allocations::count(|| {
+            assert_eq!(FastEsprit::<T>::storage(&dimensions).check(), Ok(()));
+        });
+
+        assert_eq!(allocations, 0);
+    }
+
+    #[test]
+    fn dimensions_below_the_bound_are_accepted_in_all_scalars() {
+        dimensions_below_the_bound_are_accepted::<f32>();
+        dimensions_below_the_bound_are_accepted::<Complex<f32>>();
+        dimensions_below_the_bound_are_accepted::<f64>();
+        dimensions_below_the_bound_are_accepted::<Complex<f64>>();
+    }
 
     fn the_default_starting_vector_is_uniform_and_fixed<T: Scalar>() {
         let n = 4096;

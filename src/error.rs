@@ -18,15 +18,13 @@ pub enum Error {
         /// Maximum number of terms.
         max_terms: usize,
     },
-    /// The storage for the dimensions of a solver, or for the number of terms
-    /// of a sum to truncate, has more bytes than an allocation can have: the
-    /// sum over the large buffers exceeds `isize::MAX`.
+    /// The storage of a solver, or of a truncation, has more bytes than an
+    /// allocation can have: an upper estimate of it, for the largest fit of
+    /// the solver or for a truncation that discards no term, exceeds
+    /// `isize::MAX`.
     ///
-    /// The bound is on the address space, and it does not depend on the
-    /// machine beyond the width of `usize`. This error does not stand for a
-    /// lack of memory: storage within the bound for which there is no memory
-    /// ends in an abort of the process, as any failed allocation in Rust
-    /// does.
+    /// The bound is on the address space; a lack of memory is not this error
+    /// but aborts the process, see [Memory](crate#memory).
     StorageTooLarge,
     /// A slice does not have the expected length.
     LengthMismatch {
@@ -108,7 +106,7 @@ impl fmt::Display for Error {
                  1 <= max_terms <= min(window_len, n_samples - window_len + 1) is required"
             ),
             Error::StorageTooLarge => f.write_str(
-                "the storage for these dimensions has more bytes than an allocation can have",
+                "the storage of the computation has more bytes than an allocation can have",
             ),
             Error::LengthMismatch { expected, found } => {
                 write!(f, "a slice has length {found} where {expected} is expected")

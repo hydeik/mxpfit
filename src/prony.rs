@@ -87,7 +87,7 @@ impl Dimensions {
         Storage::new()
             // The samples, the two residuals of that length of the conjugate
             // gradient iteration, and the right-hand side of the dense solve.
-            .matrices::<ComplexOf<T>>(4, n, 1)
+            .vectors::<ComplexOf<T>>(4, n)
             // The spectral matrix, and two more for its eigenvalues.
             .matrices::<T>(3, m, m)
             // The factorization of the Gramian; of the dense solve, the

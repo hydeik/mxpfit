@@ -18,6 +18,7 @@ use crate::prony::{
 };
 use crate::scalar::{Real, Scalar};
 use crate::scratch::Scratch;
+use crate::storage::Storage;
 use crate::weights_solve::WeightsWorkspace;
 
 /// The ESPRIT method for a fixed number of samples.
@@ -84,28 +85,17 @@ impl<T: Scalar> Esprit<T> {
     ///
     /// - [`Error::InvalidDimensions`] unless
     ///   `1 <= max_terms <= min(window_len, n_samples - window_len + 1)`;
-    /// - [`Error::StorageTooLarge`] when the large buffers of a solver of
-    ///   these dimensions, those of a fit of `max_terms` terms included, have
-    ///   more than `isize::MAX` bytes together.
-    ///
-    /// The second is a bound on the address space and does not promise that
-    /// the memory exists: a solver within the bound and beyond the memory
-    /// ends in an abort of the process, here or in a fit, as any failed
-    /// allocation in Rust does.
+    /// - [`Error::StorageTooLarge`] when an upper estimate of the storage of
+    ///   the solver, for the largest fit of `max_terms` terms, exceeds
+    ///   `isize::MAX` bytes. The bound is on the address space: without the
+    ///   memory for a storage within it, this function or a fit aborts the
+    ///   process, see [Memory](crate#memory).
     pub fn new(n_samples: usize, window_len: usize, max_terms: usize) -> Result<Self, Error> {
         let dimensions = Dimensions::new(n_samples, window_len, max_terms)?;
         let Dimensions { rows, cols, .. } = dimensions;
         let size = rows.min(cols);
         let zero = T::zero_impl();
-        dimensions
-            .fit_storage::<T>()
-            // The Hankel matrix and its right singular vectors, and the
-            // matrices for their computation: four of the shape of the
-            // Hankel matrix and seven of its smaller dimension.
-            .matrices::<T>(1 + 4, rows, cols)
-            .matrices::<T>(1, cols, size)
-            .matrices::<T>(7, size, size)
-            .check()?;
+        Self::storage(&dimensions).check()?;
         Ok(Self {
             dimensions,
             hankel: vec![zero; rows * cols],
@@ -116,6 +106,34 @@ impl<T: Scalar> Esprit<T> {
             weights: WeightsWorkspace::new(),
             scratch: Scratch::new(),
         })
+    }
+
+    /// The large buffers of a solver of these dimensions, in a fit of
+    /// `max_terms` terms.
+    fn storage(dimensions: &Dimensions) -> Storage {
+        let Dimensions { rows, cols, .. } = *dimensions;
+        let size = rows.min(cols);
+        // The ratio of the sides is above 11 / 6, the threshold of faer.
+        let elongated = rows.max(cols) > size / 6 * 11;
+        dimensions
+            .fit_storage::<T>()
+            // The Hankel matrix and its right singular vectors.
+            .matrices::<T>(1, rows, cols)
+            .matrices::<T>(1, cols, size)
+            // The singular value decomposition of faer: the matrix reduced
+            // to bidiagonal form, the singular vectors of the bidiagonal
+            // matrix, and real matrices for their computation by divide and
+            // conquer. A wide matrix is transposed, and the singular vectors
+            // wanted are then on the side that takes a matrix more.
+            .matrices::<T>(1, rows, cols)
+            .matrices::<T>(1, size, size)
+            .matrices::<Real<T>>(if cols > rows { 3 } else { 2 }, size, size)
+            // For a complex scalar, the singular vectors of the bidiagonal
+            // matrix as real numbers.
+            .matrices::<Real<T>>(if T::IS_REAL { 0 } else { 1 }, size, size)
+            // An elongated matrix is reduced to its triangular factor first,
+            // which is held twice.
+            .matrices::<T>(if elongated { 2 } else { 0 }, size, size)
     }
 
     /// The number of samples the solver fits.
@@ -268,5 +286,73 @@ impl<T: Scalar> Esprit<T> {
 
         // The plain method does not scale its samples.
         prony::exponential_sum::<T>(roots, self.weights.weights(), 0, grid, T::IS_REAL)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::allocations;
+
+    /// Shapes of a Hankel matrix: square, tall and wide on both sides of the
+    /// ratio from which faer begins with a QR factorization, and elongated.
+    const SHAPES: [(usize, usize); 9] = [
+        (2000, 2000),
+        (2400, 2000),
+        (2000, 2400),
+        (3700, 2000),
+        (2000, 3700),
+        (8000, 2000),
+        (2000, 8000),
+        (200_000, 100),
+        (100, 200_000),
+    ];
+
+    /// The buffers counted for the plain method against the Hankel matrix,
+    /// its right singular vectors and the scratch space faer asks for: not
+    /// below them but for buffers of a lower order, and not far above.
+    fn the_storage_is_close_to_what_the_decomposition_needs<T: Scalar>() {
+        for (rows, cols) in SHAPES {
+            let dimensions = Dimensions::new(rows + cols - 1, rows, 1).unwrap();
+            let (no, thin) = (ComputeSvdVectors::No, ComputeSvdVectors::Thin);
+            let scratch = svd::svd_scratch::<T>(rows, cols, no, thin, Par::Seq, Default::default());
+            let needed =
+                (rows * cols + cols * rows.min(cols)) * size_of::<T>() + scratch.size_bytes();
+
+            let counted = Esprit::<T>::storage(&dimensions).bytes().unwrap();
+
+            let ratio = counted as f64 / needed as f64;
+            assert!((0.95..1.1).contains(&ratio), "{rows} x {cols}: {ratio}");
+        }
+    }
+
+    #[test]
+    fn the_storage_is_close_to_what_the_decomposition_needs_in_all_scalars() {
+        the_storage_is_close_to_what_the_decomposition_needs::<f32>();
+        the_storage_is_close_to_what_the_decomposition_needs::<Complex<f32>>();
+        the_storage_is_close_to_what_the_decomposition_needs::<f64>();
+        the_storage_is_close_to_what_the_decomposition_needs::<Complex<f64>>();
+    }
+
+    /// A square Hankel matrix, its singular vectors and the four matrices of
+    /// their computation fill four fifths of the largest allocation.
+    fn dimensions_below_the_bound_are_accepted<T: Scalar>() {
+        let largest_order = (isize::MAX as f64 / (6 * size_of::<T>()) as f64).sqrt();
+        let order = (0.9 * largest_order) as usize;
+        let dimensions = Dimensions::new(2 * order - 1, order, 1).unwrap();
+
+        let allocations = allocations::count(|| {
+            assert_eq!(Esprit::<T>::storage(&dimensions).check(), Ok(()));
+        });
+
+        assert_eq!(allocations, 0);
+    }
+
+    #[test]
+    fn dimensions_below_the_bound_are_accepted_in_all_scalars() {
+        dimensions_below_the_bound_are_accepted::<f32>();
+        dimensions_below_the_bound_are_accepted::<Complex<f32>>();
+        dimensions_below_the_bound_are_accepted::<f64>();
+        dimensions_below_the_bound_are_accepted::<Complex<f64>>();
     }
 }

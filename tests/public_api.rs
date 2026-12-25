@@ -349,7 +349,7 @@ fn errors_describe_themselves() {
     let cases: [(Error, &str); 11] = [
         (
             Error::StorageTooLarge,
-            "the storage for these dimensions has more bytes than an allocation can have",
+            "the storage of the computation has more bytes than an allocation can have",
         ),
         (
             Error::InvalidDimensions {
