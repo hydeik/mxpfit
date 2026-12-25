@@ -1,0 +1,220 @@
+# Errors left for finite samples (#92). Prototype: errors_92.patch on master 6998e04; arm64, Apple M4.
+# Decided repairs switched on by LDLT=64 CAP=5 ONLY=1 SCALE=1 ELIM=0.25 RES=1; e92 sets GROW itself, s92 ran with GROW=8.5e37.
+# e92 TRIALS SCALAR: 14 families of short samples (N = 2 to 512), FastEsprit and Esprit; half of the fast fits from a random starting vector.
+# GOOD=1: max_terms below the number of columns. PRE=1: samples scaled to a largest modulus of one. ZERO=drop|clamp: a root that is
+# exactly zero is dropped, or replaced by the smallest positive normal number.
+# Each line: count, method, scalar, family, outcome, cause, one example. Outcomes that are an unremarkable Ok are not listed.
+# "growing-extreme" in f64 and c64 overflows in the generator: NonFinite there is the rejection of invalid input.
+#
+# A first run with 2000 trials (224000 fits, 8000 of them rejected as invalid; no GOOD, no cause recorded) had no
+# NoConvergence { stage: Weights } and no Ok with an infinite residual. Its output was not kept.
+
+######## m92 on unmodified master
+fast  [1,0,0] window 1: NumericalBreakdown { stage: PronyRoots }
+plain [1,0,0] window 1: NumericalBreakdown { stage: PronyRoots }
+fast  [0,0,1] window 1: NumericalBreakdown { stage: PronyRoots }
+plain [0,0,1] window 1: NumericalBreakdown { stage: PronyRoots }
+fast  constant 4 window 4: NumericalBreakdown { stage: PronyRoots }
+plain constant 4 window 4: NumericalBreakdown { stage: PronyRoots }
+fast  constant 4 window 2: Ok 1 terms
+plain constant 4 window 2: Ok 1 terms
+fast  1e38 * 0.9^k, N 16, window 8: Ok 1 terms
+plain 1e38 * 0.9^k, N 16, window 8: NoConvergence { stage: PronyRoots }
+fast  0.9^k, N 16, window 8: Ok 1 terms
+plain 0.9^k, N 16, window 8: Ok 1 terms
+
+######## s92: f32, random starting vectors, eps 1e-4
+sinc 2^18: 60 starts, Err 0, dense 0, largest residual 1.11e-4
+modes 2^18: 60 starts, Err 0, dense 0, largest residual 6.86e-2
+sinc 2^20: 15 starts, Err 0, dense 0, largest residual 1.01e-4
+modes 2^20: 15 starts, Err 0, dense 0, largest residual 2.71e-1
+
+######## e92 300, GOOD=1 ZERO.scalar = none.f32
+    15 fast  f32 growing          NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 2 win 1 m 1 eps 1e-6]
+     3 fast  f32 growing-extreme  NumericalBreakdown { stage: PronyRoots } exponent, zero root true   [n 5 win 2 m 2 eps 1e-9]
+    80 fast  f32 growing-extreme  NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 3 win 1 m 1 eps 1e-4]
+    32 fast  f32 impulse          NumericalBreakdown { stage: PronyRoots } exponent, zero root true   [n 3 win 1 m 1 eps 1e-4]
+    48 fast  f32 impulse          NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 2 win 1 m 1 eps 1e-2]
+    26 fast  f32 impulse          Ok, residual <= 1e-2   [n 4 win 2 m 2 eps 1e-6]
+   178 fast  f32 impulse          Ok, residual > 1e-2   [n 16 win 8 m 8 eps 1e-4]
+    55 fast  f32 impulse0         NumericalBreakdown { stage: PronyRoots } exponent, zero root true   [n 3 win 1 m 1 eps 1e-4]
+   188 fast  f32 impulse0         Ok, residual <= 1e-2   [n 4 win 2 m 2 eps 1e-6]
+    37 fast  f32 impulse0         Ok, residual > 1e-2   [n 200 win 100 m 100 eps 1e-2]
+     3 fast  f32 impulse0+mode    NumericalBreakdown { stage: PronyRoots } exponent, zero root true   [n 200 win 100 m 89 eps 1e-6]
+   198 fast  f32 impulse0+mode    Ok, residual <= 1e-2   [n 2 win 1 m 1 eps 1e-2]
+    83 fast  f32 impulse0+mode    Ok, residual > 1e-2   [n 3 win 1 m 1 eps 1e-4]
+    25 fast  f32 integers         NumericalBreakdown { stage: PronyRoots } exponent, zero root true   [n 2 win 1 m 1 eps 1e-2]
+    11 fast  f32 integers         NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 5 win 4 m 1 eps 1e-9]
+    27 fast  f32 integers         Ok, residual > 1.5   [n 512 win 404 m 108 eps 1e-4]
+    24 fast  f32 poly             NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 2 win 1 m 1 eps 1e-2]
+    17 fast  f32 range            NumericalBreakdown { stage: PronyRoots } exponent, zero root true   [n 2 win 1 m 1 eps 1e-2]
+    43 fast  f32 range            NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 8 win 4 m 4 eps 1e-2]
+    36 fast  f32 range            NumericalBreakdown { stage: Weights } weight, unscaled finite true   [n 512 win 256 m 186 eps 1e-9]
+     1 fast  f32 step             NumericalBreakdown { stage: PronyRoots } exponent, zero root true   [n 5 win 2 m 2 eps 1e-4]
+    52 fast  f32 step             NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 2 win 1 m 1 eps 1e-2]
+    12 plain f32 growing          NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 2 win 1 m 1 eps 1e-6]
+     3 plain f32 growing-extreme  NumericalBreakdown { stage: PronyRoots } exponent, zero root true   [n 3 win 2 m 1 eps 1e-9]
+   114 plain f32 growing-extreme  NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 3 win 1 m 1 eps 1e-4]
+   165 plain f32 impulse          NumericalBreakdown { stage: PronyRoots } exponent, zero root true   [n 3 win 1 m 1 eps 1e-4]
+   119 plain f32 impulse          NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 2 win 1 m 1 eps 1e-2]
+   280 plain f32 impulse0         NumericalBreakdown { stage: PronyRoots } exponent, zero root true   [n 3 win 1 m 1 eps 1e-4]
+    11 plain f32 impulse0+mode    NumericalBreakdown { stage: PronyRoots } exponent, zero root true   [n 5 win 2 m 2 eps 1e-4]
+    27 plain f32 integers         NumericalBreakdown { stage: PronyRoots } exponent, zero root true   [n 2 win 1 m 1 eps 1e-2]
+    16 plain f32 integers         NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 5 win 4 m 1 eps 1e-9]
+    24 plain f32 poly             NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 2 win 1 m 1 eps 1e-2]
+   170 plain f32 range            NoConvergence { stage: PronyRoots }    [n 8 win 4 m 4 eps 1e-2]
+    12 plain f32 range            NumericalBreakdown { stage: PronyRoots } exponent, zero root true   [n 8 win 6 m 2 eps 1e-2]
+    34 plain f32 range            NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 5 win 1 m 1 eps 1e-4]
+     4 plain f32 step             NumericalBreakdown { stage: PronyRoots } exponent, zero root true   [n 512 win 256 m 195 eps 1e-9]
+    50 plain f32 step             NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 2 win 1 m 1 eps 1e-2]
+
+######## e92 300, GOOD=1 ZERO.scalar = none.c64
+   278 fast  c64 growing-extreme  NonFinite { index: 0 }    [n 3 win 1 m 1 eps 1e-8]
+    51 fast  c64 impulse          NumericalBreakdown { stage: PronyRoots } exponent, zero root true   [n 2 win 1 m 1 eps 1e-3]
+    35 fast  c64 impulse          NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 8 win 4 m 4 eps 1e-3]
+    33 fast  c64 impulse          Ok, residual <= 1e-2   [n 4 win 2 m 2 eps 1e-12]
+   165 fast  c64 impulse          Ok, residual > 1e-2   [n 16 win 8 m 8 eps 1e-8]
+    51 fast  c64 impulse0         NumericalBreakdown { stage: PronyRoots } exponent, zero root true   [n 3 win 1 m 1 eps 1e-8]
+   229 fast  c64 impulse0         Ok, residual <= 1e-2   [n 4 win 2 m 2 eps 1e-12]
+   229 fast  c64 impulse0+mode    Ok, residual <= 1e-2   [n 2 win 1 m 1 eps 1e-3]
+    55 fast  c64 impulse0+mode    Ok, residual > 1e-2   [n 3 win 1 m 1 eps 1e-8]
+    23 fast  c64 integers         NumericalBreakdown { stage: PronyRoots } exponent, zero root true   [n 2 win 1 m 1 eps 1e-3]
+     6 fast  c64 integers         NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 5 win 4 m 1 eps 1e-18]
+    17 fast  c64 integers         Ok, residual > 1.5   [n 512 win 404 m 108 eps 1e-8]
+    24 fast  c64 poly             NumericalBreakdown { stage: PronyRoots } exponent, zero root true   [n 2 win 1 m 1 eps 1e-3]
+    49 fast  c64 range            NumericalBreakdown { stage: PronyRoots } exponent, zero root true   [n 2 win 1 m 1 eps 1e-3]
+    32 fast  c64 range            NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 8 win 4 m 4 eps 1e-3]
+     4 fast  c64 range            NumericalBreakdown { stage: Weights } weight, unscaled finite true   [n 512 win 256 m 177 eps 1e-18]
+    19 fast  c64 step             NumericalBreakdown { stage: PronyRoots } exponent, zero root true   [n 2 win 1 m 1 eps 1e-3]
+    32 fast  c64 step             NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 8 win 4 m 4 eps 1e-3]
+   278 plain c64 growing-extreme  NonFinite { index: 0 }    [n 3 win 1 m 1 eps 1e-8]
+   165 plain c64 impulse          NumericalBreakdown { stage: PronyRoots } exponent, zero root true   [n 3 win 1 m 1 eps 1e-8]
+   119 plain c64 impulse          NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 2 win 1 m 1 eps 1e-3]
+   280 plain c64 impulse0         NumericalBreakdown { stage: PronyRoots } exponent, zero root true   [n 3 win 1 m 1 eps 1e-8]
+     4 plain c64 impulse0+mode    NumericalBreakdown { stage: PronyRoots } exponent, zero root true   [n 8 win 4 m 4 eps 1e-3]
+    22 plain c64 integers         NumericalBreakdown { stage: PronyRoots } exponent, zero root true   [n 2 win 1 m 1 eps 1e-3]
+    11 plain c64 integers         NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 5 win 4 m 1 eps 1e-18]
+    24 plain c64 poly             NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 2 win 1 m 1 eps 1e-3]
+   177 plain c64 range            NoConvergence { stage: PronyRoots }    [n 8 win 4 m 4 eps 1e-3]
+    18 plain c64 range            NumericalBreakdown { stage: PronyRoots } exponent, zero root true   [n 8 win 6 m 2 eps 1e-3]
+    11 plain c64 range            NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 4 win 3 m 1 eps 1e-12]
+     3 plain c64 step             NumericalBreakdown { stage: PronyRoots } exponent, zero root true   [n 512 win 256 m 195 eps 1e-18]
+    38 plain c64 step             NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 2 win 1 m 1 eps 1e-3]
+
+######## e92 300, GOOD=1 ZERO.scalar = drop.f32
+    15 fast  f32 growing          NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 2 win 1 m 1 eps 1e-6]
+    80 fast  f32 growing-extreme  NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 3 win 1 m 1 eps 1e-4]
+    48 fast  f32 impulse          NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 2 win 1 m 1 eps 1e-2]
+    26 fast  f32 impulse          Ok, residual <= 1e-2   [n 4 win 2 m 2 eps 1e-6]
+   210 fast  f32 impulse          Ok, residual > 1e-2   [n 3 win 1 m 1 eps 1e-4]
+   189 fast  f32 impulse0         Ok, residual <= 1e-2   [n 4 win 2 m 2 eps 1e-6]
+    91 fast  f32 impulse0         Ok, residual > 1e-2   [n 3 win 1 m 1 eps 1e-4]
+   199 fast  f32 impulse0+mode    Ok, residual <= 1e-2   [n 2 win 1 m 1 eps 1e-2]
+    85 fast  f32 impulse0+mode    Ok, residual > 1e-2   [n 3 win 1 m 1 eps 1e-4]
+    11 fast  f32 integers         NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 5 win 4 m 1 eps 1e-9]
+    27 fast  f32 integers         Ok, residual > 1.5   [n 512 win 404 m 108 eps 1e-4]
+    24 fast  f32 poly             NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 2 win 1 m 1 eps 1e-2]
+    43 fast  f32 range            NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 8 win 4 m 4 eps 1e-2]
+    36 fast  f32 range            NumericalBreakdown { stage: Weights } weight, unscaled finite true   [n 512 win 256 m 186 eps 1e-9]
+    52 fast  f32 step             NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 2 win 1 m 1 eps 1e-2]
+    12 plain f32 growing          NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 2 win 1 m 1 eps 1e-6]
+   114 plain f32 growing-extreme  NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 3 win 1 m 1 eps 1e-4]
+   119 plain f32 impulse          NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 2 win 1 m 1 eps 1e-2]
+    16 plain f32 integers         NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 5 win 4 m 1 eps 1e-9]
+    24 plain f32 poly             NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 2 win 1 m 1 eps 1e-2]
+   170 plain f32 range            NoConvergence { stage: PronyRoots }    [n 8 win 4 m 4 eps 1e-2]
+    34 plain f32 range            NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 5 win 1 m 1 eps 1e-4]
+    50 plain f32 step             NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 2 win 1 m 1 eps 1e-2]
+
+######## e92 300, GOOD=1 ZERO.scalar = drop.c64
+   278 fast  c64 growing-extreme  NonFinite { index: 0 }    [n 3 win 1 m 1 eps 1e-8]
+    35 fast  c64 impulse          NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 8 win 4 m 4 eps 1e-3]
+    33 fast  c64 impulse          Ok, residual <= 1e-2   [n 4 win 2 m 2 eps 1e-12]
+   216 fast  c64 impulse          Ok, residual > 1e-2   [n 2 win 1 m 1 eps 1e-3]
+   229 fast  c64 impulse0         Ok, residual <= 1e-2   [n 4 win 2 m 2 eps 1e-12]
+    51 fast  c64 impulse0         Ok, residual > 1e-2   [n 3 win 1 m 1 eps 1e-8]
+   229 fast  c64 impulse0+mode    Ok, residual <= 1e-2   [n 2 win 1 m 1 eps 1e-3]
+    55 fast  c64 impulse0+mode    Ok, residual > 1e-2   [n 3 win 1 m 1 eps 1e-8]
+     6 fast  c64 integers         NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 5 win 4 m 1 eps 1e-18]
+    17 fast  c64 integers         Ok, residual > 1.5   [n 512 win 404 m 108 eps 1e-8]
+    32 fast  c64 range            NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 8 win 4 m 4 eps 1e-3]
+     4 fast  c64 range            NumericalBreakdown { stage: Weights } weight, unscaled finite true   [n 512 win 256 m 177 eps 1e-18]
+    32 fast  c64 step             NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 8 win 4 m 4 eps 1e-3]
+   278 plain c64 growing-extreme  NonFinite { index: 0 }    [n 3 win 1 m 1 eps 1e-8]
+   119 plain c64 impulse          NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 2 win 1 m 1 eps 1e-3]
+    11 plain c64 integers         NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 5 win 4 m 1 eps 1e-18]
+    24 plain c64 poly             NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 2 win 1 m 1 eps 1e-3]
+   177 plain c64 range            NoConvergence { stage: PronyRoots }    [n 8 win 4 m 4 eps 1e-3]
+    11 plain c64 range            NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 4 win 3 m 1 eps 1e-12]
+    38 plain c64 step             NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 2 win 1 m 1 eps 1e-3]
+
+######## e92 300, GOOD=1 ZERO.scalar = clamp.f32
+    15 fast  f32 growing          NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 2 win 1 m 1 eps 1e-6]
+    80 fast  f32 growing-extreme  NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 3 win 1 m 1 eps 1e-4]
+    48 fast  f32 impulse          NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 2 win 1 m 1 eps 1e-2]
+    46 fast  f32 impulse          Ok, residual <= 1e-2   [n 4 win 2 m 2 eps 1e-6]
+   190 fast  f32 impulse          Ok, residual > 1e-2   [n 3 win 1 m 1 eps 1e-4]
+   243 fast  f32 impulse0         Ok, residual <= 1e-2   [n 3 win 1 m 1 eps 1e-4]
+    37 fast  f32 impulse0         Ok, residual > 1e-2   [n 200 win 100 m 100 eps 1e-2]
+   201 fast  f32 impulse0+mode    Ok, residual <= 1e-2   [n 2 win 1 m 1 eps 1e-2]
+    83 fast  f32 impulse0+mode    Ok, residual > 1e-2   [n 3 win 1 m 1 eps 1e-4]
+    11 fast  f32 integers         NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 5 win 4 m 1 eps 1e-9]
+    27 fast  f32 integers         Ok, residual > 1.5   [n 512 win 404 m 108 eps 1e-4]
+    24 fast  f32 poly             NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 2 win 1 m 1 eps 1e-2]
+    43 fast  f32 range            NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 8 win 4 m 4 eps 1e-2]
+    36 fast  f32 range            NumericalBreakdown { stage: Weights } weight, unscaled finite true   [n 512 win 256 m 186 eps 1e-9]
+    52 fast  f32 step             NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 2 win 1 m 1 eps 1e-2]
+    12 plain f32 growing          NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 2 win 1 m 1 eps 1e-6]
+   114 plain f32 growing-extreme  NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 3 win 1 m 1 eps 1e-4]
+   119 plain f32 impulse          NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 2 win 1 m 1 eps 1e-2]
+    16 plain f32 integers         NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 5 win 4 m 1 eps 1e-9]
+    24 plain f32 poly             NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 2 win 1 m 1 eps 1e-2]
+   170 plain f32 range            NoConvergence { stage: PronyRoots }    [n 8 win 4 m 4 eps 1e-2]
+    34 plain f32 range            NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 5 win 1 m 1 eps 1e-4]
+    50 plain f32 step             NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 2 win 1 m 1 eps 1e-2]
+
+######## e92 300, GOOD=1 ZERO.scalar = clamp.c64
+   278 fast  c64 growing-extreme  NonFinite { index: 0 }    [n 3 win 1 m 1 eps 1e-8]
+    35 fast  c64 impulse          NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 8 win 4 m 4 eps 1e-3]
+    53 fast  c64 impulse          Ok, residual <= 1e-2   [n 4 win 2 m 2 eps 1e-12]
+   196 fast  c64 impulse          Ok, residual > 1e-2   [n 2 win 1 m 1 eps 1e-3]
+   280 fast  c64 impulse0         Ok, residual <= 1e-2   [n 3 win 1 m 1 eps 1e-8]
+   229 fast  c64 impulse0+mode    Ok, residual <= 1e-2   [n 2 win 1 m 1 eps 1e-3]
+    55 fast  c64 impulse0+mode    Ok, residual > 1e-2   [n 3 win 1 m 1 eps 1e-8]
+     6 fast  c64 integers         NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 5 win 4 m 1 eps 1e-18]
+    17 fast  c64 integers         Ok, residual > 1.5   [n 512 win 404 m 108 eps 1e-8]
+    32 fast  c64 range            NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 8 win 4 m 4 eps 1e-3]
+     4 fast  c64 range            NumericalBreakdown { stage: Weights } weight, unscaled finite true   [n 512 win 256 m 177 eps 1e-18]
+    32 fast  c64 step             NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 8 win 4 m 4 eps 1e-3]
+   278 plain c64 growing-extreme  NonFinite { index: 0 }    [n 3 win 1 m 1 eps 1e-8]
+   119 plain c64 impulse          NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 2 win 1 m 1 eps 1e-3]
+    11 plain c64 integers         NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 5 win 4 m 1 eps 1e-18]
+    24 plain c64 poly             NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 2 win 1 m 1 eps 1e-3]
+   177 plain c64 range            NoConvergence { stage: PronyRoots }    [n 8 win 4 m 4 eps 1e-3]
+    11 plain c64 range            NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 4 win 3 m 1 eps 1e-12]
+    38 plain c64 step             NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 2 win 1 m 1 eps 1e-3]
+
+######## e92 300 f32, GOOD=1 PRE=1 ZERO=clamp
+    15 fast  f32 growing          NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 2 win 1 m 1 eps 1e-6]
+    80 fast  f32 growing-extreme  NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 3 win 1 m 1 eps 1e-4]
+    48 fast  f32 impulse          NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 2 win 1 m 1 eps 1e-2]
+    46 fast  f32 impulse          Ok, residual <= 1e-2   [n 4 win 2 m 2 eps 1e-6]
+   190 fast  f32 impulse          Ok, residual > 1e-2   [n 3 win 1 m 1 eps 1e-4]
+   243 fast  f32 impulse0         Ok, residual <= 1e-2   [n 3 win 1 m 1 eps 1e-4]
+    37 fast  f32 impulse0         Ok, residual > 1e-2   [n 200 win 100 m 100 eps 1e-2]
+   201 fast  f32 impulse0+mode    Ok, residual <= 1e-2   [n 2 win 1 m 1 eps 1e-2]
+    83 fast  f32 impulse0+mode    Ok, residual > 1e-2   [n 3 win 1 m 1 eps 1e-4]
+     3 fast  f32 integers         NonFinite { index: 0 }    [n 2 win 1 m 1 eps 1e-2]
+    11 fast  f32 integers         NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 5 win 4 m 1 eps 1e-9]
+    26 fast  f32 integers         Ok, residual > 1.5   [n 512 win 404 m 108 eps 1e-4]
+    24 fast  f32 poly             NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 2 win 1 m 1 eps 1e-2]
+    41 fast  f32 range            NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 8 win 4 m 4 eps 1e-6]
+    52 fast  f32 step             NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 2 win 1 m 1 eps 1e-2]
+    12 plain f32 growing          NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 2 win 1 m 1 eps 1e-6]
+   114 plain f32 growing-extreme  NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 3 win 1 m 1 eps 1e-4]
+   119 plain f32 impulse          NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 2 win 1 m 1 eps 1e-2]
+     3 plain f32 integers         NonFinite { index: 0 }    [n 2 win 1 m 1 eps 1e-2]
+    16 plain f32 integers         NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 5 win 4 m 1 eps 1e-9]
+    24 plain f32 poly             NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 2 win 1 m 1 eps 1e-2]
+    57 plain f32 range            NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 8 win 4 m 4 eps 1e-6]
+    50 plain f32 step             NumericalBreakdown { stage: PronyRoots } spectral, 1-|nu|^2 ~0, cols-terms >0   [n 2 win 1 m 1 eps 1e-2]
