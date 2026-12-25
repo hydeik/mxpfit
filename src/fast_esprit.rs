@@ -686,8 +686,140 @@ impl<T: Scalar> FastEsprit<T> {
         } else {
             self.lanczos.q()
         };
+        {
+            // [DEBUG-79]
+            let f = |x: Real<T>| <f64 as NumCast>::from(x).unwrap();
+            eprintln!("[DEBUG-79] lanczos_rank {lanczos_rank} capped {capped}");
+            eprintln!(
+                "[DEBUG-79] alpha {:?}",
+                alpha.iter().map(|&x| f(x)).collect::<Vec<_>>()
+            );
+            eprintln!(
+                "[DEBUG-79] beta {:?}",
+                beta.iter().map(|&x| f(x)).collect::<Vec<_>>()
+            );
+            let q = self.lanczos.q();
+            let mut worst = 0.0f64;
+            for i in 0..q.ncols() {
+                for j in 0..=i {
+                    let mut d = 0.0f64;
+                    for r in 0..q.nrows() {
+                        d += f(q[(r, i)].real()) * f(q[(r, j)].real());
+                    }
+                    worst = worst.max((d - if i == j { 1.0 } else { 0.0 }).abs());
+                }
+            }
+            eprintln!("[DEBUG-79] max |Q^T Q - I| {worst:.3e}");
+            let mut worst_diag = 0.0f64;
+            let mut worst_off = 0.0f64;
+            let mut where_off = (0, 0);
+            for i in 0..q.ncols() {
+                for j in 0..=i {
+                    let mut d = 0.0f64;
+                    for r in 0..q.nrows() {
+                        d += f(q[(r, i)].real()) * f(q[(r, j)].real());
+                    }
+                    if i == j {
+                        if (d - 1.0).abs() > worst_diag {
+                            worst_diag = (d - 1.0).abs();
+                            eprintln!("[DEBUG-79] column {i} of Q: norm^2 - 1 = {:+.3e}", d - 1.0);
+                        }
+                    } else if d.abs() > worst_off {
+                        worst_off = d.abs();
+                        where_off = (i, j);
+                    }
+                }
+            }
+            println!(
+                "[SUMMARY-79] Q: max |q_i.q_i - 1| {worst_diag:.2e} max |q_i.q_j| {worst_off:.2e} at {where_off:?};"
+            );
+            let last_row: f64 = (0..basis.ncols())
+                .map(|j| f(basis[(basis.nrows() - 1, j)].abs2()))
+                .sum();
+            eprintln!("[DEBUG-79] |nu|^2 {last_row:.6e}");
+        }
         self.prony_roots.compute(basis, &mut self.scratch)?;
-        self.prony_roots.retain_unit_disk(Float::sqrt(eps));
+        if T::IS_REAL {
+            // [DEBUG-79] the roots of the same basis, with the spectral
+            // matrix and its eigenvalues in double precision.
+            let f = |x: Real<T>| <f64 as NumCast>::from(x).unwrap();
+            let (nr, nc) = (basis.nrows(), basis.ncols());
+            let mut wide = vec![0.0f64; nr * nc];
+            for j in 0..nc {
+                for i in 0..nr {
+                    wide[i + j * nr] = f(basis[(i, j)].real());
+                }
+            }
+            if std::env::var_os("DIAG_ORTHONORMALIZE").is_some() {
+                // Modified Gram-Schmidt, twice, in double precision.
+                for j in 0..nc {
+                    for _ in 0..2 {
+                        for k in 0..j {
+                            let (head, tail) = wide.split_at_mut(j * nr);
+                            let (qk, qj) = (&head[k * nr..(k + 1) * nr], &mut tail[..nr]);
+                            let d: f64 = qk.iter().zip(qj.iter()).map(|(a, b)| a * b).sum();
+                            for (b, a) in qj.iter_mut().zip(qk) {
+                                *b -= d * a;
+                            }
+                        }
+                    }
+                    let qj = &mut wide[j * nr..(j + 1) * nr];
+                    let norm = qj.iter().map(|x| x * x).sum::<f64>().sqrt();
+                    qj.iter_mut().for_each(|x| *x /= norm);
+                }
+            }
+            let mut roots = PronyRoots::<f64>::new();
+            roots
+                .compute(
+                    MatRef::from_column_major_slice(&wide, nr, nc),
+                    &mut Scratch::new(),
+                )
+                .unwrap();
+            let moduli: Vec<f64> = roots.roots().iter().map(|z| z.norm()).collect();
+            let largest = moduli.iter().fold(0.0f64, |a, &b| a.max(b));
+            println!(
+                "[SUMMARY-79] f64 roots of this basis: outside {} max|z|-1 {:+.3e};",
+                moduli.iter().filter(|&&m| m > 1.0).count(),
+                largest - 1.0,
+            );
+        }
+        {
+            // [DEBUG-79]
+            let f = |x: Real<T>| <f64 as NumCast>::from(x).unwrap();
+            let n = samples.len() as f64;
+            for z in self.prony_roots.roots() {
+                let (re, im) = (f(z.real()), f(z.imag()));
+                let modulus = re.hypot(im);
+                eprintln!(
+                    "[DEBUG-79] root {re:+.9e} {im:+.9e} |z|-1 {:+.3e} |z|^(N-1) {:.3e}",
+                    modulus - 1.0,
+                    modulus.powf(n - 1.0)
+                );
+            }
+        }
+        {
+            // [DEBUG-79]
+            let f = |x: Real<T>| <f64 as NumCast>::from(x).unwrap();
+            let moduli: Vec<f64> = self
+                .prony_roots
+                .roots()
+                .iter()
+                .map(|z| f(z.real()).hypot(f(z.imag())))
+                .collect();
+            let largest = moduli.iter().fold(0.0f64, |a, &b| a.max(b));
+            println!(
+                "[SUMMARY-79] rank {lanczos_rank} outside {} max|z|-1 {:+.3e} growth {:.3e}",
+                moduli.iter().filter(|&&m| m > 1.0).count(),
+                largest - 1.0,
+                largest.powf(samples.len() as f64 - 1.0)
+            );
+        }
+        let tolerance = match std::env::var("DIAG_RETAIN_TOL") {
+            Ok(value) => <Real<T> as NumCast>::from(value.parse::<f64>().unwrap()).unwrap(),
+            Err(_) => Float::sqrt(eps),
+        };
+        self.prony_roots.retain_unit_disk(tolerance);
+        eprintln!("[DEBUG-79] kept {} roots", self.prony_roots.roots().len());
         let roots = self.prony_roots.roots();
         debug_assert!(roots.len() <= max_terms && cols >= roots.len());
 

@@ -314,6 +314,13 @@ fn subtract_scaled<T: Scalar>(v: &mut [T], a: Real<T>, w: &[T]) {
 
 /// The Euclidean norm of `v`.
 fn norm<T: Scalar>(v: &[T]) -> Real<T> {
+    if std::env::var_os("DIAG_NORM").is_some() {
+        // [DEBUG-79] the sum of squares accumulated in double precision.
+        let sum = v.iter().fold(0.0f64, |sum, &x| {
+            sum + <f64 as num_traits::NumCast>::from(x.abs2()).unwrap()
+        });
+        return <Real<T> as num_traits::NumCast>::from(sum.sqrt()).unwrap();
+    }
     Float::sqrt(v.iter().fold(Real::<T>::zero(), |sum, &x| sum + x.abs2()))
 }
 
@@ -360,6 +367,11 @@ fn orthogonalize<T: Scalar>(v: &mut [T], basis: MatRef<'_, T>, tmp: &mut [T]) ->
     let before = norm(v);
     gram_schmidt_pass(v, basis, tmp);
     let after = norm(v);
+    if std::env::var_os("DIAG_REORTH").is_some() {
+        // [DEBUG-79] always a second pass, never a stop.
+        gram_schmidt_pass(v, basis, tmp);
+        return Some(norm(v));
+    }
     if after < threshold * before {
         // A departure from here on: the oracle has no second pass.
         gram_schmidt_pass(v, basis, tmp);

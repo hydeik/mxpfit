@@ -472,6 +472,24 @@ impl<T: Scalar> WeightsWorkspace<T> {
         max_iterations: usize,
     ) -> Result<WeightsPath, Error> {
         let iteration = self.conjugate_gradient(roots, rhs, eps, max_iterations);
+        eprintln!(
+            "[DEBUG-79] cg {iteration:?} weights finite {}",
+            self.weights.iter().all(|x| x.is_finite())
+        );
+        {
+            let g = &self.gramian;
+            let f = |x: Real<T>| <f64 as NumCast>::from(x).unwrap();
+            eprintln!(
+                "[DEBUG-79] ldlt D {:?}",
+                (0..g.n)
+                    .map(|j| f(g.ldlt[j + j * g.n].real()))
+                    .collect::<Vec<_>>()
+            );
+            eprintln!(
+                "[DEBUG-79] ldlt finite {}",
+                g.ldlt.iter().all(|x| x.is_finite())
+            );
+        }
         if iteration.converged {
             return Ok(WeightsPath::ConjugateGradient {
                 iterations: iteration.iterations,
@@ -532,6 +550,26 @@ impl<T: Scalar> WeightsWorkspace<T> {
     ) -> IterationOutcome {
         let vandermonde = Vandermonde::new(rhs.len(), roots);
         self.gramian.factorize(rhs.len(), roots);
+        if std::env::var_os("DIAG_LDLT64").is_some() {
+            // [DEBUG-79] the factorization of the Gramian in double
+            // precision, rounded to the scalar of the solve.
+            use num_complex::Complex;
+            let f = |x: Real<T>| <f64 as NumCast>::from(x).unwrap();
+            let wide: Vec<Complex<f64>> = roots
+                .iter()
+                .map(|z| Complex::new(f(z.real()), f(z.imag())))
+                .collect();
+            let mut exact = GramianLdlt::<Complex<f64>>::empty();
+            exact.factorize(rhs.len(), &wide);
+            let narrow = |z: &Complex<f64>| {
+                T::from_re_im(
+                    <Real<T> as NumCast>::from(z.re).unwrap(),
+                    <Real<T> as NumCast>::from(z.im).unwrap(),
+                )
+            };
+            self.gramian.ldlt = exact.ldlt.iter().map(narrow).collect();
+            self.gramian.inverse_diagonal = exact.inverse_diagonal.iter().map(narrow).collect();
+        }
         let preconditioner = &self.gramian;
         cgls(
             &vandermonde,
@@ -690,6 +728,11 @@ fn cgls<T: Scalar, A: BiLinOp<T>>(
         }
     }
     let error = Float::sqrt(residual_norm2 / rhs_norm2);
+    eprintln!(
+        "[DEBUG-79] cg error {:?} rhs_norm2 {:?} iterations {iterations}",
+        <f64 as NumCast>::from(error),
+        <f64 as NumCast>::from(rhs_norm2)
+    );
     IterationOutcome {
         iterations,
         converged: error <= tolerance,
@@ -747,6 +790,20 @@ fn dense_solve_in<T: Scalar>(
         }
     }
 
+    eprintln!(
+        "[DEBUG-79] dense: V finite {} (non-finite entries {})",
+        qr.iter().all(|x| x.is_finite()),
+        qr.iter().filter(|x| !x.is_finite()).count()
+    );
+    {
+        let f = |x: Real<T>| <f64 as NumCast>::from(x).unwrap();
+        eprintln!(
+            "[DEBUG-79] dense: column norms {:?}",
+            qr.chunks_exact(m)
+                .map(|c| c.iter().map(|x| f(x.abs2())).sum::<f64>().sqrt())
+                .collect::<Vec<_>>()
+        );
+    }
     // V P = Q R
     let block_size = householder::recommended_block_size::<T>(m, n);
     refill(q_coeff, block_size * size, zero);
@@ -792,6 +849,11 @@ fn dense_solve_in<T: Scalar>(
             r[i + j * size] = qr[i + j * m];
         }
     }
+    eprintln!(
+        "[DEBUG-79] dense: R finite {} perm {:?}",
+        r.iter().all(|x| x.is_finite()),
+        perm
+    );
     refill(s, size, zero);
     refill(u, size * size, zero);
     refill(w, n * size, zero);
@@ -805,6 +867,13 @@ fn dense_solve_in<T: Scalar>(
         Default::default(),
     );
     zero_upper();
+    eprintln!(
+        "[DEBUG-79] dense: svd ok {} singular values {:?}",
+        decomposition.is_ok(),
+        s.iter()
+            .map(|x| <f64 as NumCast>::from(x.real()).unwrap())
+            .collect::<Vec<_>>()
+    );
     decomposition.map_err(|_| Error::NoConvergence {
         stage: Stage::Weights,
     })?;

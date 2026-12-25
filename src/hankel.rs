@@ -352,6 +352,33 @@ impl<T: Scalar> HankelOperator<T> {
                 }
             }
         }
+        if let Ok(level) = std::env::var("DIAG_NOISE") {
+            // [DEBUG-79] white noise of the relative size `level` on the
+            // product, as the rounding errors of the FFTs in single precision.
+            use std::sync::atomic::{AtomicU64, Ordering};
+            static STATE: AtomicU64 = AtomicU64::new(0x79);
+            let level: f64 = level.parse().unwrap();
+            let nrows = out.nrows();
+            for j in 0..out.ncols() {
+                let mut norm2 = 0.0f64;
+                for i in 0..nrows {
+                    norm2 += <f64 as NumCast>::from(out[(i, j)].abs2()).unwrap();
+                }
+                let sigma = level * (3.0 * norm2 / nrows as f64).sqrt();
+                let mut state = STATE.load(Ordering::Relaxed);
+                for i in 0..nrows {
+                    state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+                    let mut z = state;
+                    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+                    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+                    z ^= z >> 31;
+                    let uniform = (z >> 11) as f64 / (1u64 << 52) as f64 - 1.0;
+                    let noise = <Real<T> as NumCast>::from(sigma * uniform).unwrap();
+                    out[(i, j)] = out[(i, j)] + T::from_real(noise);
+                }
+                STATE.store(state, Ordering::Relaxed);
+            }
+        }
     }
 }
 
@@ -411,6 +438,70 @@ mod tests {
     use super::*;
     use crate::fixtures;
     use crate::test_support::{Random, TestScalar};
+
+    /// [DEBUG-79] The rounding error of a product with the Hankel matrix of
+    /// the sinc samples in single precision, against double precision, by
+    /// block of rows.
+    #[test]
+    fn diag_79_product_error() {
+        for log2 in [14u32, 16, 18, 20] {
+            let n = 1usize << log2;
+            let (rows, cols) = (n / 2, n / 2 + 1);
+            let sinc = |k: usize| {
+                let x = k as f64 / 16.0;
+                if x < 1e-4 {
+                    1.0 - x * x / 6.0
+                } else {
+                    x.sin() / x
+                }
+            };
+            let wide: Vec<f64> = (0..n).map(sinc).collect();
+            let narrow: Vec<f32> = wide.iter().map(|&x| x as f32).collect();
+            let mut state = 7u64;
+            let v: Vec<f32> = (0..cols)
+                .map(|_| {
+                    state = state
+                        .wrapping_mul(6364136223846793005)
+                        .wrapping_add(1442695040888963407);
+                    ((state >> 40) as f64 / 8_388_608.0 - 1.0) as f32
+                })
+                .collect();
+            let norm = v.iter().map(|&x| (x as f64).powi(2)).sum::<f64>().sqrt();
+            let v64: Vec<f64> = v.iter().map(|&x| x as f64 / norm).collect();
+            let v32: Vec<f32> = v64.iter().map(|&x| x as f32).collect();
+            let v64: Vec<f64> = v32.iter().map(|&x| x as f64).collect();
+            let h64 = HankelOperator::<f64>::new(rows, cols, &wide);
+            let h32 = HankelOperator::<f32>::new(rows, cols, &narrow);
+            let rhs64 = Mat::from_fn(cols, 1, |i, _| v64[i]);
+            let rhs32 = Mat::from_fn(cols, 1, |i, _| v32[i]);
+            let y64 = multiply(&h64, Product::Apply, &rhs64);
+            let y32 = multiply(&h32, Product::Apply, &rhs32);
+            let total = (0..rows).map(|i| y64[(i, 0)].powi(2)).sum::<f64>().sqrt();
+            let total_err = (0..rows)
+                .map(|i| (y32[(i, 0)] as f64 - y64[(i, 0)]).powi(2))
+                .sum::<f64>()
+                .sqrt();
+            println!(
+                "[DEBUG-79] N=2^{log2}: |Hv| {total:.3e} |error| {total_err:.3e} relative {:.3e}",
+                total_err / total
+            );
+            let blocks = 8;
+            for b in 0..blocks {
+                let range = b * rows / blocks..(b + 1) * rows / blocks;
+                let len = range.len() as f64;
+                let rms = (range.clone().map(|i| y64[(i, 0)].powi(2)).sum::<f64>() / len).sqrt();
+                let err = (range
+                    .map(|i| (y32[(i, 0)] as f64 - y64[(i, 0)]).powi(2))
+                    .sum::<f64>()
+                    / len)
+                    .sqrt();
+                println!(
+                    "[DEBUG-79]   rows block {b}: rms(Hv) {rms:.3e} rms(error) {err:.3e} ratio {:.3e}",
+                    err / rms
+                );
+            }
+        }
+    }
 
     fn vector<T: TestScalar>(value: &Value) -> Vec<T> {
         value
