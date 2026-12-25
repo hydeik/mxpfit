@@ -41,3 +41,6 @@ add_custom_target(oracle_fixtures
 add_executable(oracle_benchmark benchmark.cpp)
 target_include_directories(oracle_benchmark PRIVATE ${FFTW3_INCLUDE_DIR})
 target_link_libraries(oracle_benchmark Eigen3::Eigen ${FFTW3_LIBRARIES})
+target_compile_definitions(oracle_benchmark PRIVATE
+  MXPFIT_FIXTURES="${_repository_root}/tests/fixtures/end_to_end"
+  )

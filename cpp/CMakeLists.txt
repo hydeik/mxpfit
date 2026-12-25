@@ -44,7 +44,8 @@ find_package(Boost 1.50.0)
 if(Boost_FOUND)
   include_directories(${Boost_INCLUDE_DIRS})
 else()
-  message(FATAL_ERROR "Cannot find boost libraries. Project will not be built.")
+  # Only approx_power.hpp needs it, which the benchmark does not include.
+  message(WARNING "Cannot find boost libraries.")
 endif()
 
 # --- Library definitions
