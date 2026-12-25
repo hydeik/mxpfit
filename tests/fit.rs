@@ -1830,6 +1830,10 @@ fn fast_esprit_fits_samples_of_every_size<T: Sample>() {
 /// the samples themselves, bit for bit, and `2^p` times their weights. The
 /// largest powers take the squares of the samples out of the range of the
 /// scalar.
+///
+/// The product with `2^p` is exact unless it is subnormal. A component of a
+/// weight that is subnormal is the exact product rounded, up to one smallest
+/// subnormal number.
 fn a_power_of_two_in_the_samples_changes_only_the_weights_and_those_exactly<T: Sample>() {
     let samples = known_samples::<T>();
     let accuracy = T::real_of(eps::<T>());
@@ -1841,6 +1845,11 @@ fn a_power_of_two_in_the_samples_changes_only_the_weights_and_those_exactly<T: S
         &[1, -1, 30, -30, 100, -100]
     } else {
         &[1, -1, 100, -100, 400, -400, 600, -600]
+    };
+    let smallest_normal = if T::SINGLE {
+        f64::from(f32::MIN_POSITIVE)
+    } else {
+        f64::MIN_POSITIVE
     };
     for &p in powers {
         let factor = 2.0f64.powi(p);
@@ -1855,8 +1864,22 @@ fn a_power_of_two_in_the_samples_changes_only_the_weights_and_those_exactly<T: S
         let fitted = T::widen(solver.fit(&scaled, grid::<T>(), accuracy).unwrap());
 
         assert_eq!(fitted.exponents, base.exponents, "2^{p}");
-        let expected: Vec<C64> = base.weights.iter().map(|w| w * factor).collect();
-        assert_eq!(fitted.weights, expected, "2^{p}");
+        assert_eq!(fitted.len(), base.len(), "2^{p}");
+        for (w, base_w) in fitted.weights.iter().zip(&base.weights) {
+            for (found, base) in [(w.re, base_w.re), (w.im, base_w.im)] {
+                // Rounded to the real type of the scalar.
+                let expected = T::of(base * factor, 0.0).to_c64().re;
+                let tolerance = if expected.abs() < smallest_normal {
+                    smallest_normal * T::EPSILON
+                } else {
+                    0.0
+                };
+                assert!(
+                    (found - expected).abs() <= tolerance,
+                    "2^{p}: {found:e} in place of {expected:e}"
+                );
+            }
+        }
         assert_eq!(*solver.last_fit().unwrap(), base_info, "2^{p}");
     }
 }
@@ -1977,4 +2000,110 @@ fn weights_in_the_range_of_the_scalar_are_returned_whatever_the_grid<T: Sample>(
     let largest = wide.iter().map(|z| z.norm()).fold(0.0, f64::max);
     let error = fitted.max_error(&wide, x0, 1.0) / largest;
     assert!(error <= 10.0 * eps::<T>(), "error {error:e}");
+}
+
+/// The number of samples of the long fits: large enough that a sum over a
+/// Lanczos vector in the order of its entries loses the digits a single
+/// precision fit needs.
+const LONG: usize = 1 << 18;
+
+/// Example 1 of the paper, the samples `sin(x) / x` with the spacing 1/16,
+/// fitted to the accuracy `1e-4` from the starting vector `start`, or from
+/// the default one. The error is evaluated in double precision, relative to
+/// the largest sample.
+///
+/// The path of the weights solve is fixed, the number of iterations is not:
+/// it depends on the platform.
+fn assert_long_sinc_samples_are_fitted<T: Sample>(start: Option<&[T]>, what: &str) {
+    let delta = 1.0 / 16.0;
+    let samples: Vec<T> = (0..LONG)
+        .map(|k| {
+            let x = k as f64 * delta;
+            T::of(if k == 0 { 1.0 } else { x.sin() / x }, 0.0)
+        })
+        .collect();
+    let grid = Grid {
+        x0: T::real_of(0.0),
+        delta: T::real_of(delta),
+    };
+    let mut solver = FastEsprit::<T>::new(LONG, LONG / 2, 500).unwrap();
+    if let Some(start) = start {
+        solver.set_start_vector(start).unwrap();
+    }
+
+    let sum = solver
+        .fit(&samples, grid, T::real_of(1.0e-4))
+        .unwrap_or_else(|error| panic!("{what}: {error:?}"));
+
+    let info = solver.last_fit().unwrap();
+    assert!(
+        matches!(info.weights_solve, WeightsSolve::Iterative { .. }),
+        "{what}: {info:?}"
+    );
+    // The largest sample is one.
+    let error = T::widen(sum).max_error(&widened(&samples), 0.0, delta);
+    assert!(error <= 5.0e-4, "{what}: error {error:e}");
+}
+
+/// The starting vector of the given seed in the report of issue #79, uniform
+/// in `[-1, 1)` from the generator SplitMix64.
+fn reported_start_vector(seed: u64) -> Vec<f32> {
+    let mut state = seed.wrapping_mul(0x1234_5678_9abc_def1);
+    (0..LONG / 2 + 1)
+        .map(|_| {
+            state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+            let mut z = state;
+            z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+            z ^= z >> 31;
+            ((z >> 40) as f64 / 8_388_608.0 - 1.0) as f32
+        })
+        .collect()
+}
+
+/// The fit from this starting vector was an error.
+#[test]
+fn long_sinc_samples_are_fitted_from_the_starting_vector_of_seed_7() {
+    assert_long_sinc_samples_are_fitted::<f32>(Some(&reported_start_vector(7)), "seed 7");
+}
+
+/// The fit from this starting vector missed the samples.
+#[test]
+fn long_sinc_samples_are_fitted_from_the_starting_vector_of_seed_16() {
+    assert_long_sinc_samples_are_fitted::<f32>(Some(&reported_start_vector(16)), "seed 16");
+}
+
+#[test]
+fn long_sinc_samples_are_fitted_from_the_default_starting_vector_f32() {
+    assert_long_sinc_samples_are_fitted::<f32>(None, "f32");
+}
+
+#[test]
+fn long_sinc_samples_are_fitted_from_the_default_starting_vector_c32() {
+    assert_long_sinc_samples_are_fitted::<Complex<f32>>(None, "c32");
+}
+
+/// Example 2 of the paper, undamped modes in noise. A root that is off by
+/// `d` has its phase off by `N d` at the end of the grid, so the fit shows
+/// the digits lost in the inner products of the spectral matrix as well: with
+/// accurate norms alone these samples are missed, with an error of one.
+#[test]
+fn long_samples_of_noisy_undamped_modes_are_fitted() {
+    use std::f64::consts::PI;
+    let mut noise = Random(2001);
+    let samples: Vec<f32> = (0..LONG)
+        .map(|k| {
+            let k = k as f64;
+            let modes = 34.0 + 600.0 * (PI * k / 4.0).cos() + 2.0 * (PI * k / 2.0).cos();
+            (modes + 3.0 * noise.real()) as f32
+        })
+        .collect();
+
+    let sum = FastEsprit::<f32>::new(LONG, LONG / 2, 5)
+        .unwrap()
+        .fit(&samples, unit_grid::<f32>(), 1.0e-5)
+        .unwrap();
+
+    let error = relative_error(&f32::widen(sum), &samples);
+    assert!(error <= 0.3, "error {error:e}");
 }

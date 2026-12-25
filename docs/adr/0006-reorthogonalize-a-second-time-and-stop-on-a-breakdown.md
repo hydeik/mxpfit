@@ -11,7 +11,7 @@ The right vector of a step whose left vector collapsed is kept because the Prony
 
 A bidiagonalization that stopped on a breakdown is not restarted for it (ADR 0005): its right vectors span the row space already, and it has taken fewer steps than `H` has rows and columns. The one stop that has not is that of a left vector in the last step `H` allows, where the Lanczos rank `k + 1` is the smaller dimension of `H`. The number of steps does not tell it from a bidiagonalization that ran out of them, and the test of ADR 0005 decides as for any other. With more columns than rows the coefficient `beta` of the step that would follow is exactly zero, the left vector being zero, and there is no restart. With as many steps as columns the right vectors span every vector, breakdown or not, and the restart is needed: 16 constant samples with `window_len = 15`, two columns, are fitted by a restart that stops on a breakdown itself, at the Lanczos rank 1, and were an `Ok` with the error 1 or an `Error::NumericalBreakdown` when the restart was suppressed.
 
-This is a departure: the C++ tree is retired and the oracle is not changed. A fit in which no first pass cancels takes the path of the oracle unchanged, to the last bit.
+This is a departure: the C++ tree is retired and the oracle is not changed. A fit in which no first pass cancels takes the path of the oracle unchanged, to the last bit. (Since the norms of the Lanczos vectors are taken by pairwise summation, issue #99, it agrees up to rounding.)
 
 ## Considered options
 

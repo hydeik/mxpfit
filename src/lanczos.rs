@@ -36,7 +36,8 @@
 //!   breakdown.
 //!
 //! A bidiagonalization in which no first pass leaves a vector below
-//! $1 / \sqrt{2}$ of its norm is that of the oracle, to the last bit.
+//! $1 / \sqrt{2}$ of its norm is that of the oracle up to rounding: the norms
+//! are taken by pairwise summation (a departure).
 //!
 //! Reference: D. Potts and M. Tasche, "Fast ESPRIT algorithms based on
 //! partial singular value decompositions", Appl. Numer. Math. **88** (2015)
@@ -51,6 +52,7 @@ use faer::matrix_free::BiLinOp;
 use faer::{Accum, ColMut, ColRef, MatRef, Par};
 use num_traits::{Float, One, Zero};
 
+use crate::pairwise::squared_norm;
 use crate::scalar::{Real, Scalar};
 use crate::vector_state::zero_upper;
 
@@ -314,7 +316,7 @@ fn subtract_scaled<T: Scalar>(v: &mut [T], a: Real<T>, w: &[T]) {
 
 /// The Euclidean norm of `v`.
 fn norm<T: Scalar>(v: &[T]) -> Real<T> {
-    Float::sqrt(v.iter().fold(Real::<T>::zero(), |sum, &x| sum + x.abs2()))
+    Float::sqrt(squared_norm(v))
 }
 
 /// Scales `v`, which has the norm `norm`, to norm one, unless it is zero.
@@ -406,7 +408,7 @@ mod tests {
     use super::*;
     use crate::fixtures;
     use crate::hankel::HankelOperator;
-    use crate::test_support::{C64, Random, TestScalar};
+    use crate::test_support::{C64, Random, TestScalar, unit_norm_defect};
 
     /// A matrix in double precision, column-major: what the checks of the
     /// tests are computed on, by plain loops.
@@ -819,6 +821,43 @@ mod tests {
         a_breakdown_of_a_right_vector_drops_it_and_ends_the_bidiagonalization::<Complex<f32>>();
         a_breakdown_of_a_right_vector_drops_it_and_ends_the_bidiagonalization::<f64>();
         a_breakdown_of_a_right_vector_drops_it_and_ends_the_bidiagonalization::<Complex<f64>>();
+    }
+
+    /// The length of a Lanczos vector is one up to a few rounding errors,
+    /// however many entries it has. A sum of squares in the order of the
+    /// entries makes the vectors of single precision too long by up to
+    /// `1e-3` (issue #79).
+    fn long_lanczos_vectors_have_norm_one<T: TestScalar>() {
+        let (nrows, ncols) = (1 << 17, (1 << 17) + 1);
+        // The function sinc with the spacing 1/16: Example 1 of the paper.
+        let coeffs: Vec<T> = (0..nrows + ncols - 1)
+            .map(|k| {
+                let x = k as f64 / 16.0;
+                T::from_parts(if k == 0 { 1.0 } else { x.sin() / x }, 0.0)
+            })
+            .collect();
+        let operator = HankelOperator::new(nrows, ncols, &coeffs);
+        let start_vector = unit_vector::<T>(&mut Random(0x10e6), ncols);
+
+        let lanczos = bidiagonalize(&operator, 6, 0.0, &start_vector);
+
+        assert_eq!(lanczos.rank(), 6);
+        // The first right vector is the starting vector, as it was given.
+        for (which, vectors, first) in [("p", lanczos.p(), 0), ("q", lanczos.q(), 1)] {
+            for j in first..6 {
+                let defect =
+                    unit_norm_defect(vectors.col(j).try_as_col_major().unwrap().as_slice());
+                assert!(defect <= 8.0, "{} {which}{j}: {defect:.1} eps", T::TAG);
+            }
+        }
+    }
+
+    #[test]
+    fn long_lanczos_vectors_have_norm_one_in_all_scalars() {
+        long_lanczos_vectors_have_norm_one::<f32>();
+        long_lanczos_vectors_have_norm_one::<Complex<f32>>();
+        long_lanczos_vectors_have_norm_one::<f64>();
+        long_lanczos_vectors_have_norm_one::<Complex<f64>>();
     }
 
     /// A matrix of a fixture (`rows`, `cols`, column-major `data`).

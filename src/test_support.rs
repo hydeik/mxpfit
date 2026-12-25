@@ -89,6 +89,24 @@ macro_rules! impl_test_scalar {
 impl_test_scalar!(f32, "f32", "c32");
 impl_test_scalar!(f64, "f64", "c64");
 
+/// The deviation of the squared norm of `x` from one, in units of the machine
+/// epsilon of the scalar. The sum is compensated (Neumaier), so that its own
+/// rounding errors do not count for a long vector in double precision.
+pub(crate) fn unit_norm_defect<T: TestScalar>(x: &[T]) -> f64 {
+    let mut sum = -1.0f64;
+    let mut compensation = 0.0;
+    for term in x.iter().map(|x| x.to_c64().norm_sqr()) {
+        let next = sum + term;
+        compensation += if sum.abs() >= term.abs() {
+            (sum - next) + term
+        } else {
+            (term - next) + sum
+        };
+        sum = next;
+    }
+    (sum + compensation).abs() / T::EPSILON
+}
+
 /// Numbers from a linear congruential generator (the multiplier and the
 /// increment of Knuth's MMIX), the same on every platform.
 pub(crate) struct Random(pub(crate) u64);

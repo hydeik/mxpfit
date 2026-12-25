@@ -9,15 +9,14 @@
 use faer::diag::DiagMut;
 use faer::dyn_stack::{MemStack, StackReq};
 use faer::linalg::evd::{self, ComputeEigenvectors, EvdError};
-use faer::linalg::matmul::matmul;
-use faer::reborrow::ReborrowMut;
 use faer::traits::RealField;
-use faer::{Accum, MatMut, MatRef, Par};
+use faer::{MatRef, Par};
 use num_complex::Complex;
 use num_traits::{Float, One, Zero};
 
 use crate::error::{Error, Parameter, Stage};
 use crate::exponential_sum::ExponentialSum;
+use crate::pairwise::inner_product;
 use crate::scalar::{Field, Real, Scalar};
 use crate::scratch::{Scratch, refill};
 use crate::storage::Storage;
@@ -269,6 +268,14 @@ impl<T: Scalar> PronyRoots<T> {
     /// factors as $V(z) \\, \mathrm{diag}(w) \\, V(z)^{T}$, with a transpose,
     /// so the columns of the basis span the powers of the conjugated roots.
     ///
+    /// The inner products of $G_0$ are pairwise sums: a root on the unit
+    /// circle that is off by $d$ has its phase off by $N d$ at the end of
+    /// the $N$ samples.
+    ///
+    /// # Panics
+    ///
+    /// If the columns of `basis` are not contiguous.
+    ///
     /// # Errors
     ///
     /// - [`Error::NumericalBreakdown`] at the stage [`Stage::PronyRoots`]
@@ -282,7 +289,6 @@ impl<T: Scalar> PronyRoots<T> {
     ) -> Result<(), Error> {
         let (nc, nterms) = (basis.nrows(), basis.ncols());
         let zero = T::zero_impl();
-        let one = T::one_impl();
         let Self {
             spectral,
             nu,
@@ -300,20 +306,14 @@ impl<T: Scalar> PronyRoots<T> {
         // G <- W0^H W1
         refill(spectral, nterms * nterms, zero);
         let at = |i: usize, j: usize| i + j * nterms;
-        // Column by column: a product of two matrices goes through a kernel of
-        // faer that allocates its packing buffers, a product with a vector
-        // does not.
-        let mut g = MatMut::from_column_major_slice_mut(spectral, nterms, nterms);
+        let column = |j: usize| {
+            let column = basis.col(j).try_as_col_major();
+            column.expect("the columns are contiguous").as_slice()
+        };
         for j in 0..nterms {
-            matmul(
-                g.rb_mut().get_mut(.., j..j + 1),
-                Accum::Replace,
-                basis.get(..nc - 1, ..).adjoint(),
-                basis.get(1.., j..j + 1),
-                one,
-                Par::Seq,
-            );
-            zero_upper();
+            for i in 0..nterms {
+                spectral[at(i, j)] = inner_product(&column(i)[..nc - 1], &column(j)[1..]);
+            }
         }
         // nu: the adjoint of the last row of the basis.
         nu.clear();
