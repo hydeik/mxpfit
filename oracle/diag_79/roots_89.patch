@@ -1,494 +1,451 @@
-examples/p88.rs --- Rust
- 1 // Throwaway: iterations, path, error and time of f32/f64 fits.
- 2 use mxpfit::{Complex, FastEsprit, Grid};
- 3 use std::time::Instant;
- 4 fn lcg(s: &mut u64) -> f64 { *s ^= *s << 13; *s ^= *s >> 7; *s ^= *s << 17; (*s >> 11) as f64 / (1u64 << 53) as f64 }
- 5 fn gauss(s: &mut u64) -> f64 { let (u, v) = (lcg(s), lcg(s)); (-2.0 * (1.0 - u).ln()).sqrt() * (std::f64::consts::TAU * v).cos() }
- 6 macro_rules! run { ($t:ty, $r:ty, $of:expr, $name:expr, $n:expr, $seed:expr, $reps:expr) => {{
- 7   let n: usize = $n;
- 8   let (h, m, eps) = match $name { "sinc" => (1.0/16.0, 500usize, 1e-4), "gauss" => (20.0 / n as f64, 500, 1e-5), _ => (1.0, 5, 1e-5) };
- 9   let mut s = 0x9E3779B97F4A7C15u64 ^ (($seed as u64 + 1) * 7919);
-10   let y: Vec<f64> = (0..n).map(|k| { let x = k as f64 * h; match $name { "sinc" => if k == 0 { 1.0 } else { x.sin() / x }, "gauss" => x * x * (-x * x / 2.0).exp(),
-11      _ => { let p = std::f64::consts::PI; 34.0 + 600.0*(p*x/4.0).cos() + 2.0*(p*x/2.0).cos() + 6.0*lcg(&mut s) - 3.0 } } }).collect();
-12   let v: Vec<$t> = y.iter().enumerate().map(|(k, &y)| $of(k, y)).collect();
-13   let mut e = FastEsprit::<$t>::new(n, n / 2, m).unwrap();
-14   if $seed > 0 && $name != "modes" { let l = n / 2; let q: Vec<$t> = (0..n - l + 1).map(|k| $of(k, gauss(&mut s))).collect(); if e.set_start_vector(&q).is_err() { let q: Vec<$t> = (0..l).map(|k| $of(k, gauss(&mut s))).collect(); e.set_start_vector(&q).unwrap(); } }
-15   let mut best = f64::MAX; let mut out = String::new();
-16   for _ in 0..$reps { let t = Instant::now(); let r = e.fit(&v, Grid { x0: 0.0, delta: h as $r }, eps as $r); best = best.min(t.elapsed().as_secs_f64());
-17     out = match r { Err(e) => format!("Err {e:?}"), Ok(f) => {
-18       let c: Vec<_> = f.as_ref().terms().map(|t| (Complex::new(t.0.re as f64, t.0.im as f64), Complex::new(t.1.re as f64, t.1.im as f64))).collect();
-19       let mut worst = 0.0f64; let mut size = 0.0f64;
-20       for k in (0..n).step_by(1.max(n / 8192)) { let x = k as f64 * (h as $r) as f64; let g: Complex<f64> = c.iter().map(|(a, w)| w * (-a * x).exp()).sum();
-21         let w: Complex<$r> = v[k].into(); worst = worst.max((g - Complex::new(w.re as f64, w.im as f64)).norm()); size = size.max(y[k].abs()); }
-22       let i = e.last_fit().unwrap(); format!("terms {} {:?} err {:.1e}", c.len(), i.weights_solve, worst / size) } } }
-23   println!("{} {} n {} seed {}: {:.1} ms {}", stringify!($t), $name, n, $seed, best * 1e3, out);
-24 }} }
-25 fn main() {
-26   let a: Vec<String> = std::env::args().collect();
-27   let (ty, name, reps) = (a[1].as_str(), a[2].as_str(), a[5].parse::<usize>().unwrap());
-28   let n: usize = a[3].parse().unwrap();
-29   for seed in 0..a[4].parse::<usize>().unwrap() { match ty {
-30     "f32" => run!(f32, f32, |_k: usize, y: f64| y as f32, name, n, seed, reps),
-31     "f64" => run!(f64, f64, |_k: usize, y: f64| y, name, n, seed, reps),
-32     _ => run!(Complex<f32>, f32, |k: usize, y: f64| { let z = Complex::from_polar(y, 0.3 * k as f64); Complex::new(z.re as f32, z.im as f32) }, name, n, seed, reps),
-33   } }
-34 }
-35 
-
-examples/p89.rs --- Rust
- 1 // Throwaway: growing samples and noisy samples, by the rule for roots outside the unit circle.
- 2 use mxpfit::{Complex, FastEsprit, Esprit, Grid};
- 3 fn r(s: &mut u64) -> f64 { *s ^= *s << 13; *s ^= *s >> 7; *s ^= *s << 17; (*s >> 11) as f64 / (1u64 << 53) as f64 }
- 4 macro_rules! go { ($t:ty, $n:expr, $m:expr, $eps:expr, $y:expr, $plain:expr) => {{
- 5   let (n, y): (usize, &Vec<f64>) = ($n, $y);
- 6   let v: Vec<$t> = y.iter().map(|&y| y as $t).collect();
- 7   let g = Grid { x0: 0.0 as $t, delta: 1.0 as $t };
- 8   let (res, info) = if $plain { let mut e = Esprit::<$t>::new(n, n / 2, $m).unwrap(); (e.fit(&v, g, $eps as $t), String::new()) }
- 9     else { let mut e = FastEsprit::<$t>::new(n, n / 2, $m).unwrap(); let f = e.fit(&v, g, $eps as $t); let i = e.last_fit().map(|i| format!("{:?} rank {}", i.weights_solve, i.lanczos_rank)).unwrap_or_default(); (f, i) };
-10   match res { Err(e) => println!("    {} Err {e:?}", stringify!($t)), Ok(f) => {
-11     let c: Vec<_> = f.as_ref().terms().map(|t| (Complex::new(t.0.re as f64, t.0.im as f64), Complex::new(t.1.re as f64, t.1.im as f64))).collect();
-12     let (mut worst, mut size) = (0.0f64, 0.0f64);
-13     for k in (0..n).step_by(1.max(n / 8192)) { let s: Complex<f64> = c.iter().map(|(a, w)| w * (-a * k as f64).exp()).sum(); worst = worst.max((s - y[k]).norm()); size = size.max(y[k].abs()); }
-14     println!("    {} terms {} err {:.1e} {info}", stringify!($t), c.len(), worst / size) } }
-15 }} }
-16 fn main() {
-17   let a: Vec<String> = std::env::args().collect();
-18   let (kind, n, m, eps, p, noise) = (a[1].as_str(), a[2].parse::<usize>().unwrap(), a[3].parse::<usize>().unwrap(), a[4].parse::<f64>().unwrap(), a[5].parse::<f64>().unwrap(), a[6].parse::<f64>().unwrap());
-19   unsafe { std::env::set_var("NS", n.to_string()); }
-20   let mut s = 88172645463325252u64; let nn = (n - 1) as f64;
-21   let y: Vec<f64> = (0..n).map(|k| { let x = k as f64; (match kind {
-22     // one growing mode with total growth p, a constant-size mode and a decaying one
-23     "grow" => (p.ln() * (x / nn - 1.0)).exp() * (0.3 * x).cos() + 0.5 * (0.7 * x).cos() + (-5.0 * x / nn).exp(),
-24     // a growing negative real root, total growth p, beside a mode
-25     "neg" => (p.ln() * (x / nn - 1.0)).exp() * if k % 2 == 0 { 1.0 } else { -1.0 } + 0.5 * (0.7 * x).cos(),
-26     _ => (0.3 * x).cos() + 0.5 * (0.7 * x).cos() }) + noise * (2.0 * r(&mut s) - 1.0) }).collect();
-27   println!("{kind} n {n} m {m} eps {eps:.0e} p {p:.0e} noise {noise:.0e}");
-28   let plain = n <= 1024 && !std::env::var("PLAIN").unwrap_or_default().is_empty();
-29   go!(f32, n, m, eps, &y, plain); go!(f64, n, m, eps, &y, plain);
-30 }
-31 
-
-src/esprit.rs --- Rust
-286 286             MatRef::from_column_major_slice(&self.v[..cols * n_terms], cols, n_terms),
-287 287             &mut self.scratch,
-288 288         )?;
-... 289         if !crate::proto::opt("ELIM").is_empty() { self.prony_roots.retain_representable(samples.len()); }
-289 290         let roots = self.prony_roots.roots();
-290 291 
-291 292         //
-
-src/fast_esprit.rs --- 1/3 --- Rust
- 687             self.lanczos.q()
- 688         };
- 689         self.prony_roots.compute(basis, &mut self.scratch)?;
- 690         self.prony_roots.retain_unit_disk(Float::sqrt(eps), samples.len());
- 691         let roots = self.prony_roots.roots();
- 692         debug_assert!(roots.len() <= max_terms && cols >= roots.len());
- 693 
-
-src/fast_esprit.rs --- 2/3 --- Rust
- 817 
- 818 /// The limit of the iteration for the weights of `n_roots` Prony roots.
- 819 fn max_iterations(n_roots: usize) -> usize {
- 820     match crate::proto::opt("CAP").parse() { Ok(cap) => cap, Err(_) => (5 * n_roots).max(100) }
- 821 }
- 822 
- 823 impl<T: Scalar> SubspaceTruncation<T> {
-
-src/fast_esprit.rs --- 3/3 --- Rust
-1046     if largest == zero {            1046     if largest == zero {
-1047         return false;               1047         return false;
-1048     }                               1048     }
-1049     let mut norm2 = zero;           .... 
-1050     for x in v.iter_mut() {         1049     for x in v.iter_mut() {
-1051         *x = x.div_real(largest);   1050         *x = x.div_real(largest);
-....                                     1051     }
-1052         norm2 += x.abs2();          1052     let norm2 = crate::proto::sq(v
-....                                     .... );
-1053     }                               .... 
-1054     let scale = Real::<T>::one() /  1053     let scale = Real::<T>::one() /
-....  Float::sqrt(norm2);                ....  Float::sqrt(norm2);
-1055     for x in v.iter_mut() {         1054     for x in v.iter_mut() {
-1056         *x = x.mul_real(scale);     1055         *x = x.mul_real(scale);
-
-src/lanczos.rs --- Rust
-314                                      314 
-315 /// The Euclidean norm of `v`.       315 /// The Euclidean norm of `v`.
-316 fn norm<T: Scalar>(v: &[T]) -> Real  316 fn norm<T: Scalar>(v: &[T]) -> Real
-... <T> {                                ... <T> {
-317     Float::sqrt(v.iter().fold(Real:  317     Float::sqrt(crate::proto::sq(v)
-... :<T>::zero(), |sum, &x| sum + x.abs  ... )
-... 2()))                                ... 
-318 }                                    318 }
-319                                      319 
-320 /// Scales `v`, which has the norm   320 /// Scales `v`, which has the norm 
-... `norm`, to norm one, unless it is z  ... `norm`, to norm one, unless it is z
-... ero.                                 ... ero.
-
-src/lib.rs --- Rust
-450 450 mod test_support;
-451 451 mod vector_state;
-452 452 mod weights_solve;
-... 453 pub mod proto;
-453 454 
-454 455 pub use balanced_truncation::{BalancedTruncation, TruncationInfo, balanced_truncation};
-455 456 pub use error::{Error, Parameter, Stage};
-
-src/prony.rs --- 1/2 --- Rust
-302         // faer that allocates its   302         // faer that allocates its 
-... packing buffers, a product with a v  ... packing buffers, a product with a v
-... ector                                ... ector
-303         // does not.                 303         // does not.
-304         let mut g = MatMut::from_co  304         let mut g = MatMut::from_co
-... lumn_major_slice_mut(spectral, nter  ... lumn_major_slice_mut(spectral, nter
-... ms, nterms);                         ... ms, nterms);
-305         for j in 0..nterms {         305         for j in 0..nterms { for i 
-...                                      ... in 0..nterms {
-306             matmul(                  ... 
-307                 g.rb_mut().get_mut(  ... 
-... .., j..j + 1),                       ... 
-308                 Accum::Replace,      ... 
-309                 basis.get(..nc - 1,  306             let col = |k: usize| ba
-...  ..).adjoint(),                      ... sis.col(k).try_as_col_major().expec
-...                                      ... t("contiguous").as_slice();
-310                 basis.get(1.., j..j  307             g[(i, j)] = crate::prot
-...  + 1),                               ... o::dot(&col(i)[..nc - 1], &col(j)[1
-...                                      ... ..]);
-311                 one,                 ... 
-312                 Par::Seq,            ... 
-313             );                       ... 
-314             zero_upper();            ... 
-315         }                            308         } }
-...                                      309         zero_upper(); let _ = one;
-316         // nu: the adjoint of the l  310         // nu: the adjoint of the l
-... ast row of the basis.                ... ast row of the basis.
-317         nu.clear();                  311         nu.clear();
-318         nu.extend((0..nterms).map(|  312         nu.extend((0..nterms).map(|
-... j| basis[(nc - 1, j)].conj()));      ... j| basis[(nc - 1, j)].conj()));
-
-src/prony.rs --- 2/2 --- Rust
-374 368     ///
-375 369     /// Port of `prony_roots_on_unit_disk`, which drops the negative real
-376 370     /// roots.
-377 371     pub(crate) fn retain_unit_disk(&mut self, tolerance: Real<T>, n_samples: usize) {
-378 372         let bound = Real::<T>::one() + tolerance;
-... 373         let n = n_samples as f64;
-... 374         let g: f64 = crate::proto::opt("GROW").parse().unwrap_or(0.0);
-... 375         let only = !crate::proto::opt("ONLY").is_empty();
-... 376         let show = !crate::proto::opt("ROOTS").is_empty();
-379 377         self.roots.retain(|z| {
-... 378             let a: f64 = num_traits::NumCast::from(z.abs()).unwrap();
-... 379             let growth = ((n - 1.0) * a.ln()).exp();
-... 380             let old = z.abs() <= bound;
-... 381             let keep = if g == 0.0 { old } else if only { growth <= g } else { old && growth <= g };
-... 382             if show && a > 1.0 { println!("  root outside |z|-1 {:.2e} growth {:.2e} old {old} keep {keep}", a - 1.0, growth); }
-... 383             keep
-... 384         });
-380 385         self.roots_with_negative_real.clear();
-381 386         if T::IS_REAL && self.roots.iter().any(|&z| is_negative_real::<T>(z)) {
-382 387             self.roots_with_negative_real.extend_from_slice(&self.roots);
-383 388             self.roots.retain(|&z| !is_negative_real::<T>(z));
-384 389         }
-385 390     }
-... 391 
-... 392     pub(crate) fn retain_representable(&mut self, n_samples: usize) {
-... 393         let limit: f64 = num_traits::NumCast::from(<Real<T> as Float>::max_value()).unwrap();
-... 394         let limit = (limit * crate::proto::opt("ELIM").parse::<f64>().unwrap_or(1.0)).ln();
-... 395         self.roots.retain(|z| { let a: f64 = num_traits::NumCast::from(z.abs()).unwrap(); (n_samples as f64 - 1.0) * a.ln() <= limit });
-... 396     }
-386 397 
-387 398     /// Discards those negative real roots of
-388 399     /// [`roots_with_negative_real`](Self::roots_with_negative_real) again whose term is below
-
-src/proto.rs --- Rust
- 1 //! Throwaway prototype for the preconditioner of the weights solve.
- 2 #![allow(missing_docs, clippy::all)]
- 3 use crate::scalar::{Field, Real, Scalar};
- 4 use num_traits::Zero;
- 5 const L: usize = 16;
- 6 /// Switches: ldlt 32, 64 (factor rounded), 65 (factor and solves wide); thr n/s/z; bad none/diag/clamp
- 7 pub fn opt(name: &str) -> String { std::env::var(name).unwrap_or_default() }
- 8 pub fn dot<T: Scalar>(a: &[T], b: &[T]) -> T {
- 9     if a.len() > 256 { let m = (a.len() / 2).next_multiple_of(L); return dot(&a[..m], &b[..m]) + dot(&a[m..], &b[m..]); }
-10     let mut acc = [T::zero_impl(); L];
-11     let (mut x, mut y) = (a.chunks_exact(L), b.chunks_exact(L));
-12     for (x, y) in x.by_ref().zip(y.by_ref()) { for i in 0..L { acc[i] += x[i].conj() * y[i]; } }
-13     let mut s = T::zero_impl();
-14     for v in acc { s += v; }
-15     for (&x, &y) in x.remainder().iter().zip(y.remainder()) { s += x.conj() * y; }
-16     s
-17 }
-18 pub fn sq<T: Scalar>(a: &[T]) -> Real<T> {
-19     if a.len() > 256 { let m = (a.len() / 2).next_multiple_of(L); return sq(&a[..m]) + sq(&a[m..]); }
-20     let mut acc = [Real::<T>::zero(); L];
-21     let mut x = a.chunks_exact(L);
-22     for x in x.by_ref() { for i in 0..L { acc[i] = acc[i] + x[i].abs2(); } }
-23     let mut s = Real::<T>::zero();
-24     for v in acc { s = s + v; }
-25     for &x in x.remainder() { s = s + x.abs2(); }
-26     s
-27 }
-28 
-
-src/weights_solve.rs --- 1/10 --- Text (exceeded DFT_GRAPH_LIMIT)
- 233         let (m, n) = (rows, z.len(   233         let (m, n) = (rows, z.len(
- ... ));                                  ... ));
- 234         let one = T::one_impl();     234         let one = T::one_impl();
- 235         let real_one = <Real<T> as   235         let real_one = <Real<T> as
- ...  num_traits::One>::one();            ...  num_traits::One>::one();
- 236         let near_unit_circle = <Re   236         let near_unit_circle = mat
- ... al<T> as Float>::epsilon().cbrt();   ... ch crate::proto::opt("THR").as_str
- ...                                      ... () {
- ...                                      237             "" => <Real<T> as Floa
- ...                                      ... t>::epsilon().cbrt(),
- ...                                      238             v => <Real<T> as NumCa
- ...                                      ... st>::from(v.parse::<f64>().unwrap(
- ...                                      ... )).unwrap(),
- ...                                      239         };
- ...                                      240         let bad_rule = crate::prot
- ...                                      ... o::opt("BAD");
- ...                                      241         let mut bad = 0usize;
- 237         let m_real = real_of::<T>(   242         let m_real = real_of::<T>(
- ... m);                                  ... m);
- 238                                      243 
- 239         let gramian = |i: usize, j   244         let gramian = |i: usize, j
- ... : usize| {                           ... : usize| {
-
-src/weights_solve.rs --- 2/10 --- Text (exceeded DFT_GRAPH_LIMIT)
- 295  300             } else {
- 296  301                 sigma2 = div(mu1 * nu1 + mu2 * nu2, denom);
- 297  302             }
- ...  303             let h = gramian(k, k).real();
- ...  304             let ok = |s: Real<T>| s > <Real<T> as num_traits::Zero>::zero() && s <= h * real_of::<T>(2);
- ...  305             if !ok(sigma2.real()) {
- ...  306                 bad += 1;
- ...  307                 if bad_rule == "clamp" { sigma2 = T::from_real(h * <Real<T> as Float>::epsilon()); }
- ...  308             }
- 298  309             ldlt[at(k, k)] = sigma2;
- 299  310 
- 300  311             let (c1, c2) = (div(mu1.conj(), sigma2), div(mu2.conj(), sigma2));
-
-src/weights_solve.rs --- 3/10 --- Text (exceeded DFT_GRAPH_LIMIT)
- 308  319             }
- 309  320         }
- 310  321 
- ...  322         LASTBAD.store(bad, std::sync::atomic::Ordering::Relaxed);
- ...  323         if bad > 0 && (bad_rule == "diag" || bad_rule == "one") {
- ...  324             refill(ldlt, n * n, T::zero_impl());
- ...  325             for i in 0..n { ldlt[at(i, i)] = if bad_rule == "one" { one } else { gramian(i, i) }; }
- ...  326         }
- 311  327         for (i, inverse) in inverse_diagonal.iter_mut().enumerate() {
- 312  328             let d = ldlt[at(i, i)];
- 313  329             if d != T::zero_impl() {
-
-src/weights_solve.rs --- 4/10 --- Text (exceeded DFT_GRAPH_LIMIT)
- 347  363     }
- 348  364 }
- 349  365 
- ...  366 pub(crate) static LASTBAD: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
- ...  367 
- ...  368 fn widen<T: Scalar>(z: T) -> num_complex::Complex<f64> {
- ...  369     num_complex::Complex::new(<f64 as NumCast>::from(z.real()).unwrap(), <f64 as NumCast>::from(z.imag()).unwrap())
- ...  370 }
- ...  371 fn narrow<T: Scalar>(z: num_complex::Complex<f64>) -> T {
- ...  372     T::from_re_im(<Real<T> as NumCast>::from(z.re).unwrap(), <Real<T> as NumCast>::from(z.im).unwrap())
- ...  373 }
- ...  374 
- 350  375 /// The path that produced the weights.
- 351  376 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
- 352  377 pub(crate) enum WeightsPath {
-
-src/weights_solve.rs --- 5/10 --- Text (exceeded DFT_GRAPH_LIMIT)
- 471         eps: Real<T>,                496         eps: Real<T>,
- 472         max_iterations: usize,       497         max_iterations: usize,
- 473     ) -> Result<WeightsPath, Error   498     ) -> Result<WeightsPath, Error
- ... > {                                  ... > {
- ...                                      499         let t = std::time::Instant
- ...                                      ... ::now();
- 474         let iteration = self.conju   500         let iteration = self.conju
- ... gate_gradient(roots, rhs, eps, max   ... gate_gradient(roots, rhs, eps, max
- ... _iterations);                        ... _iterations);
- 475         if iteration.converged {     501         let show = !crate::proto::
- ...                                      ... opt("SHOW").is_empty();
- ...                                      502         if show { println!("  cg {
- ...                                      ... } its {:.1} ms conv {}", iteration
- ...                                      ... .iterations, t.elapsed().as_secs_f
- ...                                      ... 64()*1e3, iteration.converged); }
- ...                                      503         if !crate::proto::opt("FOR
- ...                                      ... CE").is_empty() {
- ...                                      504             for _ in 0..3 { let t 
- ...                                      ... = std::time::Instant::now(); let _
- ...                                      ...  = self.dense_solve(roots, rhs)?; 
- ...                                      ... println!("  dense alone {:.1} ms",
- ...                                      ...  t.elapsed().as_secs_f64()*1e3); }
- ...                                      505         }
- ...                                      506         if iteration.converged && 
- ...                                      ... crate::proto::opt("FORCE").is_empt
- ...                                      ... y() {
- 476             return Ok(WeightsPath:   507             return Ok(WeightsPath:
- ... :ConjugateGradient {                 ... :ConjugateGradient {
- 477                 iterations: iterat   508                 iterations: iterat
- ... ion.iterations,                      ... ion.iterations,
- 478             });                      509             });
-
-src/weights_solve.rs --- 6/10 --- Text (exceeded DFT_GRAPH_LIMIT)
- 531         max_iterations: usize,       562         max_iterations: usize,
- 532     ) -> IterationOutcome {          563     ) -> IterationOutcome {
- 533         let vandermonde = Vandermo   564         let vandermonde = Vandermo
- ... nde::new(rhs.len(), roots);          ... nde::new(rhs.len(), roots);
- 534         self.gramian.factorize(rhs   565         let t0 = std::time::Instan
- ... .len(), roots);                      ... t::now();
- ...                                      566         let mode = crate::proto::o
- ...                                      ... pt("LDLT");
- ...                                      567         let mut wide = GramianLdlt
- ...                                      ... ::<num_complex::Complex<f64>>::emp
- ...                                      ... ty();
- ...                                      568         if mode.starts_with('6') {
- ...                                      569             let z: Vec<_> = roots.
- ...                                      ... iter().map(|&z| widen(z)).collect(
- ...                                      ... );
- ...                                      570             wide.factorize(rhs.len
- ...                                      ... (), &z);
- ...                                      571             self.gramian.n = wide.
- ...                                      ... n;
- ...                                      572             self.gramian.ldlt = wi
- ...                                      ... de.ldlt.iter().map(|&z| narrow(z))
- ...                                      ... .collect();
- ...                                      573             self.gramian.inverse_d
- ...                                      ... iagonal = wide.inverse_diagonal.it
- ...                                      ... er().map(|&z| narrow(z)).collect()
- ...                                      ... ;
- ...                                      574         } else { self.gramian.fact
- ...                                      ... orize(rhs.len(), roots); }
- ...                                      575         if !crate::proto::opt("SHO
- ...                                      ... W").is_empty() {
- ...                                      576             println!("  ldlt n {} 
- ...                                      ... bad {} {:.1} us", roots.len(), LAS
- ...                                      ... TBAD.load(std::sync::atomic::Order
- ...                                      ... ing::Relaxed), t0.elapsed().as_sec
- ...                                      ... s_f64()*1e6);
- ...                                      577         }
- ...                                      578         let gramian = &self.gramia
- ...                                      ... n;
- 535         let preconditioner = &self   579         let preconditioner = |x: &
- ... .gramian;                            ... mut [T]| if mode == "65" {
- ...                                      580             let mut y: Vec<_> = x.
- ...                                      ... iter().map(|&z| widen(z)).collect(
- ...                                      ... );
- ...                                      581             wide.solve_in_place(&m
- ...                                      ... ut y);
- ...                                      582             for (x, y) in x.iter_m
- ...                                      ... ut().zip(y) { *x = narrow(y); }
- ...                                      583         } else { gramian.solve_in_
- ...                                      ... place(x) };
- 536         cgls(                        584         cgls(
- 537             &vandermonde,            585             &vandermonde,
- 538             |x| preconditioner.sol   586             preconditioner,
- ... ve_in_place(x),                      ... 
- 539             rhs,                     587             rhs,
- 540             eps,                     588             eps,
- 541             max_iterations,          589             max_iterations,
-
-src/weights_solve.rs --- 7/10 --- Text (exceeded DFT_GRAPH_LIMIT)
- 747  795         }
- 748  796     }
- 749  797 
- ...  798     let scaling = !crate::proto::opt("SCALE").is_empty();
- ...  799     let mut col_scale: Vec<Real<T>> = Vec::new();
- ...  800     if scaling {
- ...  801         for column in qr.chunks_exact_mut(m) {
- ...  802             let big = Float::max(column[0].abs(), column[m - 1].abs());
- ...  803             for x in column.iter_mut() { *x = x.div_real(big); }
- ...  804             col_scale.push(big);
- ...  805         }
- ...  806     }
- 750  807     // V P = Q R
- 751  808     let block_size = householder::recommended_block_size::<T>(m, n);
- 752  809     refill(q_coeff, block_size * size, zero);
-
-src/weights_solve.rs --- 8/10 --- Text (exceeded DFT_GRAPH_LIMIT)
- 837  894     for (j, &yj) in y.iter().enumerate() {
- 838  895         weights[perm[j]] = yj;
- 839  896     }
- ...  897     for (w, &c) in weights.iter_mut().zip(&col_scale) { *w = w.div_real(c); }
- 840  898     Ok(rank)
- 841  899 }
- 842  900 
-
-src/weights_solve.rs --- 9/10 --- Text (exceeded DFT_GRAPH_LIMIT)
-1618 1676             weights: oracle_cgls_weights,
-1619 1677         };
-1620 1678 
-.... 1679         if !crate::proto::opt("PROBE").is_empty() {
-.... 1680             let mut w = WeightsWorkspace::<T>::new();
-.... 1681             let it = w.conjugate_gradient(&roots, &rhs, eps, max_iterations);
-.... 1682             let r = relative_residual(&roots64, &to_c64(w.weights()), &rhs64);
-.... 1683             let rank = w.dense_solve(&roots, &rhs).unwrap();
-.... 1684             let rd = relative_residual(&roots64, &to_c64(w.weights()), &rhs64);
-.... 1685             println!("PROBE {name} cond {:?} oracle conv {oracle_converged} it {oracle_iterations} | conv {} it {} bad {} res {r:.2e} | dense rank {rank}/{} res {rd:.2e}", fixtures::real(&diagnostics["condition_number"]).map(|c| format!("{c:.0e}")), it.converged, it.iterations, LASTBAD.load(std::sync::atomic::Ordering::Relaxed), roots.len());
-.... 1686             return;
-.... 1687         }
-1621 1688         iteration_agrees_with_the_oracle(
-1622 1689             &name,
-1623 1690             &roots,
-
-src/weights_solve.rs --- 10/10 --- Text (exceeded DFT_GRAPH_LIMIT)
-1697 1764     }
-1698 1765 
-1699 1766     /// Compares the port with every fixture of the weights solve.
-.... 1767     // Throwaway (88): residual of the iteration against the dense solve, by iteration count.
-.... 1768     fn size_guard(_: usize) -> bool { false }
-.... 1769     fn probe_quality<T: TestScalar>(eps: f64) {
-.... 1770         let mut state = 12345u64;
-.... 1771         let mut u = || { state ^= state << 13; state ^= state >> 7; state ^= state << 17; (state >> 11) as f64 / (1u64 << 53) as f64 };
-.... 1772         for trial in 0..1500 {
-.... 1773             let n = [4usize, 8, 12, 20, 30][trial % 5];
-.... 1774             let m = [200usize, 1000, 5000][(trial / 5) % 3];
-.... 1775             if size_guard(trial) {}
-.... 1776             let gap = 10f64.powf(-6.0 * u());
-.... 1777             let decay = 10f64.powf(-4.0 * u());
-.... 1778             let mut z: Vec<C64> = Vec::new();
-.... 1779             while z.len() < n {
-.... 1780                 let c = C64::from_polar((-decay * u()).exp(), 6.283 * u());
-.... 1781                 z.push(c);
-.... 1782                 if u() < 0.3 && z.len() < n { z.push(c * C64::new(1.0 - gap * u(), gap * u())); }
-.... 1783             }
-.... 1784             let roots: Vec<T> = z.iter().map(|z| T::from_parts(z.re, z.im)).collect();
-.... 1785             let w: Vec<C64> = (0..n).map(|_| C64::new(u() - 0.5, u() - 0.5)).collect();
-.... 1786             let b = fitted_values(m, &to_c64(&roots), &w);
-.... 1787             let size = b.iter().map(|b| b.norm()).fold(0.0, f64::max);
-.... 1788             let rhs: Vec<T> = b.iter().map(|b| T::from_parts(b.re + eps * size * (u() - 0.5), b.im + eps * size * (u() - 0.5))).collect();
-.... 1789             let (r64, b64) = (to_c64(&roots), to_c64(&rhs));
-.... 1790             let mut ws = WeightsWorkspace::<T>::new();
-.... 1791             let it = ws.conjugate_gradient(&roots, &rhs, <Real<T> as NumCast>::from(eps).unwrap(), 150);
-.... 1792             let bad = LASTBAD.load(std::sync::atomic::Ordering::Relaxed);
-.... 1793             let r = relative_residual(&r64, &to_c64(ws.weights()), &b64);
-.... 1794             let rank = match ws.dense_solve(&roots, &rhs) { Ok(r) => r, Err(_) => { let f = |x: Real<T>| <f64 as NumCast>::from(x).unwrap(); let (mx, tiny) = ws.dense.r.iter().fold((0.0f64, f64::MAX), |(a, b), x| { let v = f(x.abs()); (a.max(v), if v > 0.0 { b.min(v) } else { b }) }); let nf = ws.dense.r.iter().filter(|x| !x.is_finite()).count(); let dup = (0..n).flat_map(|i| (0..i).map(move |j| (i, j))).filter(|&(i, j)| roots[i] == roots[j]).count(); println!("DENSE_ERR n {n} m {m} it {} conv {} res {r:.1e} | R max {mx:.1e} min nonzero {tiny:.1e} nonfinite {nf} equal roots {dup}", it.iterations, it.converged); continue } };
-.... 1795             let d = relative_residual(&r64, &to_c64(ws.weights()), &b64);
-.... 1796             println!("Q {} {n} {m} {} {} {bad} {rank} {r:e} {d:e}", T::TAG, it.converged, it.iterations);
-.... 1797         }
-.... 1798     }
-.... 1799     #[test]
-.... 1800     fn probe88_quality_c32() { probe_quality::<num_complex::Complex<f32>>(1e-4); }
-.... 1801     #[test]
-.... 1802     fn probe88_quality_c64() { probe_quality::<C64>(1e-8); }
-.... 1803     #[test]
-.... 1804     fn probe88_time() {
-.... 1805         fn go<T: TestScalar>() { for n in [5usize, 10, 22, 50, 100, 200] { for m in [4096usize, 65536] {
-.... 1806             let roots: Vec<T> = (0..n).map(|j| { let z = C64::from_polar(1.0 - 1.0 / m as f64, 6.283 * j as f64 / n as f64); T::from_parts(z.re, z.im) }).collect();
-.... 1807             let rhs: Vec<T> = (0..m).map(|k| T::from_parts((k as f64 * 0.37).sin(), (k as f64 * k as f64 * 0.01).cos())).collect();
-.... 1808             let mut ws = WeightsWorkspace::<T>::new();
-.... 1809             let zero = <Real<T> as num_traits::Zero>::zero();
-.... 1810             let (mut i, mut d) = (f64::MAX, f64::MAX);
-.... 1811             for _ in 0..4 {
-.... 1812                 let t = std::time::Instant::now(); ws.conjugate_gradient(&roots, &rhs, zero, 10); i = i.min(t.elapsed().as_secs_f64() / 10.5);
-.... 1813                 let t = std::time::Instant::now(); ws.dense_solve(&roots, &rhs).unwrap(); d = d.min(t.elapsed().as_secs_f64());
-.... 1814             }
-.... 1815             println!("TIME {} n {n} m {m}: iteration {:.3} ms, dense {:.3} ms = {:.1} iterations", T::TAG, i * 1e3, d * 1e3, d / i);
-.... 1816         } } }
-.... 1817         go::<num_complex::Complex<f32>>(); go::<C64>();
-.... 1818     }
-.... 1819 
-1700 1820     fn compare_with_every_fixture(perturbed_trials: usize) {
-1701 1821         let Some(manifest) = fixtures::manifest() else {
-
+diff --git a/examples/p88.rs b/examples/p88.rs
+new file mode 100644
+index 0000000..fd6f42a
+--- /dev/null
++++ b/examples/p88.rs
+@@ -0,0 +1,34 @@
++// Throwaway: iterations, path, error and time of f32/f64 fits.
++use mxpfit::{Complex, FastEsprit, Grid};
++use std::time::Instant;
++fn lcg(s: &mut u64) -> f64 { *s ^= *s << 13; *s ^= *s >> 7; *s ^= *s << 17; (*s >> 11) as f64 / (1u64 << 53) as f64 }
++fn gauss(s: &mut u64) -> f64 { let (u, v) = (lcg(s), lcg(s)); (-2.0 * (1.0 - u).ln()).sqrt() * (std::f64::consts::TAU * v).cos() }
++macro_rules! run { ($t:ty, $r:ty, $of:expr, $name:expr, $n:expr, $seed:expr, $reps:expr) => {{
++  let n: usize = $n;
++  let (h, m, eps) = match $name { "sinc" => (1.0/16.0, 500usize, 1e-4), "gauss" => (20.0 / n as f64, 500, 1e-5), _ => (1.0, 5, 1e-5) };
++  let mut s = 0x9E3779B97F4A7C15u64 ^ (($seed as u64 + 1) * 7919);
++  let y: Vec<f64> = (0..n).map(|k| { let x = k as f64 * h; match $name { "sinc" => if k == 0 { 1.0 } else { x.sin() / x }, "gauss" => x * x * (-x * x / 2.0).exp(),
++     _ => { let p = std::f64::consts::PI; 34.0 + 600.0*(p*x/4.0).cos() + 2.0*(p*x/2.0).cos() + 6.0*lcg(&mut s) - 3.0 } } }).collect();
++  let v: Vec<$t> = y.iter().enumerate().map(|(k, &y)| $of(k, y)).collect();
++  let mut e = FastEsprit::<$t>::new(n, n / 2, m).unwrap();
++  if $seed > 0 && $name != "modes" { let l = n / 2; let q: Vec<$t> = (0..n - l + 1).map(|k| $of(k, gauss(&mut s))).collect(); if e.set_start_vector(&q).is_err() { let q: Vec<$t> = (0..l).map(|k| $of(k, gauss(&mut s))).collect(); e.set_start_vector(&q).unwrap(); } }
++  let mut best = f64::MAX; let mut out = String::new();
++  for _ in 0..$reps { let t = Instant::now(); let r = e.fit(&v, Grid { x0: 0.0, delta: h as $r }, eps as $r); best = best.min(t.elapsed().as_secs_f64());
++    out = match r { Err(e) => format!("Err {e:?}"), Ok(f) => {
++      let c: Vec<_> = f.as_ref().terms().map(|t| (Complex::new(t.0.re as f64, t.0.im as f64), Complex::new(t.1.re as f64, t.1.im as f64))).collect();
++      let mut worst = 0.0f64; let mut size = 0.0f64;
++      for k in (0..n).step_by(1.max(n / 8192)) { let x = k as f64 * (h as $r) as f64; let g: Complex<f64> = c.iter().map(|(a, w)| w * (-a * x).exp()).sum();
++        let w: Complex<$r> = v[k].into(); worst = worst.max((g - Complex::new(w.re as f64, w.im as f64)).norm()); size = size.max(y[k].abs()); }
++      let i = e.last_fit().unwrap(); format!("terms {} {:?} err {:.1e}", c.len(), i.weights_solve, worst / size) } } }
++  println!("{} {} n {} seed {}: {:.1} ms {}", stringify!($t), $name, n, $seed, best * 1e3, out);
++}} }
++fn main() {
++  let a: Vec<String> = std::env::args().collect();
++  let (ty, name, reps) = (a[1].as_str(), a[2].as_str(), a[5].parse::<usize>().unwrap());
++  let n: usize = a[3].parse().unwrap();
++  for seed in 0..a[4].parse::<usize>().unwrap() { match ty {
++    "f32" => run!(f32, f32, |_k: usize, y: f64| y as f32, name, n, seed, reps),
++    "f64" => run!(f64, f64, |_k: usize, y: f64| y, name, n, seed, reps),
++    _ => run!(Complex<f32>, f32, |k: usize, y: f64| { let z = Complex::from_polar(y, 0.3 * k as f64); Complex::new(z.re as f32, z.im as f32) }, name, n, seed, reps),
++  } }
++}
+diff --git a/examples/p89.rs b/examples/p89.rs
+new file mode 100644
+index 0000000..b11cafa
+--- /dev/null
++++ b/examples/p89.rs
+@@ -0,0 +1,30 @@
++// Throwaway: growing samples and noisy samples, by the rule for roots outside the unit circle.
++use mxpfit::{Complex, FastEsprit, Esprit, Grid};
++fn r(s: &mut u64) -> f64 { *s ^= *s << 13; *s ^= *s >> 7; *s ^= *s << 17; (*s >> 11) as f64 / (1u64 << 53) as f64 }
++macro_rules! go { ($t:ty, $n:expr, $m:expr, $eps:expr, $y:expr, $plain:expr) => {{
++  let (n, y): (usize, &Vec<f64>) = ($n, $y);
++  let v: Vec<$t> = y.iter().map(|&y| y as $t).collect();
++  let g = Grid { x0: 0.0 as $t, delta: 1.0 as $t };
++  let (res, info) = if $plain { let mut e = Esprit::<$t>::new(n, n / 2, $m).unwrap(); (e.fit(&v, g, $eps as $t), String::new()) }
++    else { let mut e = FastEsprit::<$t>::new(n, n / 2, $m).unwrap(); let f = e.fit(&v, g, $eps as $t); let i = e.last_fit().map(|i| format!("{:?} rank {}", i.weights_solve, i.lanczos_rank)).unwrap_or_default(); (f, i) };
++  match res { Err(e) => println!("    {} Err {e:?}", stringify!($t)), Ok(f) => {
++    let c: Vec<_> = f.as_ref().terms().map(|t| (Complex::new(t.0.re as f64, t.0.im as f64), Complex::new(t.1.re as f64, t.1.im as f64))).collect();
++    let (mut worst, mut size) = (0.0f64, 0.0f64);
++    for k in (0..n).step_by(1.max(n / 8192)) { let s: Complex<f64> = c.iter().map(|(a, w)| w * (-a * k as f64).exp()).sum(); worst = worst.max((s - y[k]).norm()); size = size.max(y[k].abs()); }
++    println!("    {} terms {} err {:.1e} {info}", stringify!($t), c.len(), worst / size) } }
++}} }
++fn main() {
++  let a: Vec<String> = std::env::args().collect();
++  let (kind, n, m, eps, p, noise) = (a[1].as_str(), a[2].parse::<usize>().unwrap(), a[3].parse::<usize>().unwrap(), a[4].parse::<f64>().unwrap(), a[5].parse::<f64>().unwrap(), a[6].parse::<f64>().unwrap());
++  unsafe { std::env::set_var("NS", n.to_string()); }
++  let mut s = 88172645463325252u64; let nn = (n - 1) as f64;
++  let y: Vec<f64> = (0..n).map(|k| { let x = k as f64; (match kind {
++    // one growing mode with total growth p, a constant-size mode and a decaying one
++    "grow" => (p.ln() * (x / nn - 1.0)).exp() * (0.3 * x).cos() + 0.5 * (0.7 * x).cos() + (-5.0 * x / nn).exp(),
++    // a growing negative real root, total growth p, beside a mode
++    "neg" => (p.ln() * (x / nn - 1.0)).exp() * if k % 2 == 0 { 1.0 } else { -1.0 } + 0.5 * (0.7 * x).cos(),
++    _ => (0.3 * x).cos() + 0.5 * (0.7 * x).cos() }) + noise * (2.0 * r(&mut s) - 1.0) }).collect();
++  println!("{kind} n {n} m {m} eps {eps:.0e} p {p:.0e} noise {noise:.0e}");
++  let plain = n <= 1024 && !std::env::var("PLAIN").unwrap_or_default().is_empty();
++  go!(f32, n, m, eps, &y, plain); go!(f64, n, m, eps, &y, plain);
++}
+diff --git a/src/esprit.rs b/src/esprit.rs
+index 0f27cc0..7b9d45b 100644
+--- a/src/esprit.rs
++++ b/src/esprit.rs
+@@ -286,6 +286,7 @@ impl<T: Scalar> Esprit<T> {
+             MatRef::from_column_major_slice(&self.v[..cols * n_terms], cols, n_terms),
+             &mut self.scratch,
+         )?;
++        if !crate::proto::opt("ELIM").is_empty() { self.prony_roots.retain_representable(samples.len()); }
+         let roots = self.prony_roots.roots();
+ 
+         //
+diff --git a/src/fast_esprit.rs b/src/fast_esprit.rs
+index 388dc46..98b8c33 100644
+--- a/src/fast_esprit.rs
++++ b/src/fast_esprit.rs
+@@ -687,7 +687,7 @@ impl<T: Scalar> FastEsprit<T> {
+             self.lanczos.q()
+         };
+         self.prony_roots.compute(basis, &mut self.scratch)?;
+-        self.prony_roots.retain_unit_disk(Float::sqrt(eps));
++        self.prony_roots.retain_unit_disk(Float::sqrt(eps), samples.len());
+         let roots = self.prony_roots.roots();
+         debug_assert!(roots.len() <= max_terms && cols >= roots.len());
+ 
+@@ -817,7 +817,7 @@ struct Refit {
+ 
+ /// The limit of the iteration for the weights of `n_roots` Prony roots.
+ fn max_iterations(n_roots: usize) -> usize {
+-    (5 * n_roots).max(100)
++    match crate::proto::opt("CAP").parse() { Ok(cap) => cap, Err(_) => (5 * n_roots).max(100) }
+ }
+ 
+ impl<T: Scalar> SubspaceTruncation<T> {
+@@ -1046,11 +1046,10 @@ fn normalize<T: Scalar>(v: &mut [T]) -> bool {
+     if largest == zero {
+         return false;
+     }
+-    let mut norm2 = zero;
+     for x in v.iter_mut() {
+         *x = x.div_real(largest);
+-        norm2 += x.abs2();
+     }
++    let norm2 = crate::proto::sq(v);
+     let scale = Real::<T>::one() / Float::sqrt(norm2);
+     for x in v.iter_mut() {
+         *x = x.mul_real(scale);
+diff --git a/src/lanczos.rs b/src/lanczos.rs
+index d45fca8..b151da6 100644
+--- a/src/lanczos.rs
++++ b/src/lanczos.rs
+@@ -314,7 +314,7 @@ fn subtract_scaled<T: Scalar>(v: &mut [T], a: Real<T>, w: &[T]) {
+ 
+ /// The Euclidean norm of `v`.
+ fn norm<T: Scalar>(v: &[T]) -> Real<T> {
+-    Float::sqrt(v.iter().fold(Real::<T>::zero(), |sum, &x| sum + x.abs2()))
++    Float::sqrt(crate::proto::sq(v))
+ }
+ 
+ /// Scales `v`, which has the norm `norm`, to norm one, unless it is zero.
+diff --git a/src/lib.rs b/src/lib.rs
+index 1755d79..1da0f4d 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -450,6 +450,7 @@ mod storage;
+ mod test_support;
+ mod vector_state;
+ mod weights_solve;
++pub mod proto;
+ 
+ pub use balanced_truncation::{BalancedTruncation, TruncationInfo, balanced_truncation};
+ pub use error::{Error, Parameter, Stage};
+diff --git a/src/prony.rs b/src/prony.rs
+index a3be0ce..5ade7b8 100644
+--- a/src/prony.rs
++++ b/src/prony.rs
+@@ -302,17 +302,11 @@ impl<T: Scalar> PronyRoots<T> {
+         // faer that allocates its packing buffers, a product with a vector
+         // does not.
+         let mut g = MatMut::from_column_major_slice_mut(spectral, nterms, nterms);
+-        for j in 0..nterms {
+-            matmul(
+-                g.rb_mut().get_mut(.., j..j + 1),
+-                Accum::Replace,
+-                basis.get(..nc - 1, ..).adjoint(),
+-                basis.get(1.., j..j + 1),
+-                one,
+-                Par::Seq,
+-            );
+-            zero_upper();
+-        }
++        for j in 0..nterms { for i in 0..nterms {
++            let col = |k: usize| basis.col(k).try_as_col_major().expect("contiguous").as_slice();
++            g[(i, j)] = crate::proto::dot(&col(i)[..nc - 1], &col(j)[1..]);
++        } }
++        zero_upper(); let _ = one;
+         // nu: the adjoint of the last row of the basis.
+         nu.clear();
+         nu.extend((0..nterms).map(|j| basis[(nc - 1, j)].conj()));
+@@ -374,9 +368,20 @@ impl<T: Scalar> PronyRoots<T> {
+     ///
+     /// Port of `prony_roots_on_unit_disk`, which drops the negative real
+     /// roots.
+-    pub(crate) fn retain_unit_disk(&mut self, tolerance: Real<T>) {
++    pub(crate) fn retain_unit_disk(&mut self, tolerance: Real<T>, n_samples: usize) {
+         let bound = Real::<T>::one() + tolerance;
+-        self.roots.retain(|z| z.abs() <= bound);
++        let n = n_samples as f64;
++        let g: f64 = crate::proto::opt("GROW").parse().unwrap_or(0.0);
++        let only = !crate::proto::opt("ONLY").is_empty();
++        let show = !crate::proto::opt("ROOTS").is_empty();
++        self.roots.retain(|z| {
++            let a: f64 = num_traits::NumCast::from(z.abs()).unwrap();
++            let growth = ((n - 1.0) * a.ln()).exp();
++            let old = z.abs() <= bound;
++            let keep = if g == 0.0 { old } else if only { growth <= g } else { old && growth <= g };
++            if show && a > 1.0 { println!("  root outside |z|-1 {:.2e} growth {:.2e} old {old} keep {keep}", a - 1.0, growth); }
++            keep
++        });
+         self.roots_with_negative_real.clear();
+         if T::IS_REAL && self.roots.iter().any(|&z| is_negative_real::<T>(z)) {
+             self.roots_with_negative_real.extend_from_slice(&self.roots);
+@@ -384,6 +389,12 @@ impl<T: Scalar> PronyRoots<T> {
+         }
+     }
+ 
++    pub(crate) fn retain_representable(&mut self, n_samples: usize) {
++        let limit: f64 = num_traits::NumCast::from(<Real<T> as Float>::max_value()).unwrap();
++        let limit = (limit * crate::proto::opt("ELIM").parse::<f64>().unwrap_or(1.0)).ln();
++        self.roots.retain(|z| { let a: f64 = num_traits::NumCast::from(z.abs()).unwrap(); (n_samples as f64 - 1.0) * a.ln() <= limit });
++    }
++
+     /// Discards those negative real roots of
+     /// [`roots_with_negative_real`](Self::roots_with_negative_real) again whose term is below
+     /// `threshold` on a grid of `n_samples` points; `weights` holds the
+diff --git a/src/proto.rs b/src/proto.rs
+new file mode 100644
+index 0000000..5ef4877
+--- /dev/null
++++ b/src/proto.rs
+@@ -0,0 +1,27 @@
++//! Throwaway prototype for the preconditioner of the weights solve.
++#![allow(missing_docs, clippy::all)]
++use crate::scalar::{Field, Real, Scalar};
++use num_traits::Zero;
++const L: usize = 16;
++/// Switches: ldlt 32, 64 (factor rounded), 65 (factor and solves wide); thr n/s/z; bad none/diag/clamp
++pub fn opt(name: &str) -> String { std::env::var(name).unwrap_or_default() }
++pub fn dot<T: Scalar>(a: &[T], b: &[T]) -> T {
++    if a.len() > 256 { let m = (a.len() / 2).next_multiple_of(L); return dot(&a[..m], &b[..m]) + dot(&a[m..], &b[m..]); }
++    let mut acc = [T::zero_impl(); L];
++    let (mut x, mut y) = (a.chunks_exact(L), b.chunks_exact(L));
++    for (x, y) in x.by_ref().zip(y.by_ref()) { for i in 0..L { acc[i] += x[i].conj() * y[i]; } }
++    let mut s = T::zero_impl();
++    for v in acc { s += v; }
++    for (&x, &y) in x.remainder().iter().zip(y.remainder()) { s += x.conj() * y; }
++    s
++}
++pub fn sq<T: Scalar>(a: &[T]) -> Real<T> {
++    if a.len() > 256 { let m = (a.len() / 2).next_multiple_of(L); return sq(&a[..m]) + sq(&a[m..]); }
++    let mut acc = [Real::<T>::zero(); L];
++    let mut x = a.chunks_exact(L);
++    for x in x.by_ref() { for i in 0..L { acc[i] = acc[i] + x[i].abs2(); } }
++    let mut s = Real::<T>::zero();
++    for v in acc { s = s + v; }
++    for &x in x.remainder() { s = s + x.abs2(); }
++    s
++}
+diff --git a/src/weights_solve.rs b/src/weights_solve.rs
+index fbc1ccc..c981cee 100644
+--- a/src/weights_solve.rs
++++ b/src/weights_solve.rs
+@@ -233,7 +233,12 @@ impl<T: Scalar> GramianLdlt<T> {
+         let (m, n) = (rows, z.len());
+         let one = T::one_impl();
+         let real_one = <Real<T> as num_traits::One>::one();
+-        let near_unit_circle = <Real<T> as Float>::epsilon().cbrt();
++        let near_unit_circle = match crate::proto::opt("THR").as_str() {
++            "" => <Real<T> as Float>::epsilon().cbrt(),
++            v => <Real<T> as NumCast>::from(v.parse::<f64>().unwrap()).unwrap(),
++        };
++        let bad_rule = crate::proto::opt("BAD");
++        let mut bad = 0usize;
+         let m_real = real_of::<T>(m);
+ 
+         let gramian = |i: usize, j: usize| {
+@@ -295,6 +300,12 @@ impl<T: Scalar> GramianLdlt<T> {
+             } else {
+                 sigma2 = div(mu1 * nu1 + mu2 * nu2, denom);
+             }
++            let h = gramian(k, k).real();
++            let ok = |s: Real<T>| s > <Real<T> as num_traits::Zero>::zero() && s <= h * real_of::<T>(2);
++            if !ok(sigma2.real()) {
++                bad += 1;
++                if bad_rule == "clamp" { sigma2 = T::from_real(h * <Real<T> as Float>::epsilon()); }
++            }
+             ldlt[at(k, k)] = sigma2;
+ 
+             let (c1, c2) = (div(mu1.conj(), sigma2), div(mu2.conj(), sigma2));
+@@ -308,6 +319,11 @@ impl<T: Scalar> GramianLdlt<T> {
+             }
+         }
+ 
++        LASTBAD.store(bad, std::sync::atomic::Ordering::Relaxed);
++        if bad > 0 && (bad_rule == "diag" || bad_rule == "one") {
++            refill(ldlt, n * n, T::zero_impl());
++            for i in 0..n { ldlt[at(i, i)] = if bad_rule == "one" { one } else { gramian(i, i) }; }
++        }
+         for (i, inverse) in inverse_diagonal.iter_mut().enumerate() {
+             let d = ldlt[at(i, i)];
+             if d != T::zero_impl() {
+@@ -347,6 +363,15 @@ impl<T: Scalar> GramianLdlt<T> {
+     }
+ }
+ 
++pub(crate) static LASTBAD: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
++
++fn widen<T: Scalar>(z: T) -> num_complex::Complex<f64> {
++    num_complex::Complex::new(<f64 as NumCast>::from(z.real()).unwrap(), <f64 as NumCast>::from(z.imag()).unwrap())
++}
++fn narrow<T: Scalar>(z: num_complex::Complex<f64>) -> T {
++    T::from_re_im(<Real<T> as NumCast>::from(z.re).unwrap(), <Real<T> as NumCast>::from(z.im).unwrap())
++}
++
+ /// The path that produced the weights.
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+ pub(crate) enum WeightsPath {
+@@ -471,8 +496,14 @@ impl<T: Scalar> WeightsWorkspace<T> {
+         eps: Real<T>,
+         max_iterations: usize,
+     ) -> Result<WeightsPath, Error> {
++        let t = std::time::Instant::now();
+         let iteration = self.conjugate_gradient(roots, rhs, eps, max_iterations);
+-        if iteration.converged {
++        let show = !crate::proto::opt("SHOW").is_empty();
++        if show { println!("  cg {} its {:.1} ms conv {}", iteration.iterations, t.elapsed().as_secs_f64()*1e3, iteration.converged); }
++        if !crate::proto::opt("FORCE").is_empty() {
++            for _ in 0..3 { let t = std::time::Instant::now(); let _ = self.dense_solve(roots, rhs)?; println!("  dense alone {:.1} ms", t.elapsed().as_secs_f64()*1e3); }
++        }
++        if iteration.converged && crate::proto::opt("FORCE").is_empty() {
+             return Ok(WeightsPath::ConjugateGradient {
+                 iterations: iteration.iterations,
+             });
+@@ -531,11 +562,28 @@ impl<T: Scalar> WeightsWorkspace<T> {
+         max_iterations: usize,
+     ) -> IterationOutcome {
+         let vandermonde = Vandermonde::new(rhs.len(), roots);
+-        self.gramian.factorize(rhs.len(), roots);
+-        let preconditioner = &self.gramian;
++        let t0 = std::time::Instant::now();
++        let mode = crate::proto::opt("LDLT");
++        let mut wide = GramianLdlt::<num_complex::Complex<f64>>::empty();
++        if mode.starts_with('6') {
++            let z: Vec<_> = roots.iter().map(|&z| widen(z)).collect();
++            wide.factorize(rhs.len(), &z);
++            self.gramian.n = wide.n;
++            self.gramian.ldlt = wide.ldlt.iter().map(|&z| narrow(z)).collect();
++            self.gramian.inverse_diagonal = wide.inverse_diagonal.iter().map(|&z| narrow(z)).collect();
++        } else { self.gramian.factorize(rhs.len(), roots); }
++        if !crate::proto::opt("SHOW").is_empty() {
++            println!("  ldlt n {} bad {} {:.1} us", roots.len(), LASTBAD.load(std::sync::atomic::Ordering::Relaxed), t0.elapsed().as_secs_f64()*1e6);
++        }
++        let gramian = &self.gramian;
++        let preconditioner = |x: &mut [T]| if mode == "65" {
++            let mut y: Vec<_> = x.iter().map(|&z| widen(z)).collect();
++            wide.solve_in_place(&mut y);
++            for (x, y) in x.iter_mut().zip(y) { *x = narrow(y); }
++        } else { gramian.solve_in_place(x) };
+         cgls(
+             &vandermonde,
+-            |x| preconditioner.solve_in_place(x),
++            preconditioner,
+             rhs,
+             eps,
+             max_iterations,
+@@ -747,6 +795,15 @@ fn dense_solve_in<T: Scalar>(
+         }
+     }
+ 
++    let scaling = !crate::proto::opt("SCALE").is_empty();
++    let mut col_scale: Vec<Real<T>> = Vec::new();
++    if scaling {
++        for column in qr.chunks_exact_mut(m) {
++            let big = Float::max(column[0].abs(), column[m - 1].abs());
++            for x in column.iter_mut() { *x = x.div_real(big); }
++            col_scale.push(big);
++        }
++    }
+     // V P = Q R
+     let block_size = householder::recommended_block_size::<T>(m, n);
+     refill(q_coeff, block_size * size, zero);
+@@ -837,6 +894,7 @@ fn dense_solve_in<T: Scalar>(
+     for (j, &yj) in y.iter().enumerate() {
+         weights[perm[j]] = yj;
+     }
++    for (w, &c) in weights.iter_mut().zip(&col_scale) { *w = w.div_real(c); }
+     Ok(rank)
+ }
+ 
+@@ -1618,6 +1676,15 @@ mod tests {
+             weights: oracle_cgls_weights,
+         };
+ 
++        if !crate::proto::opt("PROBE").is_empty() {
++            let mut w = WeightsWorkspace::<T>::new();
++            let it = w.conjugate_gradient(&roots, &rhs, eps, max_iterations);
++            let r = relative_residual(&roots64, &to_c64(w.weights()), &rhs64);
++            let rank = w.dense_solve(&roots, &rhs).unwrap();
++            let rd = relative_residual(&roots64, &to_c64(w.weights()), &rhs64);
++            println!("PROBE {name} cond {:?} oracle conv {oracle_converged} it {oracle_iterations} | conv {} it {} bad {} res {r:.2e} | dense rank {rank}/{} res {rd:.2e}", fixtures::real(&diagnostics["condition_number"]).map(|c| format!("{c:.0e}")), it.converged, it.iterations, LASTBAD.load(std::sync::atomic::Ordering::Relaxed), roots.len());
++            return;
++        }
+         iteration_agrees_with_the_oracle(
+             &name,
+             &roots,
+@@ -1697,6 +1764,59 @@ mod tests {
+     }
+ 
+     /// Compares the port with every fixture of the weights solve.
++    // Throwaway (88): residual of the iteration against the dense solve, by iteration count.
++    fn size_guard(_: usize) -> bool { false }
++    fn probe_quality<T: TestScalar>(eps: f64) {
++        let mut state = 12345u64;
++        let mut u = || { state ^= state << 13; state ^= state >> 7; state ^= state << 17; (state >> 11) as f64 / (1u64 << 53) as f64 };
++        for trial in 0..1500 {
++            let n = [4usize, 8, 12, 20, 30][trial % 5];
++            let m = [200usize, 1000, 5000][(trial / 5) % 3];
++            if size_guard(trial) {}
++            let gap = 10f64.powf(-6.0 * u());
++            let decay = 10f64.powf(-4.0 * u());
++            let mut z: Vec<C64> = Vec::new();
++            while z.len() < n {
++                let c = C64::from_polar((-decay * u()).exp(), 6.283 * u());
++                z.push(c);
++                if u() < 0.3 && z.len() < n { z.push(c * C64::new(1.0 - gap * u(), gap * u())); }
++            }
++            let roots: Vec<T> = z.iter().map(|z| T::from_parts(z.re, z.im)).collect();
++            let w: Vec<C64> = (0..n).map(|_| C64::new(u() - 0.5, u() - 0.5)).collect();
++            let b = fitted_values(m, &to_c64(&roots), &w);
++            let size = b.iter().map(|b| b.norm()).fold(0.0, f64::max);
++            let rhs: Vec<T> = b.iter().map(|b| T::from_parts(b.re + eps * size * (u() - 0.5), b.im + eps * size * (u() - 0.5))).collect();
++            let (r64, b64) = (to_c64(&roots), to_c64(&rhs));
++            let mut ws = WeightsWorkspace::<T>::new();
++            let it = ws.conjugate_gradient(&roots, &rhs, <Real<T> as NumCast>::from(eps).unwrap(), 150);
++            let bad = LASTBAD.load(std::sync::atomic::Ordering::Relaxed);
++            let r = relative_residual(&r64, &to_c64(ws.weights()), &b64);
++            let rank = match ws.dense_solve(&roots, &rhs) { Ok(r) => r, Err(_) => { let f = |x: Real<T>| <f64 as NumCast>::from(x).unwrap(); let (mx, tiny) = ws.dense.r.iter().fold((0.0f64, f64::MAX), |(a, b), x| { let v = f(x.abs()); (a.max(v), if v > 0.0 { b.min(v) } else { b }) }); let nf = ws.dense.r.iter().filter(|x| !x.is_finite()).count(); let dup = (0..n).flat_map(|i| (0..i).map(move |j| (i, j))).filter(|&(i, j)| roots[i] == roots[j]).count(); println!("DENSE_ERR n {n} m {m} it {} conv {} res {r:.1e} | R max {mx:.1e} min nonzero {tiny:.1e} nonfinite {nf} equal roots {dup}", it.iterations, it.converged); continue } };
++            let d = relative_residual(&r64, &to_c64(ws.weights()), &b64);
++            println!("Q {} {n} {m} {} {} {bad} {rank} {r:e} {d:e}", T::TAG, it.converged, it.iterations);
++        }
++    }
++    #[test]
++    fn probe88_quality_c32() { probe_quality::<num_complex::Complex<f32>>(1e-4); }
++    #[test]
++    fn probe88_quality_c64() { probe_quality::<C64>(1e-8); }
++    #[test]
++    fn probe88_time() {
++        fn go<T: TestScalar>() { for n in [5usize, 10, 22, 50, 100, 200] { for m in [4096usize, 65536] {
++            let roots: Vec<T> = (0..n).map(|j| { let z = C64::from_polar(1.0 - 1.0 / m as f64, 6.283 * j as f64 / n as f64); T::from_parts(z.re, z.im) }).collect();
++            let rhs: Vec<T> = (0..m).map(|k| T::from_parts((k as f64 * 0.37).sin(), (k as f64 * k as f64 * 0.01).cos())).collect();
++            let mut ws = WeightsWorkspace::<T>::new();
++            let zero = <Real<T> as num_traits::Zero>::zero();
++            let (mut i, mut d) = (f64::MAX, f64::MAX);
++            for _ in 0..4 {
++                let t = std::time::Instant::now(); ws.conjugate_gradient(&roots, &rhs, zero, 10); i = i.min(t.elapsed().as_secs_f64() / 10.5);
++                let t = std::time::Instant::now(); ws.dense_solve(&roots, &rhs).unwrap(); d = d.min(t.elapsed().as_secs_f64());
++            }
++            println!("TIME {} n {n} m {m}: iteration {:.3} ms, dense {:.3} ms = {:.1} iterations", T::TAG, i * 1e3, d * 1e3, d / i);
++        } } }
++        go::<num_complex::Complex<f32>>(); go::<C64>();
++    }
++
+     fn compare_with_every_fixture(perturbed_trials: usize) {
+         let Some(manifest) = fixtures::manifest() else {
+             return;
