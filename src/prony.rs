@@ -325,6 +325,24 @@ impl<T: Scalar> PronyRoots<T> {
                 }
             }
         }
+        if crate::diag::audited::<T>("spectral") {
+            // [DEBUG-86] the inner products of the spectral matrix.
+            use crate::diag;
+            let mut worst = 0.0f64;
+            for j in 0..nterms {
+                for i in 0..nterms {
+                    let exact = diag::dot(
+                        basis.col(i).iter().copied().take(nc - 1),
+                        basis.col(j).iter().copied().skip(1),
+                    );
+                    worst = worst.max((diag::w(spectral[at(i, j)]) - exact).norm());
+                    if diag::wide("spectral") {
+                        spectral[at(i, j)] = diag::n(exact);
+                    }
+                }
+            }
+            diag::record("spectral", nc - 1, worst);
+        }
         // nu: the adjoint of the last row of the basis.
         nu.clear();
         nu.extend((0..nterms).map(|j| basis[(nc - 1, j)].conj()));
@@ -373,6 +391,33 @@ impl<T: Scalar> PronyRoots<T> {
             let im = if conjugate { -z.im } else { z.im };
             <ComplexOf<T> as Field>::from_re_im(z.re, im)
         }));
+        if crate::diag::audited::<T>("basis") {
+            // [DEBUG-86] the lengths of the basis vectors.
+            use crate::diag;
+            let worst = (0..nterms)
+                .map(|j| (basis.col(j).iter().map(|&x| diag::w(x).norm_sqr()).sum::<f64>() - 1.0).abs())
+                .fold(0.0, f64::max);
+            diag::record("basis", nc, worst);
+        }
+        if crate::diag::wide("round_roots") {
+            // [DEBUG-86] the roots of a fit in double precision, rounded.
+            for z in roots.iter_mut() {
+                let w = crate::diag::w(*z);
+                let round = |x: f64| x as f32 as f64;
+                *z = crate::diag::n(crate::diag::C64::new(round(w.re), round(w.im)));
+            }
+        }
+        if crate::diag::r(Real::<T>::epsilon()) > 1e-10 && crate::diag::wide("roots") {
+            // [DEBUG-86] spectral matrix and eigenvalues in double precision,
+            // from the same basis; the roots are rounded.
+            use crate::diag;
+            let wide: Vec<diag::C64> =
+                (0..nterms).flat_map(|j| basis.col(j).iter().map(|&x| diag::w(x))).collect();
+            let mut exact = PronyRoots::<diag::C64>::new();
+            exact.compute(MatRef::from_column_major_slice(&wide, nc, nterms), scratch)?;
+            roots.clear();
+            roots.extend(exact.roots().iter().map(|&z| diag::n::<ComplexOf<T>>(z)));
+        }
         Ok(())
     }
 
@@ -522,7 +567,13 @@ pub(crate) fn exponential_sum<T: Scalar>(
             sum_weights.extend([w, w.conj()]);
         } else {
             // -log(z) / delta
-            let a = Complex::new(-Float::ln(z.abs()) / delta, -z.arg() / delta);
+            let mut a = Complex::new(-Float::ln(z.abs()) / delta, -z.arg() / delta);
+            if crate::diag::wide("exponent") {
+                // [DEBUG-86] the logarithm of the rounded root in double precision.
+                let (z, h) = (crate::diag::w(z), crate::diag::r(delta));
+                let to = |x: f64| <Real<T> as num_traits::NumCast>::from(x).unwrap();
+                a = Complex::new(to(-z.norm().ln() / h), to(-z.arg() / h));
+            }
             exponents.push(a);
             // The oracle leaves the weights as they are for `x0 = 0`, unless
             // it splits a root.

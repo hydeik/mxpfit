@@ -211,6 +211,8 @@ pub(crate) struct HankelOperator<T: Scalar> {
     /// Spectrum of the first column of the circulant matrix, scaled by
     /// `1 / n`.
     spectrum: Vec<Complex<Real<T>>>,
+    /// [DEBUG-86] the same operator in double precision.
+    wide: Option<Box<HankelOperator<crate::diag::C64>>>,
 }
 
 impl<T: Scalar> fmt::Debug for HankelOperator<T> {
@@ -240,6 +242,7 @@ impl<T: Scalar> HankelOperator<T> {
             fft_scratch_len: fft.scratch_len(),
             fft,
             spectrum: vec![complex_zero::<T>(); <T::Fft as FftPair<T>>::spectrum_len(n)],
+            wide: None,
         };
         let mut buffer = MemBuffer::new(operator.set_coeffs_scratch());
         operator.set_coeffs(coeffs, MemStack::new(&mut buffer));
@@ -264,6 +267,10 @@ impl<T: Scalar> HankelOperator<T> {
     /// When `coeffs.len() != rows + cols - 1`.
     pub(crate) fn set_coeffs(&mut self, coeffs: &[T], stack: &mut MemStack) {
         assert_eq!(coeffs.len(), self.rows + self.cols - 1);
+        if crate::diag::audited::<T>("fft") {
+            let wide: Vec<_> = coeffs.iter().map(|&x| crate::diag::w(x)).collect();
+            self.wide = Some(Box::new(HankelOperator::new(self.rows, self.cols, &wide)));
+        }
         let n = self.n;
         let (mut work, stack) = stack.make_with(n, |_| zero::<T>());
         let (mut scratch, _) = stack.make_with(self.fft_scratch_len, |_| complex_zero::<T>());
@@ -351,6 +358,29 @@ impl<T: Scalar> HankelOperator<T> {
                     out[(i, j)] = conj_if(w);
                 }
             }
+        }
+        if let Some(wide) = &self.wide {
+            // [DEBUG-86]
+            use crate::diag;
+            let x: Vec<_> = (0..nin).map(|i| diag::w(rhs[(i, 0)])).collect();
+            let mut y = vec![diag::C64::new(0.0, 0.0); nout];
+            let mut buffer = MemBuffer::new(wide.product_scratch());
+            wide.product(
+                MatMut::from_column_major_slice_mut(&mut y, nout, 1),
+                MatRef::from_column_major_slice(&x, nin, 1),
+                transpose,
+                conj,
+                MemStack::new(&mut buffer),
+            );
+            let (mut error, mut size) = (0.0f64, 0.0f64);
+            for (i, &y) in y.iter().enumerate() {
+                error += (diag::w(out[(i, 0)]) - y).norm_sqr();
+                size += y.norm_sqr();
+                if diag::wide("fft") {
+                    out[(i, 0)] = diag::n(y);
+                }
+            }
+            diag::record("fft", nout, (error / size).sqrt());
         }
         if let Ok(level) = std::env::var("DIAG_NOISE") {
             // [DEBUG-79] white noise of the relative size `level` on the

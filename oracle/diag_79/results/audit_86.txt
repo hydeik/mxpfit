@@ -1,0 +1,413 @@
+# seeds, master (diag_79)
+[SUM-86] cg_norm 262144 calls 7 median 1.46e-4 max 2.81e-4
+[SUM-86] fft 131072 calls 23 median 1.32e-5 max 2.08e-3
+[SUM-86] fft 131073 calls 22 median 1.54e-5 max 1.84e-3
+[SUM-86] forward 262144 calls 7 median 1.03e-5 max 3.98e-4
+[SUM-86] gs 131072 calls 22 median 1.01e-7 max 2.19e-7
+[SUM-86] gs 131073 calls 22 median 1.25e-7 max 2.58e-7
+[SUM-86] horner 262144 calls 8 median 6.20e-5 max 1.68e-4
+[SUM-86] norm 131072 calls 45 median 7.25e-5 max 1.59e-4
+[SUM-86] norm 131073 calls 44 median 7.88e-5 max 1.92e-4
+[SUM-86] spectral 131072 calls 1 median 1.81e-6 max 1.81e-6
+[SUM-86] start 131073 calls 1 median 2.16e-5 max 2.16e-5
+seed default: Ok terms 22 Iterative { iterations: 6 } max_err 1.451e-4 1290 ms
+[SUM-86] dense_qhb 262144 calls 1 median 1.54e-5 max 1.54e-5
+[SUM-86] dense_qr 262144 calls 20 median 1.62e-5 max 1.15e-4
+[SUM-86] fft 131072 calls 22 median 1.00e-5 max 2.44e-3
+[SUM-86] fft 131073 calls 21 median 7.79e-6 max 1.38e-3
+[SUM-86] forward 262144 calls 100 median NaN max NaN
+[SUM-86] gs 131072 calls 21 median 8.92e-8 max 1.81e-7
+[SUM-86] gs 131073 calls 21 median 1.03e-7 max 2.39e-7
+[SUM-86] horner 262144 calls 101 median 0.00e0 max 5.62e-7
+[SUM-86] norm 131072 calls 43 median 7.83e-5 max 3.30e-4
+[SUM-86] norm 131073 calls 42 median 8.00e-5 max 1.07e-3
+[SUM-86] powers 262144 calls 1 median 2.23e16 max 2.23e16
+[SUM-86] spectral 131072 calls 1 median 1.08e-5 max 1.08e-5
+[SUM-86] start 131073 calls 1 median 1.50e-5 max 1.50e-5
+seed 7: Err(NoConvergence { stage: Weights }) 3086 ms
+[SUM-86] cg_norm 262144 calls 110 median 1.91e-5 max 5.57e-4
+[SUM-86] dense_qhb 262144 calls 1 median 2.14e-6 max 2.14e-6
+[SUM-86] dense_qr 262144 calls 22 median 4.36e-6 max 3.48e-5
+[SUM-86] fft 131072 calls 23 median 9.63e-6 max 4.69e-3
+[SUM-86] fft 131073 calls 22 median 1.47e-5 max 2.80e-3
+[SUM-86] forward 262144 calls 110 median 1.42e-5 max 4.96e-5
+[SUM-86] gs 131072 calls 22 median 1.14e-7 max 2.29e-7
+[SUM-86] gs 131073 calls 22 median 9.34e-8 max 3.38e-7
+[SUM-86] horner 262144 calls 111 median 6.39e-5 max 2.82e-4
+[SUM-86] norm 131072 calls 45 median 7.65e-5 max 1.65e-4
+[SUM-86] norm 131073 calls 44 median 6.41e-5 max 2.40e-4
+[SUM-86] powers 262144 calls 1 median 2.43e1 max 2.43e1
+[SUM-86] spectral 131072 calls 1 median 1.25e-6 max 1.25e-6
+[SUM-86] start 131073 calls 1 median 1.84e-5 max 1.84e-5
+seed 16: Ok terms 22 Dense { rank: 6 } max_err 9.997e-1 3481 ms
+[SUM-86] dense_qhb 1048576 calls 1 median NaN max NaN
+[SUM-86] dense_qr 1048576 calls 24 median NaN max NaN
+[SUM-86] fft 524288 calls 25 median 1.27e-5 max 2.02e-3
+[SUM-86] fft 524289 calls 24 median 1.52e-5 max 2.43e-3
+[SUM-86] gs 524288 calls 25 median 1.86e-7 max 8.42e-7
+[SUM-86] gs 524289 calls 24 median 1.70e-7 max 4.51e-7
+[SUM-86] horner 1048576 calls 1 median 1.77e-7 max 1.77e-7
+[SUM-86] norm 524288 calls 50 median 6.01e-4 max 2.48e-3
+[SUM-86] norm 524289 calls 48 median 7.57e-4 max 2.84e-3
+[SUM-86] powers 1048576 calls 1 median inf max inf
+[SUM-86] spectral 524288 calls 1 median 2.23e-5 max 2.23e-5
+[SUM-86] start 524289 calls 1 median 1.51e-4 max 1.51e-4
+seed default: Err(NoConvergence { stage: Weights }) 3009 ms
+[SUM-86] dense_qhb 1048576 calls 1 median NaN max NaN
+[SUM-86] dense_qr 1048576 calls 24 median NaN max NaN
+[SUM-86] fft 524288 calls 25 median 1.63e-5 max 2.13e-3
+[SUM-86] fft 524289 calls 24 median 1.37e-5 max 9.53e-4
+[SUM-86] gs 524288 calls 25 median 1.73e-7 max 1.90e-6
+[SUM-86] gs 524289 calls 25 median 1.92e-7 max 7.58e-7
+[SUM-86] horner 1048576 calls 1 median 1.90e-7 max 1.90e-7
+[SUM-86] norm 524288 calls 50 median 6.27e-4 max 1.53e-3
+[SUM-86] norm 524289 calls 49 median 6.70e-4 max 4.05e-3
+[SUM-86] powers 1048576 calls 1 median inf max inf
+[SUM-86] spectral 524288 calls 1 median 6.46e-5 max 6.46e-5
+[SUM-86] start 524289 calls 1 median 1.28e-4 max 1.28e-4
+seed 7: Err(NoConvergence { stage: Weights }) 2931 ms
+[SUM-86] dense_qhb 1048576 calls 1 median NaN max NaN
+[SUM-86] dense_qr 1048576 calls 22 median NaN max NaN
+[SUM-86] fft 524288 calls 23 median 1.11e-5 max 1.97e-3
+[SUM-86] fft 524289 calls 22 median 6.37e-6 max 8.29e-4
+[SUM-86] gs 524288 calls 23 median 2.41e-7 max 4.87e-7
+[SUM-86] gs 524289 calls 22 median 1.71e-7 max 5.77e-7
+[SUM-86] horner 1048576 calls 1 median 2.14e-7 max 2.14e-7
+[SUM-86] norm 524288 calls 46 median 4.84e-4 max 3.97e-3
+[SUM-86] norm 524289 calls 44 median 7.77e-4 max 8.03e-3
+[SUM-86] powers 1048576 calls 1 median inf max inf
+[SUM-86] spectral 524288 calls 1 median 5.29e-5 max 5.29e-5
+[SUM-86] start 524289 calls 1 median 1.37e-4 max 1.37e-4
+seed 16: Err(NoConvergence { stage: Weights }) 3041 ms
+# master (audit_86)
+[SUM-86] cg_norm 65536 calls 2 median 2.48e-4 max 2.48e-4
+[SUM-86] fft 32768 calls 20 median 1.17e-5 max 3.56e-3
+[SUM-86] fft 32769 calls 19 median 7.70e-6 max 1.61e-3
+[SUM-86] forward 65536 calls 3 median 1.63e-7 max 1.13e-6
+[SUM-86] gs 32768 calls 19 median 5.10e-8 max 1.48e-7
+[SUM-86] gs 32769 calls 19 median 5.45e-8 max 1.23e-7
+[SUM-86] horner 65536 calls 3 median 1.09e-6 max 1.52e-6
+[SUM-86] norm 32768 calls 39 median 7.52e-6 max 3.58e-5
+[SUM-86] norm 32769 calls 38 median 7.54e-6 max 2.28e-5
+[SUM-86] spectral 32768 calls 1 median 3.23e-7 max 3.23e-7
+[SUM-86] start 32769 calls 1 median 3.91e-6 max 3.91e-6
+RESULT fast f32 sinc 1e-4 65536 0 ok 18 3.044e-5 Some((19, Iterative { iterations: 1 }))
+[SUM-86] cg_norm 262144 calls 7 median 1.46e-4 max 2.81e-4
+[SUM-86] fft 131072 calls 23 median 1.32e-5 max 2.08e-3
+[SUM-86] fft 131073 calls 22 median 1.54e-5 max 1.84e-3
+[SUM-86] forward 262144 calls 7 median 1.03e-5 max 3.98e-4
+[SUM-86] gs 131072 calls 22 median 1.01e-7 max 2.19e-7
+[SUM-86] gs 131073 calls 22 median 1.25e-7 max 2.58e-7
+[SUM-86] horner 262144 calls 8 median 6.20e-5 max 1.68e-4
+[SUM-86] norm 131072 calls 45 median 7.25e-5 max 1.59e-4
+[SUM-86] norm 131073 calls 44 median 7.88e-5 max 1.92e-4
+[SUM-86] spectral 131072 calls 1 median 1.81e-6 max 1.81e-6
+[SUM-86] start 131073 calls 1 median 2.16e-5 max 2.16e-5
+RESULT fast f32 sinc 1e-4 262144 0 ok 22 1.451e-4 Some((22, Iterative { iterations: 6 }))
+[SUM-86] dense_qhb 1048576 calls 1 median NaN max NaN
+[SUM-86] dense_qr 1048576 calls 24 median NaN max NaN
+[SUM-86] fft 524288 calls 25 median 1.27e-5 max 2.02e-3
+[SUM-86] fft 524289 calls 24 median 1.52e-5 max 2.43e-3
+[SUM-86] gs 524288 calls 25 median 1.86e-7 max 8.42e-7
+[SUM-86] gs 524289 calls 24 median 1.70e-7 max 4.51e-7
+[SUM-86] horner 1048576 calls 1 median 1.77e-7 max 1.77e-7
+[SUM-86] norm 524288 calls 50 median 6.01e-4 max 2.48e-3
+[SUM-86] norm 524289 calls 48 median 7.57e-4 max 2.84e-3
+[SUM-86] powers 1048576 calls 1 median inf max inf
+[SUM-86] spectral 524288 calls 1 median 2.23e-5 max 2.23e-5
+[SUM-86] start 524289 calls 1 median 1.51e-4 max 1.51e-4
+RESULT fast f32 sinc 1e-4 1048576 0 err 0 nan NoConvergence { stage: Weights }
+[SUM-86] cg_norm 65536 calls 4 median 1.24e-5 max 1.36e-5
+[SUM-86] fft 32768 calls 9 median 3.45e-6 max 9.19e-3
+[SUM-86] fft 32769 calls 8 median 1.22e-5 max 1.42e-2
+[SUM-86] forward 65536 calls 5 median 2.54e-5 max 1.14e-4
+[SUM-86] gs 32768 calls 9 median 3.87e-8 max 6.97e-7
+[SUM-86] gs 32769 calls 8 median 3.63e-8 max 1.57e-7
+[SUM-86] horner 65536 calls 5 median 1.86e-7 max 8.36e-7
+[SUM-86] norm 32768 calls 18 median 1.62e-5 max 7.49e-5
+[SUM-86] norm 32769 calls 16 median 3.20e-5 max 1.43e-4
+[SUM-86] spectral 32768 calls 1 median 7.51e-7 max 7.51e-7
+[SUM-86] start 32769 calls 1 median 3.91e-6 max 3.91e-6
+RESULT fast f32 gauss 1e-5 65536 0 ok 7 4.804e-4 Some((8, Iterative { iterations: 3 }))
+[SUM-86] cg_norm 262144 calls 3 median 3.57e-4 max 2.07e-3
+[SUM-86] fft 131072 calls 9 median 3.57e-6 max 8.68e-3
+[SUM-86] fft 131073 calls 8 median 1.13e-5 max 3.72e-3
+[SUM-86] forward 262144 calls 3 median 1.96e-5 max 2.56e-5
+[SUM-86] gs 131072 calls 8 median 9.20e-8 max 5.77e-7
+[SUM-86] gs 131073 calls 9 median 6.25e-8 max 1.11e-6
+[SUM-86] horner 262144 calls 4 median 1.59e-5 max 1.72e-5
+[SUM-86] norm 131072 calls 17 median 6.25e-5 max 2.20e-4
+[SUM-86] norm 131073 calls 17 median 6.58e-5 max 2.52e-4
+[SUM-86] spectral 131072 calls 1 median 3.99e-6 max 3.99e-6
+[SUM-86] start 131073 calls 1 median 2.16e-5 max 2.16e-5
+RESULT fast f32 gauss 1e-5 262144 0 ok 8 3.715e-1 Some((8, Iterative { iterations: 2 }))
+[SUM-86] dense_qhb 1048576 calls 1 median NaN max NaN
+[SUM-86] dense_qr 1048576 calls 8 median NaN max NaN
+[SUM-86] fft 524288 calls 9 median 2.73e-6 max 3.98e-3
+[SUM-86] fft 524289 calls 8 median 1.26e-5 max 3.87e-3
+[SUM-86] gs 524288 calls 10 median 3.13e-7 max 8.28e-6
+[SUM-86] gs 524289 calls 8 median 1.98e-7 max 6.14e-7
+[SUM-86] horner 1048576 calls 1 median 9.78e-23 max 9.78e-23
+[SUM-86] norm 524288 calls 19 median 3.22e-4 max 1.97e-3
+[SUM-86] norm 524289 calls 16 median 2.92e-4 max 3.61e-4
+[SUM-86] powers 1048576 calls 1 median inf max inf
+[SUM-86] spectral 524288 calls 1 median 1.96e-5 max 1.96e-5
+[SUM-86] start 524289 calls 1 median 1.51e-4 max 1.51e-4
+RESULT fast f32 gauss 1e-5 1048576 0 err 0 nan NoConvergence { stage: Weights }
+[SUM-86] cg_norm 65536 calls 2 median 5.68e-6 max 5.68e-6
+[SUM-86] fft 32768 calls 10 median 9.15e-6 max 2.06e-5
+[SUM-86] fft 32769 calls 9 median 5.51e-6 max 1.04e-5
+[SUM-86] forward 65536 calls 2 median 7.27e-5 max 7.27e-5
+[SUM-86] gs 32768 calls 9 median 6.39e-8 max 3.15e-7
+[SUM-86] gs 32769 calls 9 median 1.57e-8 max 3.58e-7
+[SUM-86] horner 65536 calls 3 median 1.21e-6 max 3.77e-6
+[SUM-86] norm 32768 calls 19 median 3.64e-6 max 1.01e-5
+[SUM-86] norm 32769 calls 18 median 2.79e-6 max 9.56e-5
+[SUM-86] spectral 32768 calls 1 median 1.00e-5 max 1.00e-5
+[SUM-86] start 32769 calls 1 median 3.91e-6 max 3.91e-6
+RESULT fast f32 noisy 1e-5 65536 0 ok 5 9.054e-1 Some((10, Iterative { iterations: 1 }))
+[SUM-86] cg_norm 65536 calls 2 median 4.13e-6 max 4.13e-6
+[SUM-86] fft 32768 calls 10 median 3.83e-6 max 1.59e-5
+[SUM-86] fft 32769 calls 9 median 3.89e-6 max 1.37e-5
+[SUM-86] forward 65536 calls 2 median 6.72e-5 max 6.72e-5
+[SUM-86] gs 32768 calls 9 median 9.67e-8 max 3.57e-7
+[SUM-86] gs 32769 calls 9 median 2.86e-8 max 3.46e-7
+[SUM-86] horner 65536 calls 3 median 1.39e-6 max 7.65e-6
+[SUM-86] norm 32768 calls 19 median 2.39e-6 max 9.87e-6
+[SUM-86] norm 32769 calls 18 median 3.65e-6 max 4.85e-5
+[SUM-86] spectral 32768 calls 1 median 9.91e-6 max 9.91e-6
+[SUM-86] start 32769 calls 1 median 3.91e-6 max 3.91e-6
+RESULT fast f32 noisy 1e-5 65536 1 ok 5 8.815e-1 Some((10, Iterative { iterations: 1 }))
+[SUM-86] cg_norm 65536 calls 2 median 2.85e-6 max 2.85e-6
+[SUM-86] fft 32768 calls 10 median 3.97e-6 max 1.18e-5
+[SUM-86] fft 32769 calls 9 median 3.90e-6 max 1.44e-5
+[SUM-86] forward 65536 calls 2 median 1.09e-4 max 1.09e-4
+[SUM-86] gs 32768 calls 9 median 4.09e-8 max 2.25e-7
+[SUM-86] gs 32769 calls 9 median 1.51e-8 max 1.88e-7
+[SUM-86] horner 65536 calls 3 median 2.38e-6 max 3.75e-6
+[SUM-86] norm 32768 calls 19 median 2.09e-6 max 7.06e-6
+[SUM-86] norm 32769 calls 18 median 2.69e-6 max 3.13e-5
+[SUM-86] spectral 32768 calls 1 median 1.29e-5 max 1.29e-5
+[SUM-86] start 32769 calls 1 median 3.91e-6 max 3.91e-6
+RESULT fast f32 noisy 1e-5 65536 2 ok 5 4.204e-1 Some((10, Iterative { iterations: 1 }))
+[SUM-86] cg_norm 65536 calls 2 median 1.21e-5 max 1.21e-5
+[SUM-86] fft 32768 calls 10 median 4.74e-6 max 2.70e-5
+[SUM-86] fft 32769 calls 9 median 6.08e-6 max 1.38e-5
+[SUM-86] forward 65536 calls 2 median 3.38e-4 max 3.38e-4
+[SUM-86] gs 32768 calls 9 median 3.72e-8 max 1.38e-7
+[SUM-86] gs 32769 calls 9 median 1.01e-8 max 4.70e-7
+[SUM-86] horner 65536 calls 3 median 1.12e-6 max 3.06e-5
+[SUM-86] norm 32768 calls 19 median 1.52e-6 max 6.26e-6
+[SUM-86] norm 32769 calls 18 median 4.23e-6 max 7.29e-5
+[SUM-86] spectral 32768 calls 1 median 1.04e-5 max 1.04e-5
+[SUM-86] start 32769 calls 1 median 3.91e-6 max 3.91e-6
+RESULT fast f32 noisy 1e-5 65536 3 ok 5 9.044e-1 Some((10, Iterative { iterations: 1 }))
+[SUM-86] dense_qhb 262144 calls 1 median NaN max NaN
+[SUM-86] dense_qr 262144 calls 5 median 2.21e-7 max NaN
+[SUM-86] fft 131072 calls 10 median 9.27e-6 max 2.78e-5
+[SUM-86] fft 131073 calls 9 median 9.48e-6 max 1.86e-5
+[SUM-86] gs 131072 calls 9 median 1.15e-7 max 9.42e-7
+[SUM-86] gs 131073 calls 9 median 7.94e-8 max 1.11e-6
+[SUM-86] horner 262144 calls 1 median 1.76e-5 max 1.76e-5
+[SUM-86] norm 131072 calls 19 median 2.54e-5 max 1.95e-4
+[SUM-86] norm 131073 calls 18 median 2.74e-5 max 3.91e-4
+[SUM-86] powers 262144 calls 1 median inf max inf
+[SUM-86] spectral 131072 calls 1 median 5.37e-5 max 5.37e-5
+[SUM-86] start 131073 calls 1 median 2.16e-5 max 2.16e-5
+RESULT fast f32 noisy 1e-5 262144 0 err 0 nan NoConvergence { stage: Weights }
+[SUM-86] dense_qhb 262144 calls 1 median NaN max NaN
+[SUM-86] dense_qr 262144 calls 5 median 2.95e-7 max NaN
+[SUM-86] fft 131072 calls 10 median 5.99e-6 max 1.48e-5
+[SUM-86] fft 131073 calls 9 median 5.98e-6 max 1.45e-5
+[SUM-86] gs 131072 calls 9 median 2.95e-7 max 6.13e-7
+[SUM-86] gs 131073 calls 9 median 2.18e-8 max 6.54e-7
+[SUM-86] horner 262144 calls 1 median 8.47e-7 max 8.47e-7
+[SUM-86] norm 131072 calls 19 median 2.19e-5 max 2.64e-4
+[SUM-86] norm 131073 calls 18 median 2.91e-5 max 3.62e-4
+[SUM-86] powers 262144 calls 1 median inf max inf
+[SUM-86] spectral 131072 calls 1 median 5.68e-5 max 5.68e-5
+[SUM-86] start 131073 calls 1 median 2.16e-5 max 2.16e-5
+RESULT fast f32 noisy 1e-5 262144 1 err 0 nan NoConvergence { stage: Weights }
+[SUM-86] dense_qhb 262144 calls 1 median 1.34e-8 max 1.34e-8
+[SUM-86] dense_qr 262144 calls 5 median 5.04e-8 max 1.41e-7
+[SUM-86] fft 131072 calls 10 median 9.23e-6 max 2.06e-5
+[SUM-86] fft 131073 calls 9 median 8.51e-6 max 2.49e-5
+[SUM-86] forward 262144 calls 100 median NaN max NaN
+[SUM-86] gs 131072 calls 9 median 1.55e-7 max 6.62e-7
+[SUM-86] gs 131073 calls 9 median 9.15e-8 max 5.92e-7
+[SUM-86] horner 262144 calls 101 median 0.00e0 max 5.36e-5
+[SUM-86] norm 131072 calls 19 median 1.77e-5 max 1.54e-4
+[SUM-86] norm 131073 calls 18 median 2.66e-5 max 3.50e-4
+[SUM-86] powers 262144 calls 1 median 6.62e29 max 6.62e29
+[SUM-86] spectral 131072 calls 1 median 2.71e-5 max 2.71e-5
+[SUM-86] start 131073 calls 1 median 2.16e-5 max 2.16e-5
+RESULT fast f32 noisy 1e-5 262144 2 err 0 nan NoConvergence { stage: Weights }
+[SUM-86] dense_qhb 262144 calls 1 median 1.01e-5 max 1.01e-5
+[SUM-86] dense_qr 262144 calls 5 median 6.86e-8 max 2.50e-7
+[SUM-86] fft 131072 calls 10 median 2.98e-6 max 1.31e-5
+[SUM-86] fft 131073 calls 9 median 3.11e-6 max 2.03e-5
+[SUM-86] forward 262144 calls 100 median NaN max NaN
+[SUM-86] gs 131072 calls 9 median 1.05e-7 max 6.99e-7
+[SUM-86] gs 131073 calls 9 median 2.77e-7 max 1.17e-6
+[SUM-86] horner 262144 calls 101 median 0.00e0 max 3.98e-7
+[SUM-86] norm 131072 calls 19 median 2.41e-5 max 1.96e-4
+[SUM-86] norm 131073 calls 18 median 2.52e-5 max 3.49e-4
+[SUM-86] powers 262144 calls 1 median 1.93e21 max 1.93e21
+[SUM-86] spectral 131072 calls 1 median 3.61e-5 max 3.61e-5
+[SUM-86] start 131073 calls 1 median 2.16e-5 max 2.16e-5
+RESULT fast f32 noisy 1e-5 262144 3 ok 5 1.000e0 Some((10, Dense { rank: 3 }))
+[SUM-86] dense_qhb 1048576 calls 1 median NaN max NaN
+[SUM-86] dense_qr 1048576 calls 5 median NaN max NaN
+[SUM-86] fft 524288 calls 10 median 8.28e-7 max 6.17e-6
+[SUM-86] fft 524289 calls 9 median 3.33e-6 max 1.37e-5
+[SUM-86] gs 524288 calls 13 median 6.38e-7 max 1.41e-6
+[SUM-86] gs 524289 calls 9 median 5.07e-7 max 9.50e-6
+[SUM-86] horner 1048576 calls 1 median 1.37e-6 max 1.37e-6
+[SUM-86] norm 524288 calls 23 median 2.21e-4 max 1.15e-3
+[SUM-86] norm 524289 calls 18 median 2.20e-4 max 1.95e-3
+[SUM-86] powers 1048576 calls 1 median inf max inf
+[SUM-86] spectral 524288 calls 1 median 2.54e-4 max 2.54e-4
+[SUM-86] start 524289 calls 1 median 1.51e-4 max 1.51e-4
+RESULT fast f32 noisy 1e-5 1048576 0 err 0 nan NoConvergence { stage: Weights }
+[SUM-86] dense_qhb 1048576 calls 1 median NaN max NaN
+[SUM-86] dense_qr 1048576 calls 5 median NaN max NaN
+[SUM-86] fft 524288 calls 10 median 3.41e-7 max 5.49e-6
+[SUM-86] fft 524289 calls 9 median 5.36e-6 max 2.38e-5
+[SUM-86] gs 524288 calls 13 median 6.17e-7 max 1.28e-6
+[SUM-86] gs 524289 calls 9 median 5.51e-7 max 6.54e-6
+[SUM-86] horner 1048576 calls 1 median 1.42e-8 max 1.42e-8
+[SUM-86] norm 524288 calls 23 median 1.98e-4 max 1.63e-3
+[SUM-86] norm 524289 calls 18 median 2.61e-4 max 1.74e-3
+[SUM-86] powers 1048576 calls 1 median inf max inf
+[SUM-86] spectral 524288 calls 1 median 2.10e-4 max 2.10e-4
+[SUM-86] start 524289 calls 1 median 1.51e-4 max 1.51e-4
+RESULT fast f32 noisy 1e-5 1048576 1 err 0 nan NoConvergence { stage: Weights }
+[SUM-86] dense_qhb 1048576 calls 1 median NaN max NaN
+[SUM-86] dense_qr 1048576 calls 5 median NaN max NaN
+[SUM-86] fft 524288 calls 10 median 3.77e-7 max 1.19e-5
+[SUM-86] fft 524289 calls 9 median 4.73e-6 max 1.23e-5
+[SUM-86] gs 524288 calls 12 median 3.88e-7 max 9.65e-7
+[SUM-86] gs 524289 calls 10 median 1.02e-6 max 2.06e-5
+[SUM-86] horner 1048576 calls 1 median 2.13e-8 max 2.13e-8
+[SUM-86] norm 524288 calls 22 median 1.99e-4 max 9.60e-4
+[SUM-86] norm 524289 calls 19 median 1.90e-4 max 2.00e-3
+[SUM-86] powers 1048576 calls 1 median inf max inf
+[SUM-86] spectral 524288 calls 1 median 1.69e-4 max 1.69e-4
+[SUM-86] start 524289 calls 1 median 1.51e-4 max 1.51e-4
+RESULT fast f32 noisy 1e-5 1048576 2 err 0 nan NoConvergence { stage: Weights }
+[SUM-86] dense_qhb 1048576 calls 1 median NaN max NaN
+[SUM-86] dense_qr 1048576 calls 5 median NaN max NaN
+[SUM-86] fft 524288 calls 10 median 1.99e-6 max 9.97e-6
+[SUM-86] fft 524289 calls 9 median 2.24e-6 max 1.39e-5
+[SUM-86] gs 524288 calls 13 median 5.61e-7 max 1.21e-6
+[SUM-86] gs 524289 calls 9 median 3.60e-7 max 6.23e-6
+[SUM-86] horner 1048576 calls 1 median 6.51e-8 max 6.51e-8
+[SUM-86] norm 524288 calls 23 median 1.82e-4 max 1.54e-3
+[SUM-86] norm 524289 calls 18 median 2.93e-4 max 2.23e-3
+[SUM-86] powers 1048576 calls 1 median inf max inf
+[SUM-86] spectral 524288 calls 1 median 2.29e-4 max 2.29e-4
+[SUM-86] start 524289 calls 1 median 1.51e-4 max 1.51e-4
+RESULT fast f32 noisy 1e-5 1048576 3 err 0 nan NoConvergence { stage: Weights }
+# median/max per sum, further variants
+## 01 ABC sinc 18
+   basis:1.5e-07/1.5e-07 cg_norm:3.8e-04/3.8e-04 fft:1.5e-05/1.9e-03 forward:3.4e-07/3.4e-07 gs:1.0e-07/2.3e-07 horner:6.1e-05/1.3e-04 norm:7.1e-05/1.8e-04 spectral:1.6e-06/1.6e-06 start:2.2e-05/2.2e-05
+## 02 ABC gauss 18
+   basis:1.3e-07/1.3e-07 cg_norm:7.7e-05/7.7e-05 fft:7.5e-06/9.5e-03 forward:1.2e-03/1.2e-03 gs:6.9e-08/2.9e-07 horner:5.1e-07/1.8e-06 norm:6.4e-05/2.1e-04 spectral:3.6e-06/3.6e-06 start:2.2e-05/2.2e-05
+## 03 ABC noisy 18
+   basis:4.3e-07/4.8e-07 cg_norm:4.3e-04/5.9e-04 fft:8.0e-06/3.3e-05 forward:2.9e-03/4.6e-03 gs:1.1e-07/8.4e-07 horner:1.7e-04/6.8e-04 norm:2.6e-05/3.6e-04 spectral:2.1e-05/4.6e-05 start:2.2e-05/2.2e-05
+## 04 ABC sinc 20
+   basis:1.4e-07/1.4e-07 cg_norm:3.7e-04/3.7e-04 fft:1.4e-05/2.3e-03 forward:2.4e-07/2.4e-07 gs:1.6e-07/5.9e-07 horner:8.3e-05/1.6e-04 norm:6.8e-04/2.8e-03 spectral:1.4e-05/1.4e-05 start:1.5e-04/1.5e-04
+## 05 ABC noisy 20
+   basis:4.7e-06/9.7e-06 cg_norm:7.2e-04/3.0e-03 fft:4.7e-06/1.9e-05 forward:4.8e-03/2.4e-02 gs:2.1e-07/1.5e-05 horner:1.5e-04/2.5e-03 norm:1.9e-04/1.6e-03 spectral:1.1e-04/2.2e-04 start:1.5e-04/1.5e-04
+## 06 ABC dense sinc 18
+   basis:1.5e-07/1.5e-07 cg_norm:3.8e-04/3.8e-04 dense_qhb:5.0e-06/5.0e-06 dense_qr:1.2e-05/9.3e-05 fft:1.5e-05/1.9e-03 forward:3.4e-07/3.4e-07 gs:1.0e-07/2.3e-07 horner:6.1e-05/1.3e-04 norm:7.1e-05/1.8e-04 powers:1.3e-05/1.3e-05 spectral:1.6e-06/1.6e-06 start:2.2e-05/2.2e-05
+## 07 ABC dense gauss 18
+   basis:1.3e-07/1.3e-07 cg_norm:7.7e-05/7.7e-05 dense_qhb:1.3e-05/1.3e-05 dense_qr:8.1e-06/1.5e-05 fft:7.5e-06/9.5e-03 forward:1.2e-03/1.2e-03 gs:6.9e-08/2.9e-07 horner:5.1e-07/1.8e-06 norm:6.4e-05/2.1e-04 powers:2.6e-06/2.6e-06 spectral:3.6e-06/3.6e-06 start:2.2e-05/2.2e-05
+## 08 ABC dense noisy 18
+   basis:4.3e-07/4.8e-07 cg_norm:4.3e-04/5.9e-04 dense_qhb:5.1e-07/1.4e-06 dense_qr:1.2e-07/2.4e-07 fft:8.0e-06/3.3e-05 forward:2.9e-03/4.6e-03 gs:1.1e-07/8.4e-07 horner:1.7e-04/6.8e-04 norm:2.6e-05/3.6e-04 powers:3.2e-03/4.5e-03 spectral:2.1e-05/4.6e-05 start:2.2e-05/2.2e-05
+## 10 c32 master gauss
+   basis:8.1e-05/8.1e-05 cg_norm:1.9e-04/3.3e-04 fft:9.8e-06/1.2e-02 forward:2.4e-05/6.4e-05 gs:2.4e-07/1.2e-06 horner:5.3e-07/5.0e-06 norm:6.1e-05/1.9e-04 spectral:8.3e-06/8.3e-06 start:1.5e-06/1.5e-06
+## 10 c32 master noisy
+   basis:3.5e-04/5.1e-04 cg_norm:1.2e-03/1.6e-03 fft:7.6e-06/3.3e-05 forward:2.9e-06/3.4e-06 gs:3.8e-07/1.9e-06 horner:2.6e-07/1.5e-04 norm:4.9e-06/5.1e-04 spectral:2.4e-06/2.8e-06 start:1.5e-06/1.5e-06 dense_qhb:1.9e-08/1.9e-08 dense_qr:1.2e-07/1.6e-07 powers:1.7e+20/1.7e+20
+## 10 c32 master sinc
+   basis:7.2e-05/7.2e-05 cg_norm:1.4e-04/3.6e-04 fft:7.8e-06/1.3e-03 forward:8.7e-06/1.9e-05 gs:2.2e-07/3.6e-07 horner:2.1e-06/4.0e-06 norm:3.2e-05/1.1e-04 spectral:5.9e-06/5.9e-06 start:1.5e-06/1.5e-06
+## 11 c32 ABC gauss
+   basis:1.2e-07/1.2e-07 cg_norm:7.1e-05/7.1e-05 fft:1.0e-05/1.1e-02 forward:6.0e-04/6.0e-04 gs:2.7e-07/1.1e-06 horner:3.0e-07/9.9e-07 norm:5.9e-05/1.9e-04 spectral:9.0e-06/9.0e-06 start:1.5e-06/1.5e-06
+## 11 c32 ABC noisy
+   basis:1.2e-06/1.6e-06 cg_norm:5.0e-04/5.7e-04 fft:7.2e-06/3.0e-05 forward:2.5e-05/3.7e-05 gs:1.7e-07/1.7e-06 horner:7.5e-06/1.5e-05 norm:3.1e-06/5.8e-04 spectral:2.6e-06/2.9e-06 start:1.5e-06/1.5e-06
+## 11 c32 ABC sinc
+   basis:1.9e-07/1.9e-07 cg_norm:3.1e-04/3.1e-04 fft:7.9e-06/1.3e-03 forward:1.8e-07/1.8e-07 gs:2.0e-07/5.4e-07 horner:6.9e-07/8.4e-07 norm:3.2e-05/1.0e-04 spectral:5.8e-06/5.8e-06 start:1.5e-06/1.5e-06
+## 20 plain f32 sinc 4096
+   basis:1.2e-06/1.2e-06 dense_qhb:2.3e-07/2.3e-07 dense_qr:2.0e-07/3.6e-07 powers:1.3e-06/1.3e-06 spectral:1.3e-07/1.3e-07
+## 21 plain f64 sinc 4096
+## 22 plain f32 noisy 4096
+   basis:4.9e-07/6.4e-07 dense_qhb:8.7e-08/1.3e-07 dense_qr:7.5e-08/2.1e-07 powers:2.7e-05/3.8e-05 spectral:1.1e-07/1.7e-07
+## 23 plain f32 noisy L64 18
+   basis:2.7e-07/2.7e-07 dense_qhb:2.0e-09/2.0e-09 dense_qr:1.1e-07/2.0e-07 powers:6.4e-07/6.4e-07 spectral:8.8e-07/8.8e-07
+## 23 plain f32 sinc L64 18
+   basis:4.4e-07/4.4e-07 dense_qhb:4.0e-07/4.0e-07 dense_qr:1.2e-07/3.7e-07 powers:1.5e-07/1.5e-07 spectral:8.3e-05/8.3e-05
+## 23 plain f64 noisy L64 18
+## 23 plain f64 sinc L64 18
+## 24 plain spectral64 noisy L64 18
+   basis:2.7e-07/2.7e-07 dense_qhb:1.8e-09/1.8e-09 dense_qr:2.1e-07/3.4e-07 powers:5.2e-07/5.2e-07 spectral:8.8e-07/8.8e-07
+## 24 plain spectral64 sinc L64 18
+   basis:4.4e-07/4.4e-07 dense_qhb:3.3e-07/3.3e-07 dense_qr:5.7e-08/1.1e-07 powers:3.3e-07/3.3e-07 spectral:8.3e-05/8.3e-05
+## 30 restart L8 noisy master
+   basis:1.2e-04/1.8e-04 cg_norm:3.1e-04/8.6e-04 fft:9.2e-07/1.1e-04 forward:1.1e-05/2.1e-05 gs:1.4e-07/1.7e-06 horner:3.4e-07/7.0e-06 left_sum:6.3e-08/1.2e-07 norm:2.7e-05/1.5e-04 spectral:7.4e-07/9.6e-07 start:2.9e-05/1.8e-04
+## 31 restart L8 noisy ABC
+   basis:3.6e-07/5.5e-07 cg_norm:4.5e-04/5.3e-04 fft:1.0e-06/1.5e-04 forward:2.7e-03/3.6e-03 gs:1.5e-07/1.2e-06 horner:1.2e-06/8.4e-05 left_sum:6.3e-08/7.9e-08 norm:2.4e-05/1.9e-04 spectral:8.5e-07/1.3e-06 start:2.9e-05/2.2e-04
+## 32 restart L8 noisy f64
+## 40 f64 gauss 18
+## 40 f64 noisy 18
+## 40 f64 sinc 18
+## 41 f64 rounded roots gauss 18
+## 41 f64 rounded roots noisy 18
+## 41 f64 rounded roots sinc 18
+# errors of the fits, further variants
+## 1 gauss 1e-4 a:sums | err 7.4e-04 2.8e-03 2.5e-03 1.0e-03 7.6e-04 | Some((7, Iterative { iterations: 0 }))
+## 1 gauss 1e-4 b:sums+exponent | err 7.4e-04 2.8e-03 2.5e-03 1.0e-03 7.6e-04 | Some((7, Iterative { iterations: 0 }))
+## 1 gauss 1e-4 c:sums+weights | err 4.7e-04 2.7e-03 2.5e-03 1.5e-03 7.6e-04 | Some((7, Iterative { iterations: 1 }))
+## 1 gauss 1e-4 d:sums+exponent+weights | err 4.7e-04 2.7e-03 2.5e-03 1.5e-03 7.6e-04 | Some((7, Iterative { iterations: 1 }))
+## 1 gauss 1e-4 e:sums+roots+exponent | err 4.6e-04 4.0e-04 4.1e-04 2.6e-04 5.7e-04 | Some((7, Iterative { iterations: 0 }))
+## 1 gauss 1e-4 f:sums+roots+exponent+weights | err 5.4e-04 1.9e-04 4.5e-04 2.6e-04 3.7e-04 | Some((7, Iterative { iterations: 1 }))
+## 1 gauss 1e-4 g:f64 | err 2.6e-04 2.2e-04 2.1e-04 2.1e-04 2.2e-04 | Some((7, Iterative { iterations: 0 }))
+## 1 gauss 1e-4 h:ABC+exponent | err 1.8e-03 3.1e-03 1.1e-03 3.6e-03 1.5e-03 | Some((7, Iterative { iterations: 0 }))
+## 1 gauss 1e-5 a:sums | err 2.9e-03 1.3e-03 1.4e-03 4.6e-04 3.1e-04 | Some((8, Iterative { iterations: 1 }))
+## 1 gauss 1e-5 b:sums+exponent | err 2.9e-03 1.3e-03 1.4e-03 4.6e-04 3.1e-04 | Some((8, Iterative { iterations: 1 }))
+## 1 gauss 1e-5 c:sums+weights | err 2.9e-03 1.3e-03 1.4e-03 4.4e-04 3.2e-04 | Some((8, Iterative { iterations: 1 }))
+## 1 gauss 1e-5 d:sums+exponent+weights | err 2.9e-03 1.3e-03 1.4e-03 4.4e-04 3.1e-04 | Some((8, Iterative { iterations: 1 }))
+## 1 gauss 1e-5 e:sums+roots+exponent | err 2.5e-04 3.9e-05 4.2e-04 2.5e-04 7.6e-05 | Some((8, Iterative { iterations: 1 }))
+## 1 gauss 1e-5 f:sums+roots+exponent+weights | err 2.4e-04 2.3e-05 4.4e-04 2.8e-04 7.3e-05 | Some((8, Iterative { iterations: 1 }))
+## 1 gauss 1e-5 g:f64 | err 4.1e-05 4.0e-06 1.5e-05 1.3e-05 3.6e-05 | Some((8, Iterative { iterations: 0 }))
+## 1 gauss 1e-5 h:ABC+exponent | err 1.9e-03 2.3e-03 2.0e-03 1.4e-04 3.2e-04 | Some((8, Iterative { iterations: 1 }))
+## 1 noisy 1e-5 a:sums | err 3.7e-02 2.2e-02 8.0e-03 8.0e-03 2.1e-02 2.8e-02 2.1e-02 5.5e-02 2.1e-02 1.2e-02 9.2e-03 3.2e-02 1.8e-02 3.6e-02 3.7e-02 1.7e-02 2.2e-02 1.5e-02 3.9e-02 2.8e-02 | Some((10, Iterative { iterations: 1 }))
+## 1 noisy 1e-5 b:sums+exponent | err 3.7e-02 2.4e-02 9.1e-03 1.0e-02 1.2e-02 2.7e-02 1.3e-02 4.9e-02 2.3e-02 1.3e-02 9.1e-03 3.0e-02 1.8e-02 3.1e-02 3.2e-02 1.7e-02 2.0e-02 1.5e-02 3.1e-02 2.9e-02 | Some((10, Iterative { iterations: 1 }))
+## 1 noisy 1e-5 c:sums+weights | err 3.7e-02 2.2e-02 8.8e-03 8.7e-03 2.2e-02 2.8e-02 2.2e-02 5.3e-02 2.2e-02 1.2e-02 9.5e-03 3.1e-02 1.6e-02 3.7e-02 3.8e-02 1.6e-02 2.1e-02 1.5e-02 4.1e-02 2.8e-02 | Some((10, Iterative { iterations: 0 }))
+## 1 noisy 1e-5 d:sums+exponent+weights | err 3.7e-02 2.4e-02 8.8e-03 8.7e-03 1.2e-02 2.7e-02 1.2e-02 4.8e-02 2.2e-02 1.2e-02 9.5e-03 2.9e-02 1.6e-02 3.1e-02 3.1e-02 1.6e-02 1.9e-02 1.5e-02 3.0e-02 3.0e-02 | Some((10, Iterative { iterations: 0 }))
+## 1 noisy 1e-5 e:sums+roots+exponent | err 3.6e-02 2.0e-02 2.7e-02 1.0e-02 1.2e-02 2.9e-02 1.4e-02 2.8e-02 1.3e-02 1.8e-02 1.1e-02 2.5e-02 1.4e-02 3.2e-02 1.5e-02 1.1e-02 2.3e-02 1.6e-02 2.5e-02 3.3e-02 | Some((10, Iterative { iterations: 1 }))
+## 1 noisy 1e-5 f:sums+roots+exponent+weights | err 3.5e-02 2.1e-02 2.6e-02 9.0e-03 1.1e-02 2.9e-02 1.4e-02 2.8e-02 1.2e-02 1.7e-02 1.0e-02 2.4e-02 1.4e-02 3.2e-02 1.6e-02 9.9e-03 2.3e-02 1.6e-02 2.5e-02 3.3e-02 | Some((10, Iterative { iterations: 0 }))
+## 1 noisy 1e-5 g:f64 | err 4.7e-03 4.8e-03 4.7e-03 4.7e-03 4.7e-03 4.7e-03 4.7e-03 4.7e-03 4.7e-03 4.7e-03 4.7e-03 4.7e-03 4.7e-03 4.7e-03 4.8e-03 4.7e-03 4.7e-03 4.7e-03 4.7e-03 4.7e-03 | Some((10, Iterative { iterations: 0 }))
+## 1 noisy 1e-5 h:ABC+exponent | err 4.8e-02 3.0e-02 2.6e-02 2.2e-02 2.0e-02 2.5e-02 2.5e-02 1.2e-02 2.6e-02 1.6e-02 2.7e-02 9.9e-03 3.1e-02 2.1e-02 3.6e-02 2.1e-02 4.5e-02 4.4e-02 1.6e-02 1.4e-02 | Some((10, Iterative { iterations: 1 }))
+## 2 gauss18 ABC | err 1.9e-03 2.3e-03 2.0e-03 2.7e-04 3.2e-04 | Some((8, Iterative { iterations: 1 }))
+## 2 gauss18 ABCdense | err 4.7e-03 2.3e-03 2.0e-03 1.5e-03 1.3e-03 | Some((8, Dense { rank: 8 }))
+## 2 gauss18 master | err 1.6e-02 2.8e-01 1.0e-01 8.4e-02 3.7e-01 | Some((8, Iterative { iterations: 4 }))
+## 2 noisy18 ABC | err 5.4e-02 4.2e-02 2.7e-02 1.4e-02 | Some((10, Iterative { iterations: 1 }))
+## 2 noisy18 ABCdense | err 5.1e-02 4.3e-02 2.9e-02 1.4e-02 | Some((10, Dense { rank: 5 }))
+## 2 noisy18 master | err inf inf inf 1.0e+00 | NoConvergence { stage: Weights }
+## 3 L8 noisy ABC | err 7.3e-02 8.7e-02 1.1e-01 9.0e-02 | Some((8, Iterative { iterations: 1 }))
+## 3 L8 noisy ABCdense | err 7.3e-02 8.6e-02 1.1e-01 8.9e-02 | Some((8, Dense { rank: 5 }))
+## 3 L8 noisy f64 | err 1.3e-01 1.3e-01 1.3e-01 1.3e-01 | Some((8, Iterative { iterations: 0 }))
+## 3 L8 noisy master | err 6.1e-01 1.0e+00 1.0e+00 1.0e+00 | Some((8, Iterative { iterations: 1 }))
+## 4 c32 noisy ABC | err 1.3e-01 3.3e-02 4.5e-02 2.9e-02 | Some((10, Iterative { iterations: 1 }))
+## 4 c32 noisy ABCdense | err 1.3e-01 3.3e-02 4.5e-02 2.9e-02 | Some((10, Dense { rank: 5 }))
+## 4 c32 noisy master | err 9.9e-01 9.9e-01 9.9e-01 1.0e+00 | Some((10, Iterative { iterations: 1 }))
+## 5 plain L64 noisy f32 | err 1.1e+00 1.1e+00 | plain
+## 5 plain L64 noisy roots | err 1.1e+00 1.1e+00 | plain
+## 5 plain L64 noisy roots+exponent | err 1.1e+00 1.1e+00 | plain
+## 5 plain L64 noisy spectral | err 1.1e+00 1.1e+00 | plain
+## 5 plain L64 noisy z:f64 | err 1.3e-02 1.3e-02 | plain
+## 5 plain L64 sinc f32 | err 4.6e-02 4.6e-02 | plain
+## 5 plain L64 sinc roots | err 4.7e-02 4.7e-02 | plain
+## 5 plain L64 sinc roots+exponent | err 4.7e-02 4.7e-02 | plain
+## 5 plain L64 sinc spectral | err 4.7e-02 4.7e-02 | plain
+## 5 plain L64 sinc z:f64 | err 1.2e-02 1.2e-02 | plain

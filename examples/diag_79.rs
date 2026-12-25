@@ -48,6 +48,7 @@ macro_rules! run {
             let t = Instant::now();
             let fit = solver.fit(&samples, grid, $eps as $t);
             let ms = t.elapsed().as_millis();
+            mxpfit::diag_report();
             match fit {
                 Ok(sum) => {
                     let sum = sum.as_ref();

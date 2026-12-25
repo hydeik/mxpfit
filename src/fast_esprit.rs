@@ -642,6 +642,17 @@ impl<T: Scalar> FastEsprit<T> {
             for (i, u) in self.left_start.iter_mut().enumerate() {
                 *u = (0..p.ncols()).fold(T::zero_impl(), |sum, j| sum + p[(i, j)]);
             }
+            if crate::diag::audited::<T>("left_sum") {
+                // [DEBUG-86]
+                use crate::diag;
+                let (mut error, mut size) = (0.0f64, 0.0f64);
+                for (i, u) in self.left_start.iter().enumerate() {
+                    let exact: diag::C64 = (0..p.ncols()).map(|j| diag::w(p[(i, j)])).sum();
+                    error = error.max((diag::w(*u) - exact).norm());
+                    size = size.max(exact.norm());
+                }
+                diag::record("left_sum", p.ncols(), error / size);
+            }
             let restarted = self.left_start.iter().all(|x| x.is_finite())
                 && normalize(&mut self.left_start)
                 && {
@@ -1215,6 +1226,7 @@ fn normalize<T: Scalar>(v: &mut [T]) -> bool {
         *x = x.div_real(largest);
         norm2 += x.abs2();
     }
+    let norm2 = crate::diag::squares("start", v, norm2);
     let scale = Real::<T>::one() / Float::sqrt(norm2);
     for x in v.iter_mut() {
         *x = x.mul_real(scale);

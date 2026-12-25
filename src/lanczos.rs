@@ -321,7 +321,8 @@ fn norm<T: Scalar>(v: &[T]) -> Real<T> {
         });
         return <Real<T> as num_traits::NumCast>::from(sum.sqrt()).unwrap();
     }
-    Float::sqrt(v.iter().fold(Real::<T>::zero(), |sum, &x| sum + x.abs2()))
+    let sum = v.iter().fold(Real::<T>::zero(), |sum, &x| sum + x.abs2());
+    Float::sqrt(crate::diag::squares("norm", v, sum))
 }
 
 /// Scales `v`, which has the norm `norm`, to norm one, unless it is zero.
@@ -397,6 +398,20 @@ fn gram_schmidt_pass<T: Scalar>(v: &mut [T], basis: MatRef<'_, T>, tmp: &mut [T]
         Par::Seq,
     );
     zero_upper();
+    if crate::diag::audited::<T>("gs") {
+        // [DEBUG-86] the coefficients B^H v.
+        use crate::diag;
+        let norm = diag::sum2(v).sqrt();
+        let mut worst = 0.0f64;
+        for (j, c) in tmp.iter_mut().enumerate() {
+            let exact = diag::dot(basis.col(j).iter().copied(), v.iter().copied());
+            worst = worst.max((diag::w(*c) - exact).norm() / norm);
+            if diag::wide("gs") {
+                *c = diag::n(exact);
+            }
+        }
+        diag::record("gs", v.len(), worst);
+    }
     matmul(
         ColMut::from_slice_mut(v).as_mat_mut(),
         Accum::Add,

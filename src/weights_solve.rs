@@ -33,6 +33,7 @@ use faer::linalg::qr::col_pivoting::factor as col_piv_qr;
 use faer::linalg::qr::no_pivoting::factor as householder;
 use faer::linalg::svd::{self, ComputeSvdVectors};
 use faer::matrix_free::{BiLinOp, LinOp};
+use faer::reborrow::ReborrowMut;
 use faer::{ColMut, ColRef, Conj, MatMut, MatRef, Par};
 use num_traits::{Float, NumCast};
 
@@ -153,7 +154,25 @@ impl<T: Scalar> LinOp<T> for Vandermonde<'_, T> {
     }
 
     fn apply(&self, out: MatMut<'_, T>, rhs: MatRef<'_, T>, _par: Par, stack: &mut MemStack) {
-        self.forward(out, rhs, false, stack);
+        let mut out = out;
+        self.forward(out.rb_mut(), rhs, false, stack);
+        if crate::diag::audited::<T>("forward") {
+            // [DEBUG-86] V x with the running powers in double precision.
+            use crate::diag;
+            let z: Vec<_> = self.roots.iter().map(|&z| diag::w(z)).collect();
+            let mut t: Vec<_> = (0..z.len()).map(|j| diag::w(rhs[(j, 0)])).collect();
+            let (mut error, mut size) = (0.0f64, 0.0f64);
+            for i in 0..self.rows {
+                let exact: diag::C64 = t.iter().sum();
+                error = error.max((diag::w(out[(i, 0)]) - exact).norm());
+                size = size.max(exact.norm());
+                if diag::wide("forward") {
+                    out[(i, 0)] = diag::n(exact);
+                }
+                t.iter_mut().zip(&z).for_each(|(t, z)| *t *= z);
+            }
+            diag::record("forward", self.rows, error / size);
+        }
     }
 
     fn conj_apply(&self, out: MatMut<'_, T>, rhs: MatRef<'_, T>, _par: Par, stack: &mut MemStack) {
@@ -183,7 +202,28 @@ impl<T: Scalar> BiLinOp<T> for Vandermonde<'_, T> {
         _par: Par,
         _stack: &mut MemStack,
     ) {
-        self.backward(out, rhs, true);
+        let mut out = out;
+        self.backward(out.rb_mut(), rhs, true);
+        if crate::diag::audited::<T>("horner") {
+            // [DEBUG-86] V^H y by Horner's rule in double precision.
+            use crate::diag;
+            let y: Vec<_> = (0..self.rows).map(|i| diag::w(rhs[(i, 0)])).collect();
+            let norm = y.iter().map(|y| y.norm_sqr()).sum::<f64>().sqrt();
+            let mut worst = 0.0f64;
+            for (j, &z) in self.roots.iter().enumerate() {
+                let z = diag::w(z).conj();
+                let (mut s, mut column2) = (diag::C64::new(0.0, 0.0), 0.0f64);
+                for y in y.iter().rev() {
+                    s = s * z + y;
+                    column2 = column2 * z.norm_sqr() + 1.0;
+                }
+                worst = worst.max((diag::w(out[(j, 0)]) - s).norm() / (norm * column2.sqrt()));
+                if diag::wide("horner") {
+                    out[(j, 0)] = diag::n(s);
+                }
+            }
+            diag::record("horner", self.rows, worst);
+        }
     }
 }
 
@@ -501,7 +541,17 @@ impl<T: Scalar> WeightsWorkspace<T> {
                 iteration.converged
             );
         }
-        if iteration.converged {
+        if crate::diag::r(<Real<T> as Float>::epsilon()) > 1e-10 && crate::diag::wide("weights") {
+            // [DEBUG-86] the whole solve in double precision, from the same
+            // roots; the weights are rounded.
+            let z: Vec<_> = roots.iter().map(|&z| crate::diag::w(z)).collect();
+            let b: Vec<_> = rhs.iter().map(|&b| crate::diag::w(b)).collect();
+            let mut exact = WeightsWorkspace::<crate::diag::C64>::new();
+            let path = exact.solve(&z, &b, 1e-12, max_iterations)?;
+            self.weights = exact.weights.iter().map(|&x| crate::diag::n(x)).collect();
+            return Ok(path);
+        }
+        if iteration.converged && std::env::var_os("DIAG_DENSE").is_none() {
             return Ok(WeightsPath::ConjugateGradient {
                 iterations: iteration.iterations,
             });
@@ -713,7 +763,7 @@ fn cgls<T: Scalar, A: BiLinOp<T>>(
             apply(p, tmp, stack);
             // A scalar of type `T` in the oracle, so the products below are
             // products of two scalars.
-            let alpha = T::from_real(abs_new / squared_norm(tmp));
+            let alpha = T::from_real(abs_new / crate::diag::squares("cg_norm", tmp, squared_norm(tmp)));
             for (xj, &pj) in x.iter_mut().zip(p.iter()) {
                 *xj += alpha * pj;
             }
@@ -865,6 +915,33 @@ fn dense_solve_in<T: Scalar>(
         r.iter().all(|x| x.is_finite()),
         perm
     );
+    if crate::diag::audited::<T>("dense") {
+        // [DEBUG-86] Q is unitary: column j of R has the norm of column
+        // perm[j] of V, and Q^H rhs has that of rhs.
+        use crate::diag;
+        for j in 0..n {
+            let (mut power, mut exact) = (T::one_impl(), 0.0f64);
+            for _ in 0..m {
+                exact += diag::w(power).norm_sqr();
+                power *= roots[perm[j]];
+            }
+            let found = diag::sum2(&r[j * size..(j + 1) * size]);
+            diag::record("dense_qr", m, (found - exact).abs() / exact);
+        }
+        let exact = diag::sum2(rhs);
+        diag::record("dense_qhb", m, (diag::sum2(c) - exact).abs() / exact);
+        // The running powers of the columns against those in double precision.
+        let mut worst = 0.0f64;
+        for &z in roots {
+            let (mut p, mut q, wide) = (T::one_impl(), diag::C64::new(1.0, 0.0), diag::w(z));
+            for _ in 1..m {
+                p *= z;
+                q *= wide;
+                worst = worst.max((diag::w(p) - q).norm());
+            }
+        }
+        diag::record("powers", m, worst);
+    }
     refill(s, size, zero);
     refill(u, size * size, zero);
     refill(w, n * size, zero);

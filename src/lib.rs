@@ -459,3 +459,10 @@ pub use fast_esprit::{FastEsprit, FitInfo, WeightsSolve, fast_esprit};
 pub use num_complex::Complex;
 pub use prony::Grid;
 pub use scalar::{Real, Scalar};
+
+mod diag;
+/// [DEBUG-86] Prints the audit of the sums.
+#[doc(hidden)]
+pub fn diag_report() {
+    diag::report();
+}
