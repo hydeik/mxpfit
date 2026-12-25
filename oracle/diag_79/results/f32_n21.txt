@@ -1,0 +1,60 @@
+[DEBUG-79] ---- f32 N=2^21 eps=0.0001 start=default
+[DEBUG-79] compute: 35946.9 ms, 24 terms
+[DEBUG-79] compute: 35842.6 ms, 24 terms
+[DEBUG-79] compute: 35882.1 ms, 24 terms
+[DEBUG-79] lanczos rank 25, max|q_i.q_i-1| 6.517e-04, max|q_i.q_j| 2.877e-06
+[DEBUG-79]   root outside: (0.998155475, 0.0624656975), |z|-1 = 1.082e-04, |z|^(N-1) = 3.142e+98
+[DEBUG-79]   root outside: (0.998155475, -0.0624656975), |z|-1 = 1.082e-04, |z|^(N-1) = 3.142e+98
+[DEBUG-79]   root outside: (0.998104751, 0.0624617226), |z|-1 = 5.728e-05, |z|^(N-1) = 1.469e+52
+[DEBUG-79]   root outside: (0.998104751, -0.0624617226), |z|-1 = 5.728e-05, |z|^(N-1) = 1.469e+52
+[DEBUG-79]   root outside: (0.998130918, 0.0624626502), |z|-1 = 8.345e-05, |z|^(N-1) = 1.008e+76
+[DEBUG-79]   root outside: (0.998130918, -0.0624626502), |z|-1 = 8.345e-05, |z|^(N-1) = 1.008e+76
+[DEBUG-79]   root outside: (0.998122633, 0.0624666139), |z|-1 = 7.543e-05, |z|^(N-1) = 4.993e+68
+[DEBUG-79]   root outside: (0.998122633, -0.0624666139), |z|-1 = 7.543e-05, |z|^(N-1) = 4.993e+68
+[DEBUG-79] roots: 25 eigenvalues, 8 outside the unit circle (largest |z|-1 1.082e-04), 24 kept, 8 of them outside
+[DEBUG-79] D = 10.1 1.66 1.42 1.06 2.35 2.24 6.4 6.36 20.1 20.1 82 82 439 439 2.06e+05 2.06e+05 nan nan nan nan nan nan nan nan
+[DEBUG-79] D: 0 negative, 8 not finite
+[DEBUG-79] iteration: 120 of at most 120, error estimate nan, NO CONVERGENCE, 34791.6 ms
+[DEBUG-79] dense solve: V finite 0, rank 0 of 24, 207.1 ms
+[DEBUG-79] singular values: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+[SUMMARY-79] f32 N=2^21 eps=0.0001 start=default: terms 24, outside 8 (kept 8, max |z|-1 1.08e-04), qq-1 6.52e-04, iterations 120 NOT-CONVERGED, dense rank 0, weights not finite 0, max error 1.000e+00, relative l2 error 1.000e+00, time 35842.6 ms, replica identical
+[DEBUG-79] ---- f32 N=2^21 eps=0.0001 start=7
+[DEBUG-79] compute: 33507.1 ms, 23 terms
+[DEBUG-79] compute: 33313.8 ms, 23 terms
+[DEBUG-79] compute: 33498.6 ms, 23 terms
+[DEBUG-79] lanczos rank 24, max|q_i.q_i-1| 1.992e-04, max|q_i.q_j| 4.392e-06
+[DEBUG-79]   root outside: (0.998082161, 0.0624586642), |z|-1 = 3.454e-05, |z|^(N-1) = 2.880e+31
+[DEBUG-79]   root outside: (0.998082161, -0.0624586642), |z|-1 = 3.454e-05, |z|^(N-1) = 2.880e+31
+[DEBUG-79]   root outside: (0.998093188, 0.0624687895), |z|-1 = 4.618e-05, |z|^(N-1) = 1.144e+42
+[DEBUG-79]   root outside: (0.998093188, -0.0624687895), |z|-1 = 4.618e-05, |z|^(N-1) = 1.144e+42
+[DEBUG-79]   root outside: (0.998106837, 0.062460348), |z|-1 = 5.928e-05, |z|^(N-1) = 9.661e+53
+[DEBUG-79]   root outside: (0.998106837, -0.062460348), |z|-1 = 5.928e-05, |z|^(N-1) = 9.661e+53
+[DEBUG-79]   root outside: (0.99811542, 0.0624589957), |z|-1 = 6.776e-05, |z|^(N-1) = 5.124e+61
+[DEBUG-79]   root outside: (0.99811542, -0.0624589957), |z|-1 = 6.776e-05, |z|^(N-1) = 5.124e+61
+[DEBUG-79] roots: 24 eigenvalues, 8 outside the unit circle (largest |z|-1 6.776e-05), 23 kept, 8 of them outside
+[DEBUG-79] D = 10.5 2.66 1.42 2.41 2.19 5.79 5.71 17.3 17.2 62.7 62.6 311 311 5.84e+03 5.84e+03 inf nan nan nan nan nan nan nan
+[DEBUG-79] D: 0 negative, 8 not finite
+[DEBUG-79] iteration: 115 of at most 115, error estimate nan, NO CONVERGENCE, 32251.2 ms
+[DEBUG-79] dense solve: V finite 0, rank 0 of 23, 188.3 ms
+[DEBUG-79] singular values: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+[SUMMARY-79] f32 N=2^21 eps=0.0001 start=7: terms 23, outside 8 (kept 8, max |z|-1 6.78e-05), qq-1 1.99e-04, iterations 115 NOT-CONVERGED, dense rank 0, weights not finite 0, max error 1.000e+00, relative l2 error 1.000e+00, time 33313.8 ms, replica identical
+[DEBUG-79] ---- f32 N=2^21 eps=0.0001 start=16
+[DEBUG-79] compute: 41596.9 ms, 26 terms
+[DEBUG-79] compute: 41526.2 ms, 26 terms
+[DEBUG-79] compute: 41571.9 ms, 26 terms
+[DEBUG-79] lanczos rank 26, max|q_i.q_i-1| 2.003e-04, max|q_i.q_j| 2.666e-06
+[DEBUG-79]   root outside: (0.998132706, 0.0624661557), |z|-1 = 8.546e-05, |z|^(N-1) = 6.732e+77
+[DEBUG-79]   root outside: (0.998132706, -0.0624661557), |z|-1 = 8.546e-05, |z|^(N-1) = 6.732e+77
+[DEBUG-79]   root outside: (0.998111367, 0.0624599978), |z|-1 = 6.377e-05, |z|^(N-1) = 1.209e+58
+[DEBUG-79]   root outside: (0.998111367, -0.0624599978), |z|-1 = 6.377e-05, |z|^(N-1) = 1.209e+58
+[DEBUG-79]   root outside: (0.998088598, 0.0624591969), |z|-1 = 4.100e-05, |z|^(N-1) = 2.193e+37
+[DEBUG-79]   root outside: (0.998088598, -0.0624591969), |z|-1 = 4.100e-05, |z|^(N-1) = 2.193e+37
+[DEBUG-79]   root outside: (0.998091459, 0.0624665245), |z|-1 = 4.431e-05, |z|^(N-1) = 2.283e+40
+[DEBUG-79]   root outside: (0.998091459, -0.0624665245), |z|-1 = 4.431e-05, |z|^(N-1) = 2.283e+40
+[DEBUG-79] roots: 26 eigenvalues, 8 outside the unit circle (largest |z|-1 8.546e-05), 26 kept, 8 of them outside
+[DEBUG-79] D = 1 9.02 2.02 0.988 1.57 1.39 3.41 3.34 9.01 8.98 21.8 21.9 40.4 40.7 149 167 -2.61e+04 -1.58e+04 nan nan nan nan nan nan nan nan
+[DEBUG-79] D: 2 negative, 8 not finite
+[DEBUG-79] iteration: 130 of at most 130, error estimate nan, NO CONVERGENCE, 40341.0 ms
+[DEBUG-79] dense solve: V finite 0, rank 0 of 26, 212.1 ms
+[DEBUG-79] singular values: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+[SUMMARY-79] f32 N=2^21 eps=0.0001 start=16: terms 26, outside 8 (kept 8, max |z|-1 8.55e-05), qq-1 2.00e-04, iterations 130 NOT-CONVERGED, dense rank 0, weights not finite 0, max error 1.000e+00, relative l2 error 1.000e+00, time 41526.2 ms, replica identical

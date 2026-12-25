@@ -1,0 +1,376 @@
+[DEBUG-79] ---- f32 N=2^18 eps=0.0001 start=default
+[DEBUG-79] compute: 157.2 ms, 20 terms
+[DEBUG-79] compute: 156.2 ms, 20 terms
+[DEBUG-79] compute: 159.4 ms, 20 terms
+[DEBUG-79] lanczos rank 21, max|q_i.q_i-1| 7.648e-05, max|q_i.q_j| 7.256e-07
+[DEBUG-79]   root outside: (0.99804759, 0.0624593012), |z|-1 = 7.836e-08, |z|^(N-1) = 1.021e+00
+[DEBUG-79]   root outside: (0.99804759, -0.0624593012), |z|-1 = 7.836e-08, |z|^(N-1) = 1.021e+00
+[DEBUG-79] roots: 21 eigenvalues, 2 outside the unit circle (largest |z|-1 7.836e-08), 20 kept, 2 of them outside
+[DEBUG-79] D = 10 1.68 1.47 1.1 2.45 2.34 6.56 6.51 19.4 19.4 61.1 61.1 202 202 820 800 6.34e+03 5.45e+03 1.99e+05 1.5e+05
+[DEBUG-79] D: 0 negative, 0 not finite
+[DEBUG-79] iteration: 3 of at most 100, error estimate 5.663e-06, converged, 83.4 ms
+[SUMMARY-79] f32 N=2^18 eps=0.0001 start=default: terms 20, outside 2 (kept 2, max |z|-1 7.84e-08), qq-1 7.65e-05, iterations 3 converged, dense rank -1, weights not finite 0, max error 4.828e-05, relative l2 error 4.528e-04, time 156.2 ms, replica identical
+[DEBUG-79] ---- f32 N=2^18 eps=0.0001 start=0
+[DEBUG-79] compute: 144.5 ms, 20 terms
+[DEBUG-79] compute: 143.0 ms, 20 terms
+[DEBUG-79] compute: 141.9 ms, 20 terms
+[DEBUG-79] lanczos rank 21, max|q_i.q_i-1| 1.043e-05, max|q_i.q_j| 1.066e-06
+[DEBUG-79] roots: 21 eigenvalues, 0 outside the unit circle (largest |z|-1 -1.650e-06), 20 kept, 0 of them outside
+[DEBUG-79] D = 10.6 1.86 1.67 1.28 2.86 2.74 7.57 7.52 22 22 66.3 66.3 211 211 804 793 5.48e+03 5.06e+03 1.23e+05 1.1e+05
+[DEBUG-79] D: 0 negative, 0 not finite
+[DEBUG-79] iteration: 2 of at most 100, error estimate 5.430e-05, converged, 69.5 ms
+[SUMMARY-79] f32 N=2^18 eps=0.0001 start=0: terms 20, outside 0 (kept 0, max |z|-1 -1.65e-06), qq-1 1.04e-05, iterations 2 converged, dense rank -1, weights not finite 0, max error 3.163e-05, relative l2 error 2.712e-04, time 141.9 ms, replica identical
+[DEBUG-79] ---- f32 N=2^18 eps=0.0001 start=1
+[DEBUG-79] compute: 201.2 ms, 22 terms
+[DEBUG-79] compute: 200.3 ms, 22 terms
+[DEBUG-79] compute: 203.5 ms, 22 terms
+[DEBUG-79] lanczos rank 22, max|q_i.q_i-1| 2.647e-05, max|q_i.q_j| 8.049e-07
+[DEBUG-79] roots: 22 eigenvalues, 0 outside the unit circle (largest |z|-1 -1.912e-06), 22 kept, 0 of them outside
+[DEBUG-79] D = 1 10.8 2.11 0.978 1.23 1.06 2.1 2.04 5.34 5.31 16.5 16.5 55.3 55.2 191 187 1.03e+03 902 1.24e+04 1.02e+04 1.49e+05 1.45e+05
+[DEBUG-79] D: 0 negative, 0 not finite
+[DEBUG-79] iteration: 5 of at most 110, error estimate 2.283e-05, converged, 126.0 ms
+[SUMMARY-79] f32 N=2^18 eps=0.0001 start=1: terms 22, outside 0 (kept 0, max |z|-1 -1.91e-06), qq-1 2.65e-05, iterations 5 converged, dense rank -1, weights not finite 0, max error 3.090e-05, relative l2 error 2.403e-04, time 200.3 ms, replica identical
+[DEBUG-79] ---- f32 N=2^18 eps=0.0001 start=2
+[DEBUG-79] compute: 157.9 ms, 20 terms
+[DEBUG-79] compute: 155.9 ms, 20 terms
+[DEBUG-79] compute: 156.8 ms, 20 terms
+[DEBUG-79] lanczos rank 21, max|q_i.q_i-1| 1.423e-05, max|q_i.q_j| 5.368e-07
+[DEBUG-79] roots: 21 eigenvalues, 0 outside the unit circle (largest |z|-1 -3.852e-07), 20 kept, 0 of them outside
+[DEBUG-79] D = 11.4 2.03 1.77 1.35 2.88 2.76 7.33 7.28 20.5 20.5 61.1 61.1 202 202 774 773 7.13e+03 7.09e+03 2.05e+05 2.05e+05
+[DEBUG-79] D: 0 negative, 0 not finite
+[DEBUG-79] iteration: 3 of at most 100, error estimate 9.066e-05, converged, 84.9 ms
+[SUMMARY-79] f32 N=2^18 eps=0.0001 start=2: terms 20, outside 0 (kept 0, max |z|-1 -3.85e-07), qq-1 1.42e-05, iterations 3 converged, dense rank -1, weights not finite 0, max error 4.488e-05, relative l2 error 4.802e-04, time 155.9 ms, replica identical
+[DEBUG-79] ---- f32 N=2^18 eps=0.0001 start=3
+[DEBUG-79] compute: 179.6 ms, 21 terms
+[DEBUG-79] compute: 179.5 ms, 21 terms
+[DEBUG-79] compute: 180.5 ms, 21 terms
+[DEBUG-79] lanczos rank 22, max|q_i.q_i-1| 8.707e-06, max|q_i.q_j| 7.868e-07
+[DEBUG-79] roots: 22 eigenvalues, 0 outside the unit circle (largest |z|-1 -1.499e-06), 21 kept, 0 of them outside
+[DEBUG-79] D = 10.8 2.13 0.99 1.35 1.18 2.66 2.59 6.91 6.88 19.7 19.7 60.5 60.5 191 191 829 817 1.52e+05 1.51e+05 7.21e+03 6.77e+03
+[DEBUG-79] D: 0 negative, 0 not finite
+[DEBUG-79] iteration: 4 of at most 105, error estimate 4.277e-05, converged, 103.6 ms
+[SUMMARY-79] f32 N=2^18 eps=0.0001 start=3: terms 21, outside 0 (kept 0, max |z|-1 -1.50e-06), qq-1 8.71e-06, iterations 4 converged, dense rank -1, weights not finite 0, max error 2.667e-05, relative l2 error 3.071e-04, time 179.5 ms, replica identical
+[DEBUG-79] ---- f32 N=2^18 eps=0.0001 start=4
+[DEBUG-79] compute: 548.2 ms, 21 terms
+[DEBUG-79] compute: 499.9 ms, 21 terms
+[DEBUG-79] compute: 497.7 ms, 21 terms
+[DEBUG-79] lanczos rank 21, max|q_i.q_i-1| 2.156e-05, max|q_i.q_j| 8.189e-07
+[DEBUG-79] roots: 21 eigenvalues, 0 outside the unit circle (largest |z|-1 -2.454e-06), 21 kept, 0 of them outside
+[DEBUG-79] D = 1 14.9 9.12 0.761 0.103 1.99 1.84 5.54 5.47 17.3 17.3 54 54.1 161 162 -1.09e+03 -964 2.9e+05 2.77e+05 -1.42e+09 -1.43e+09
+[DEBUG-79] D: 4 negative, 0 not finite
+[DEBUG-79] iteration: 25 of at most 105, error estimate 5.023e-05, converged, 421.7 ms
+[SUMMARY-79] f32 N=2^18 eps=0.0001 start=4: terms 21, outside 0 (kept 0, max |z|-1 -2.45e-06), qq-1 2.16e-05, iterations 25 converged, dense rank -1, weights not finite 0, max error 6.903e-05, relative l2 error 2.847e-04, time 497.7 ms, replica identical
+[DEBUG-79] ---- f32 N=2^18 eps=0.0001 start=5
+[DEBUG-79] compute: 173.3 ms, 20 terms
+[DEBUG-79] compute: 173.2 ms, 20 terms
+[DEBUG-79] compute: 172.9 ms, 20 terms
+[DEBUG-79] lanczos rank 21, max|q_i.q_i-1| 9.139e-06, max|q_i.q_j| 1.167e-06
+[DEBUG-79] roots: 21 eigenvalues, 0 outside the unit circle (largest |z|-1 -1.130e-06), 20 kept, 0 of them outside
+[DEBUG-79] D = 11.8 6.22 1.69 1.02 2.4 2.22 6.41 6.34 19.3 19.3 61.3 61.3 206 206 730 729 3.7e+03 3.64e+03 -5.98e+04 -7.34e+04
+[DEBUG-79] D: 2 negative, 0 not finite
+[DEBUG-79] iteration: 4 of at most 100, error estimate 4.608e-05, converged, 99.9 ms
+[SUMMARY-79] f32 N=2^18 eps=0.0001 start=5: terms 20, outside 0 (kept 0, max |z|-1 -1.13e-06), qq-1 9.14e-06, iterations 4 converged, dense rank -1, weights not finite 0, max error 8.498e-05, relative l2 error 4.049e-04, time 172.9 ms, replica identical
+[DEBUG-79] ---- f32 N=2^18 eps=0.0001 start=6
+[DEBUG-79] compute: 171.4 ms, 20 terms
+[DEBUG-79] compute: 168.0 ms, 20 terms
+[DEBUG-79] compute: 171.4 ms, 20 terms
+[DEBUG-79] lanczos rank 21, max|q_i.q_i-1| 8.747e-06, max|q_i.q_j| 4.388e-07
+[DEBUG-79] roots: 21 eigenvalues, 0 outside the unit circle (largest |z|-1 -1.193e-06), 20 kept, 0 of them outside
+[DEBUG-79] D = 10.4 1.9 1.79 1.39 3.23 3.11 8.79 8.75 25.7 25.7 76.6 76.6 242 242 743 728 1.54e+05 1.53e+05 1.65e+03 -1.37e+03
+[DEBUG-79] D: 1 negative, 0 not finite
+[DEBUG-79] iteration: 4 of at most 100, error estimate 9.333e-06, converged, 100.9 ms
+[SUMMARY-79] f32 N=2^18 eps=0.0001 start=6: terms 20, outside 0 (kept 0, max |z|-1 -1.19e-06), qq-1 8.75e-06, iterations 4 converged, dense rank -1, weights not finite 0, max error 5.610e-05, relative l2 error 1.734e-04, time 168.0 ms, replica identical
+[DEBUG-79] ---- f32 N=2^18 eps=0.0001 start=7
+[DEBUG-79] compute: 202.9 ms, 20 terms
+[DEBUG-79] compute: 203.0 ms, 20 terms
+[DEBUG-79] compute: 202.0 ms, 20 terms
+[DEBUG-79] lanczos rank 21, max|q_i.q_i-1| 5.236e-05, max|q_i.q_j| 6.829e-07
+[DEBUG-79] roots: 21 eigenvalues, 0 outside the unit circle (largest |z|-1 -4.043e-06), 20 kept, 0 of them outside
+[DEBUG-79] D = 11.4 1.9 1.54 1.15 2.42 2.3 6.35 6.3 19 18.9 60.9 60.9 212 212 797 776 2.9e+03 1.77e+03 -2.24e+05 -7.8e+05
+[DEBUG-79] D: 2 negative, 0 not finite
+[DEBUG-79] iteration: 6 of at most 100, error estimate 1.296e-05, converged, 128.9 ms
+[SUMMARY-79] f32 N=2^18 eps=0.0001 start=7: terms 20, outside 0 (kept 0, max |z|-1 -4.04e-06), qq-1 5.24e-05, iterations 6 converged, dense rank -1, weights not finite 0, max error 3.574e-05, relative l2 error 3.324e-04, time 202.0 ms, replica identical
+[DEBUG-79] ---- f32 N=2^18 eps=0.0001 start=8
+[DEBUG-79] compute: 209.2 ms, 21 terms
+[DEBUG-79] compute: 207.4 ms, 21 terms
+[DEBUG-79] compute: 209.8 ms, 21 terms
+[DEBUG-79] lanczos rank 21, max|q_i.q_i-1| 9.560e-06, max|q_i.q_j| 7.190e-07
+[DEBUG-79] roots: 21 eigenvalues, 0 outside the unit circle (largest |z|-1 -1.906e-06), 21 kept, 0 of them outside
+[DEBUG-79] D = 1 9.43 1.35 1.06 0.748 1.8 1.7 5.43 5.38 17.8 17.8 59.3 59.3 229 227 1.7e+03 1.64e+03 1.57e+05 1.57e+05 1.51e+04 1.5e+04
+[DEBUG-79] D: 0 negative, 0 not finite
+[DEBUG-79] iteration: 6 of at most 105, error estimate 7.651e-05, converged, 136.3 ms
+[SUMMARY-79] f32 N=2^18 eps=0.0001 start=8: terms 21, outside 0 (kept 0, max |z|-1 -1.91e-06), qq-1 9.56e-06, iterations 6 converged, dense rank -1, weights not finite 0, max error 1.932e-05, relative l2 error 2.767e-04, time 207.4 ms, replica identical
+[DEBUG-79] ---- f32 N=2^18 eps=0.0001 start=9
+[DEBUG-79] compute: 124.6 ms, 20 terms
+[DEBUG-79] compute: 124.2 ms, 20 terms
+[DEBUG-79] compute: 124.4 ms, 20 terms
+[DEBUG-79] lanczos rank 20, max|q_i.q_i-1| 1.239e-05, max|q_i.q_j| 4.785e-07
+[DEBUG-79] roots: 20 eigenvalues, 0 outside the unit circle (largest |z|-1 -1.390e-06), 20 kept, 0 of them outside
+[DEBUG-79] D = 1 9.35 2.52 1.36 2.51 2.3 6.39 6.31 19.3 19.3 61.3 61.3 1.82e+05 1.82e+05 1.07e+04 1.07e+04 817 822 28 29.1
+[DEBUG-79] D: 0 negative, 0 not finite
+[DEBUG-79] iteration: 1 of at most 100, error estimate 1.814e-05, converged, 56.6 ms
+[SUMMARY-79] f32 N=2^18 eps=0.0001 start=9: terms 20, outside 0 (kept 0, max |z|-1 -1.39e-06), qq-1 1.24e-05, iterations 1 converged, dense rank -1, weights not finite 0, max error 7.224e-05, relative l2 error 3.608e-04, time 124.2 ms, replica identical
+[DEBUG-79] ---- f32 N=2^18 eps=0.0001 start=10
+[DEBUG-79] compute: 208.5 ms, 21 terms
+[DEBUG-79] compute: 210.9 ms, 21 terms
+[DEBUG-79] compute: 210.7 ms, 21 terms
+[DEBUG-79] lanczos rank 21, max|q_i.q_i-1| 1.666e-05, max|q_i.q_j| 9.054e-07
+[DEBUG-79] roots: 21 eigenvalues, 0 outside the unit circle (largest |z|-1 -8.918e-07), 21 kept, 0 of them outside
+[DEBUG-79] D = 1 9.7 1.79 1.8 1.41 3.44 3.32 9.81 9.76 29 28.9 52.9 52.8 189 186 2.2e+03 2.17e+03 2.03e+05 2.03e+05 1.53e+04 1.52e+04
+[DEBUG-79] D: 0 negative, 0 not finite
+[DEBUG-79] iteration: 6 of at most 105, error estimate 7.148e-05, converged, 137.8 ms
+[SUMMARY-79] f32 N=2^18 eps=0.0001 start=10: terms 21, outside 0 (kept 0, max |z|-1 -8.92e-07), qq-1 1.67e-05, iterations 6 converged, dense rank -1, weights not finite 0, max error 3.631e-05, relative l2 error 5.857e-04, time 208.5 ms, replica identical
+[DEBUG-79] ---- f32 N=2^18 eps=0.0001 start=11
+[DEBUG-79] compute: 199.8 ms, 21 terms
+[DEBUG-79] compute: 199.4 ms, 21 terms
+[DEBUG-79] compute: 195.6 ms, 21 terms
+[DEBUG-79] lanczos rank 22, max|q_i.q_i-1| 1.277e-05, max|q_i.q_j| 5.483e-07
+[DEBUG-79] roots: 22 eigenvalues, 0 outside the unit circle (largest |z|-1 -1.130e-06), 21 kept, 0 of them outside
+[DEBUG-79] D = 11.9 2.03 0.876 1.07 0.899 2.02 1.95 5.69 5.66 18 18 58 58 199 199 775 781 1.56e+05 1.56e+05 -7.42e+03 -5.75e+03
+[DEBUG-79] D: 2 negative, 0 not finite
+[DEBUG-79] iteration: 5 of at most 105, error estimate 8.641e-05, converged, 120.7 ms
+[SUMMARY-79] f32 N=2^18 eps=0.0001 start=11: terms 21, outside 0 (kept 0, max |z|-1 -1.13e-06), qq-1 1.28e-05, iterations 5 converged, dense rank -1, weights not finite 0, max error 3.041e-05, relative l2 error 3.297e-04, time 195.6 ms, replica identical
+[DEBUG-79] ---- f32 N=2^18 eps=0.0001 start=12
+[DEBUG-79] compute: 193.9 ms, 21 terms
+[DEBUG-79] compute: 191.3 ms, 21 terms
+[DEBUG-79] compute: 191.4 ms, 21 terms
+[DEBUG-79] lanczos rank 21, max|q_i.q_i-1| 1.022e-05, max|q_i.q_j| 7.843e-07
+[DEBUG-79] roots: 21 eigenvalues, 0 outside the unit circle (largest |z|-1 -2.268e-06), 21 kept, 0 of them outside
+[DEBUG-79] D = 1 11.7 1.79 1.35 0.968 2.2 2.08 6.15 6.1 19.3 19.3 66.2 65.8 377 362 3.35e+03 3.28e+03 1.69e+04 1.67e+04 1.48e+05 1.48e+05
+[DEBUG-79] D: 0 negative, 0 not finite
+[DEBUG-79] iteration: 5 of at most 105, error estimate 4.638e-05, converged, 118.7 ms
+[SUMMARY-79] f32 N=2^18 eps=0.0001 start=12: terms 21, outside 0 (kept 0, max |z|-1 -2.27e-06), qq-1 1.02e-05, iterations 5 converged, dense rank -1, weights not finite 0, max error 6.018e-05, relative l2 error 3.801e-04, time 191.3 ms, replica identical
+[DEBUG-79] ---- f32 N=2^18 eps=0.0001 start=13
+[DEBUG-79] compute: 158.8 ms, 20 terms
+[DEBUG-79] compute: 156.1 ms, 20 terms
+[DEBUG-79] compute: 157.0 ms, 20 terms
+[DEBUG-79] lanczos rank 21, max|q_i.q_i-1| 6.607e-06, max|q_i.q_j| 9.375e-07
+[DEBUG-79] roots: 21 eigenvalues, 0 outside the unit circle (largest |z|-1 -2.647e-06), 20 kept, 0 of them outside
+[DEBUG-79] D = 11 1.94 1.7 1.3 2.82 2.7 7.38 7.33 21.3 21.3 64.2 64.2 204 204 733 752 3.93e+03 4.74e+03 2.61e+04 7.37e+04
+[DEBUG-79] D: 0 negative, 0 not finite
+[DEBUG-79] iteration: 3 of at most 100, error estimate 2.428e-05, converged, 86.2 ms
+[SUMMARY-79] f32 N=2^18 eps=0.0001 start=13: terms 20, outside 0 (kept 0, max |z|-1 -2.65e-06), qq-1 6.61e-06, iterations 3 converged, dense rank -1, weights not finite 0, max error 3.706e-05, relative l2 error 1.821e-04, time 156.1 ms, replica identical
+[DEBUG-79] ---- f32 N=2^18 eps=0.0001 start=14
+[DEBUG-79] compute: 185.2 ms, 20 terms
+[DEBUG-79] compute: 186.5 ms, 20 terms
+[DEBUG-79] compute: 187.7 ms, 20 terms
+[DEBUG-79] lanczos rank 21, max|q_i.q_i-1| 1.075e-05, max|q_i.q_j| 9.676e-07
+[DEBUG-79] roots: 21 eigenvalues, 0 outside the unit circle (largest |z|-1 -1.842e-06), 20 kept, 0 of them outside
+[DEBUG-79] D = 12.1 1.98 1.51 1.11 2.3 2.18 6.09 6.04 18.5 18.4 58.9 58.9 198 198 741 736 1.33e+05 1.32e+05 -1.23e+03 -2.42e+03
+[DEBUG-79] D: 2 negative, 0 not finite
+[DEBUG-79] iteration: 5 of at most 100, error estimate 2.438e-06, converged, 115.6 ms
+[SUMMARY-79] f32 N=2^18 eps=0.0001 start=14: terms 20, outside 0 (kept 0, max |z|-1 -1.84e-06), qq-1 1.07e-05, iterations 5 converged, dense rank -1, weights not finite 0, max error 4.985e-05, relative l2 error 2.196e-04, time 185.2 ms, replica identical
+[DEBUG-79] ---- f32 N=2^18 eps=0.0001 start=15
+[DEBUG-79] compute: 233.6 ms, 22 terms
+[DEBUG-79] compute: 234.7 ms, 22 terms
+[DEBUG-79] compute: 232.7 ms, 22 terms
+[DEBUG-79] lanczos rank 22, max|q_i.q_i-1| 1.302e-05, max|q_i.q_j| 8.197e-07
+[DEBUG-79] roots: 22 eigenvalues, 0 outside the unit circle (largest |z|-1 -1.577e-07), 22 kept, 0 of them outside
+[DEBUG-79] D = 1 10.5 1.87 0.82 1.11 0.943 2.3 2.23 6.42 6.39 19.5 19.5 60.2 60.1 237 232 1.82e+03 1.7e+03 1.57e+04 1.54e+04 2.42e+05 2.4e+05
+[DEBUG-79] D: 0 negative, 0 not finite
+[DEBUG-79] iteration: 7 of at most 110, error estimate 6.352e-05, converged, 154.3 ms
+[SUMMARY-79] f32 N=2^18 eps=0.0001 start=15: terms 22, outside 0 (kept 0, max |z|-1 -1.58e-07), qq-1 1.30e-05, iterations 7 converged, dense rank -1, weights not finite 0, max error 2.275e-05, relative l2 error 4.921e-04, time 232.7 ms, replica identical
+[DEBUG-79] ---- f32 N=2^18 eps=0.0001 start=16
+[DEBUG-79] compute: 300.0 ms, 22 terms
+[DEBUG-79] compute: 297.4 ms, 22 terms
+[DEBUG-79] compute: 294.0 ms, 22 terms
+[DEBUG-79] lanczos rank 22, max|q_i.q_i-1| 1.146e-05, max|q_i.q_j| 8.326e-07
+[DEBUG-79] roots: 22 eigenvalues, 0 outside the unit circle (largest |z|-1 -1.451e-06), 22 kept, 0 of them outside
+[DEBUG-79] D = 1 9.36 1.95 0.918 1.36 1.19 2.8 2.74 7.26 7.24 21.6 21.4 82.8 80.1 757 711 4.33e+03 4.23e+03 1.8e+05 1.8e+05 2.4e+04 2.38e+04
+[DEBUG-79] D: 0 negative, 0 not finite
+[DEBUG-79] iteration: 11 of at most 110, error estimate 3.489e-05, converged, 218.1 ms
+[SUMMARY-79] f32 N=2^18 eps=0.0001 start=16: terms 22, outside 0 (kept 0, max |z|-1 -1.45e-06), qq-1 1.15e-05, iterations 11 converged, dense rank -1, weights not finite 0, max error 1.997e-05, relative l2 error 2.592e-04, time 294.0 ms, replica identical
+[DEBUG-79] ---- f32 N=2^18 eps=0.0001 start=17
+[DEBUG-79] compute: 554.4 ms, 21 terms
+[DEBUG-79] compute: 556.3 ms, 21 terms
+[DEBUG-79] compute: 556.1 ms, 21 terms
+[DEBUG-79] lanczos rank 21, max|q_i.q_i-1| 1.555e-05, max|q_i.q_j| 7.630e-07
+[DEBUG-79] roots: 21 eigenvalues, 0 outside the unit circle (largest |z|-1 -1.238e-06), 21 kept, 0 of them outside
+[DEBUG-79] D = 1 9.89 1.77 1.65 1.26 2.88 2.77 7.62 7.57 21.9 21.9 64.5 64.5 194 195 183 267 -1.99e+05 -1.08e+05 2.69e+09 5.4e+08
+[DEBUG-79] D: 2 negative, 0 not finite
+[DEBUG-79] iteration: 29 of at most 105, error estimate 5.226e-05, converged, 484.6 ms
+[SUMMARY-79] f32 N=2^18 eps=0.0001 start=17: terms 21, outside 0 (kept 0, max |z|-1 -1.24e-06), qq-1 1.56e-05, iterations 29 converged, dense rank -1, weights not finite 0, max error 3.911e-05, relative l2 error 3.111e-04, time 554.4 ms, replica identical
+[DEBUG-79] ---- f32 N=2^18 eps=0.0001 start=18
+[DEBUG-79] compute: 2537.9 ms, 22 terms
+[DEBUG-79] compute: 2538.4 ms, 22 terms
+[DEBUG-79] compute: 2530.2 ms, 22 terms
+[DEBUG-79] lanczos rank 22, max|q_i.q_i-1| 8.187e-06, max|q_i.q_j| 1.025e-06
+[DEBUG-79] roots: 22 eigenvalues, 0 outside the unit circle (largest |z|-1 -9.731e-07), 22 kept, 0 of them outside
+[DEBUG-79] D = 1 9.95 1.91 0.869 1.22 1.05 2.56 2.49 7.06 7.03 20.2 20.3 54.5 55.6 -145 -81.2 4.52e+04 5.54e+04 -1.11e+08 -2.63e+08 4.36e+12 2.04e+13
+[DEBUG-79] D: 4 negative, 0 not finite
+[DEBUG-79] iteration: 110 of at most 110, error estimate 7.100e-04, NO CONVERGENCE, 1776.4 ms
+[DEBUG-79] dense solve: V finite 1, rank 22 of 22, 666.7 ms
+[DEBUG-79] singular values: 465.6 465.6 136.4 136.3 51.72 51.43 23.8 23.21 12.59 11.51 7.389 5.969 4.181 3.066 2.151 1.492 1.036 0.8663 0.6114 0.3676 0.1952 0.08106
+[SUMMARY-79] f32 N=2^18 eps=0.0001 start=18: terms 22, outside 0 (kept 0, max |z|-1 -9.73e-07), qq-1 8.19e-06, iterations 110 NOT-CONVERGED, dense rank 22, weights not finite 0, max error 4.547e-04, relative l2 error 8.567e-04, time 2530.2 ms, replica identical
+[DEBUG-79] ---- f32 N=2^18 eps=0.0001 start=19
+[DEBUG-79] compute: 128.1 ms, 20 terms
+[DEBUG-79] compute: 130.1 ms, 20 terms
+[DEBUG-79] compute: 128.7 ms, 20 terms
+[DEBUG-79] lanczos rank 21, max|q_i.q_i-1| 1.998e-05, max|q_i.q_j| 6.595e-07
+[DEBUG-79] roots: 21 eigenvalues, 0 outside the unit circle (largest |z|-1 -2.075e-06), 20 kept, 0 of them outside
+[DEBUG-79] D = 11.7 2.12 1.85 1.43 3.05 2.93 7.91 7.86 22.6 22.6 67.8 67.8 213 213 797 795 5.71e+03 5.63e+03 8.3e+04 7.93e+04
+[DEBUG-79] D: 0 negative, 0 not finite
+[DEBUG-79] iteration: 1 of at most 100, error estimate 6.988e-05, converged, 56.4 ms
+[SUMMARY-79] f32 N=2^18 eps=0.0001 start=19: terms 20, outside 0 (kept 0, max |z|-1 -2.08e-06), qq-1 2.00e-05, iterations 1 converged, dense rank -1, weights not finite 0, max error 6.055e-05, relative l2 error 1.915e-04, time 128.1 ms, replica identical
+[DEBUG-79] ---- f32 N=2^18 eps=0.0001 start=7 (port norm)
+[DEBUG-79] compute: 162.9 ms, 20 terms
+[DEBUG-79] compute: 157.1 ms, 20 terms
+[DEBUG-79] compute: 159.5 ms, 20 terms
+[DEBUG-79] lanczos rank 21, max|q_i.q_i-1| 5.241e-05, max|q_i.q_j| 8.221e-07
+[DEBUG-79] roots: 21 eigenvalues, 0 outside the unit circle (largest |z|-1 -4.561e-06), 20 kept, 0 of them outside
+[DEBUG-79] D = 11.4 1.9 1.54 1.15 2.42 2.3 6.36 6.31 19 19 60.8 60.8 215 216 818 844 6.14e+03 7.32e+03 2.16e+04 5.49e+04
+[DEBUG-79] D: 0 negative, 0 not finite
+[DEBUG-79] iteration: 3 of at most 100, error estimate 6.196e-06, converged, 86.1 ms
+[SUMMARY-79] f32 N=2^18 eps=0.0001 start=7(port norm): terms 20, outside 0 (kept 0, max |z|-1 -4.56e-06), qq-1 5.24e-05, iterations 3 converged, dense rank -1, weights not finite 0, max error 3.538e-05, relative l2 error 3.510e-04, time 157.1 ms, replica identical
+[DEBUG-79] ---- f32 N=2^18 eps=0.0001 start=16 (port norm)
+[DEBUG-79] compute: 250.4 ms, 22 terms
+[DEBUG-79] compute: 250.0 ms, 22 terms
+[DEBUG-79] compute: 250.1 ms, 22 terms
+[DEBUG-79] lanczos rank 22, max|q_i.q_i-1| 1.144e-05, max|q_i.q_j| 9.454e-07
+[DEBUG-79] roots: 22 eigenvalues, 0 outside the unit circle (largest |z|-1 -1.696e-06), 22 kept, 0 of them outside
+[DEBUG-79] D = 1 9.36 1.95 0.918 1.36 1.19 2.8 2.74 7.25 7.23 21.7 21.5 84.8 82 759 716 4.59e+03 4.5e+03 1.71e+05 1.7e+05 2.14e+04 2.13e+04
+[DEBUG-79] D: 0 negative, 0 not finite
+[DEBUG-79] iteration: 8 of at most 110, error estimate 7.137e-05, converged, 172.2 ms
+[SUMMARY-79] f32 N=2^18 eps=0.0001 start=16(port norm): terms 22, outside 0 (kept 0, max |z|-1 -1.70e-06), qq-1 1.14e-05, iterations 8 converged, dense rank -1, weights not finite 0, max error 2.337e-05, relative l2 error 3.236e-04, time 250.0 ms, replica identical
+[DEBUG-79] ---- f32 N=2^19 eps=0.0001 start=default
+[DEBUG-79] compute: 310.3 ms, 21 terms
+[DEBUG-79] compute: 305.7 ms, 21 terms
+[DEBUG-79] compute: 305.4 ms, 21 terms
+[DEBUG-79] lanczos rank 22, max|q_i.q_i-1| 1.446e-04, max|q_i.q_j| 1.402e-06
+[DEBUG-79]   root outside: (0.998055816, 0.0624602176), |z|-1 = 8.345e-06, |z|^(N-1) = 7.945e+01
+[DEBUG-79]   root outside: (0.998055816, -0.0624602176), |z|-1 = 8.345e-06, |z|^(N-1) = 7.945e+01
+[DEBUG-79] roots: 22 eigenvalues, 2 outside the unit circle (largest |z|-1 8.345e-06), 21 kept, 2 of them outside
+[DEBUG-79] D = 9.32 2.16 1.08 1.8 1.61 4.25 4.18 12.4 12.4 38.2 38.2 130 130 509 509 2.81e+03 2.78e+03 2.02e+05 1.99e+05 2.41e+08 2.41e+08
+[DEBUG-79] D: 0 negative, 0 not finite
+[DEBUG-79] iteration: 2 of at most 105, error estimate 3.517e-05, converged, 148.0 ms
+[SUMMARY-79] f32 N=2^19 eps=0.0001 start=default: terms 21, outside 2 (kept 2, max |z|-1 8.34e-06), qq-1 1.45e-04, iterations 2 converged, dense rank -1, weights not finite 0, max error 9.289e-05, relative l2 error 1.400e-03, time 305.4 ms, replica identical
+[DEBUG-79] ---- f32 N=2^19 eps=0.0001 start=0
+[DEBUG-79] compute: 368.1 ms, 21 terms
+[DEBUG-79] compute: 368.3 ms, 21 terms
+[DEBUG-79] compute: 368.2 ms, 21 terms
+[DEBUG-79] lanczos rank 22, max|q_i.q_i-1| 1.718e-05, max|q_i.q_j| 9.100e-07
+[DEBUG-79]   root outside: (0.998051524, 0.0624618046), |z|-1 = 4.161e-06, |z|^(N-1) = 8.860e+00
+[DEBUG-79]   root outside: (0.998051524, -0.0624618046), |z|-1 = 4.161e-06, |z|^(N-1) = 8.860e+00
+[DEBUG-79] roots: 22 eigenvalues, 2 outside the unit circle (largest |z|-1 4.161e-06), 21 kept, 2 of them outside
+[DEBUG-79] D = 9.95 2.4 1.24 2.04 1.84 4.65 4.57 12.7 12.7 37 37 116 116 444 444 2.08e+03 2.07e+03 9.28e+06 9.27e+06 9.61e+03 7.37e+03
+[DEBUG-79] D: 0 negative, 0 not finite
+[DEBUG-79] iteration: 4 of at most 105, error estimate 8.207e-05, converged, 208.8 ms
+[SUMMARY-79] f32 N=2^19 eps=0.0001 start=0: terms 21, outside 2 (kept 2, max |z|-1 4.16e-06), qq-1 1.72e-05, iterations 4 converged, dense rank -1, weights not finite 0, max error 5.201e-05, relative l2 error 6.897e-04, time 368.1 ms, replica identical
+[DEBUG-79] ---- f32 N=2^19 eps=0.0001 start=7
+[DEBUG-79] compute: 478.2 ms, 22 terms
+[DEBUG-79] compute: 474.9 ms, 22 terms
+[DEBUG-79] compute: 478.8 ms, 22 terms
+[DEBUG-79] lanczos rank 22, max|q_i.q_i-1| 5.509e-05, max|q_i.q_j| 7.332e-07
+[DEBUG-79]   root outside: (0.99805057, 0.0624631755), |z|-1 = 3.295e-06, |z|^(N-1) = 5.626e+00
+[DEBUG-79]   root outside: (0.99805057, -0.0624631755), |z|-1 = 3.295e-06, |z|^(N-1) = 5.626e+00
+[DEBUG-79] roots: 22 eigenvalues, 2 outside the unit circle (largest |z|-1 3.295e-06), 22 kept, 2 of them outside
+[DEBUG-79] D = 1 10.6 2.16 1.03 1.57 1.38 3.69 3.61 11.1 11.1 36.6 36.5 140 139 968 928 8.62e+03 8.5e+03 1.46e+05 1.45e+05 4.13e+06 4.13e+06
+[DEBUG-79] D: 0 negative, 0 not finite
+[DEBUG-79] iteration: 7 of at most 110, error estimate 8.866e-05, converged, 315.4 ms
+[SUMMARY-79] f32 N=2^19 eps=0.0001 start=7: terms 22, outside 2 (kept 2, max |z|-1 3.29e-06), qq-1 5.51e-05, iterations 7 converged, dense rank -1, weights not finite 0, max error 5.383e-05, relative l2 error 9.658e-04, time 474.9 ms, replica identical
+[DEBUG-79] ---- f32 N=2^19 eps=0.0001 start=16
+[DEBUG-79] compute: 316.6 ms, 22 terms
+[DEBUG-79] compute: 316.1 ms, 22 terms
+[DEBUG-79] compute: 312.3 ms, 22 terms
+[DEBUG-79] lanczos rank 22, max|q_i.q_i-1| 1.148e-04, max|q_i.q_j| 1.207e-06
+[DEBUG-79]   root outside: (0.998050511, 0.062454883), |z|-1 = 2.717e-06, |z|^(N-1) = 4.156e+00
+[DEBUG-79]   root outside: (0.998050511, -0.062454883), |z|-1 = 2.717e-06, |z|^(N-1) = 4.156e+00
+[DEBUG-79]   root outside: (0.998047709, 0.0624622293), |z|-1 = 3.802e-07, |z|^(N-1) = 1.221e+00
+[DEBUG-79]   root outside: (0.998047709, -0.0624622293), |z|-1 = 3.802e-07, |z|^(N-1) = 1.221e+00
+[DEBUG-79] roots: 22 eigenvalues, 4 outside the unit circle (largest |z|-1 2.717e-06), 22 kept, 4 of them outside
+[DEBUG-79] D = 1 11 2.32 7 1.56 1.25 3.66 3.54 11.4 11.3 37.7 37.7 133 133 560 557 5.63e+03 5.48e+03 2.95e+06 2.94e+06 3.95e+05 3.58e+05
+[DEBUG-79] D: 0 negative, 0 not finite
+[DEBUG-79] iteration: 2 of at most 110, error estimate 3.070e-05, converged, 154.4 ms
+[SUMMARY-79] f32 N=2^19 eps=0.0001 start=16: terms 22, outside 4 (kept 4, max |z|-1 2.72e-06), qq-1 1.15e-04, iterations 2 converged, dense rank -1, weights not finite 0, max error 6.986e-05, relative l2 error 1.593e-03, time 312.3 ms, replica identical
+[DEBUG-79] ---- f32 N=2^20 eps=0.0001 start=default
+[DEBUG-79] compute: 988.8 ms, 23 terms
+[DEBUG-79] compute: 990.6 ms, 23 terms
+[DEBUG-79] compute: 978.5 ms, 23 terms
+[DEBUG-79] lanczos rank 24, max|q_i.q_i-1| 2.980e-04, max|q_i.q_j| 1.738e-06
+[DEBUG-79]   root outside: (0.998081088, 0.062461134), |z|-1 = 3.363e-05, |z|^(N-1) = 2.053e+15
+[DEBUG-79]   root outside: (0.998081088, -0.062461134), |z|-1 = 3.363e-05, |z|^(N-1) = 2.053e+15
+[DEBUG-79]   root outside: (0.998059154, 0.0624586642), |z|-1 = 1.158e-05, |z|^(N-1) = 1.875e+05
+[DEBUG-79]   root outside: (0.998059154, -0.0624586642), |z|-1 = 1.158e-05, |z|^(N-1) = 1.875e+05
+[DEBUG-79]   root outside: (0.998067558, 0.0624613427), |z|-1 = 2.013e-05, |z|^(N-1) = 1.475e+09
+[DEBUG-79]   root outside: (0.998067558, -0.0624613427), |z|-1 = 2.013e-05, |z|^(N-1) = 1.475e+09
+[DEBUG-79] roots: 24 eigenvalues, 6 outside the unit circle (largest |z|-1 3.363e-05), 23 kept, 6 of them outside
+[DEBUG-79] D = 9.3 2 0.965 1.51 1.33 3.37 3.3 9.52 9.5 29.4 29.4 97.3 97.3 491 490 4.29e+03 4.26e+03 6.15e+34 6.15e+34 3.51e+14 3.51e+14 1.05e+20 1.04e+20
+[DEBUG-79] D: 0 negative, 0 not finite
+[DEBUG-79] iteration: 6 of at most 115, error estimate 8.440e-05, converged, 587.8 ms
+[SUMMARY-79] f32 N=2^20 eps=0.0001 start=default: terms 23, outside 6 (kept 6, max |z|-1 3.36e-05), qq-1 2.98e-04, iterations 6 converged, dense rank -1, weights not finite 0, max error 1.395e-04, relative l2 error 6.512e-03, time 978.5 ms, replica identical
+[DEBUG-79] ---- f32 N=2^20 eps=0.0001 start=0
+[DEBUG-79] compute: 967.5 ms, 23 terms
+[DEBUG-79] compute: 979.9 ms, 23 terms
+[DEBUG-79] compute: 981.6 ms, 23 terms
+[DEBUG-79] lanczos rank 24, max|q_i.q_i-1| 7.750e-05, max|q_i.q_j| 1.292e-06
+[DEBUG-79]   root outside: (0.998051643, 0.0624577403), |z|-1 = 4.026e-06, |z|^(N-1) = 6.814e+01
+[DEBUG-79]   root outside: (0.998051643, -0.0624577403), |z|-1 = 4.026e-06, |z|^(N-1) = 6.814e+01
+[DEBUG-79]   root outside: (0.998066306, 0.062460687), |z|-1 = 1.884e-05, |z|^(N-1) = 3.814e+08
+[DEBUG-79]   root outside: (0.998066306, -0.062460687), |z|-1 = 1.884e-05, |z|^(N-1) = 3.814e+08
+[DEBUG-79]   root outside: (0.998069525, 0.0624622628), |z|-1 = 2.216e-05, |z|^(N-1) = 1.228e+10
+[DEBUG-79]   root outside: (0.998069525, -0.0624622628), |z|-1 = 2.216e-05, |z|^(N-1) = 1.228e+10
+[DEBUG-79] roots: 24 eigenvalues, 6 outside the unit circle (largest |z|-1 2.216e-05), 23 kept, 6 of them outside
+[DEBUG-79] D = 10.5 2.27 1.11 1.67 1.48 3.6 3.53 9.91 9.88 30.1 30.1 102 102 388 388 3.12e+03 3.1e+03 6.06e+08 6.06e+08 1.61e+21 1.61e+21 1.73e+22 1.73e+22
+[DEBUG-79] D: 0 negative, 0 not finite
+[DEBUG-79] iteration: 6 of at most 115, error estimate 6.756e-05, converged, 586.0 ms
+[SUMMARY-79] f32 N=2^20 eps=0.0001 start=0: terms 23, outside 6 (kept 6, max |z|-1 2.22e-05), qq-1 7.75e-05, iterations 6 converged, dense rank -1, weights not finite 0, max error 1.188e-04, relative l2 error 6.791e-03, time 967.5 ms, replica identical
+[DEBUG-79] ---- f32 N=2^20 eps=0.0001 start=7
+[DEBUG-79] compute: 1005.5 ms, 24 terms
+[DEBUG-79] compute: 1004.0 ms, 24 terms
+[DEBUG-79] compute: 1006.9 ms, 24 terms
+[DEBUG-79] lanczos rank 24, max|q_i.q_i-1| 1.910e-04, max|q_i.q_j| 2.489e-06
+[DEBUG-79]   root outside: (0.998064399, 0.0624678768), |z|-1 = 1.739e-05, |z|^(N-1) = 8.299e+07
+[DEBUG-79]   root outside: (0.998064399, -0.0624678768), |z|-1 = 1.739e-05, |z|^(N-1) = 8.299e+07
+[DEBUG-79]   root outside: (0.998063564, 0.0624601431), |z|-1 = 1.607e-05, |z|^(N-1) = 2.088e+07
+[DEBUG-79]   root outside: (0.998063564, -0.0624601431), |z|-1 = 1.607e-05, |z|^(N-1) = 2.088e+07
+[DEBUG-79] roots: 24 eigenvalues, 4 outside the unit circle (largest |z|-1 1.739e-05), 24 kept, 4 of them outside
+[DEBUG-79] D = 1 11.4 3.04 0.788 1.4 1.15 3.4 3.31 10.2 10.2 33.2 33.2 129 129 590 589 1.46e+04 1.46e+04 2.28e+05 2.28e+05 2.03e+20 2.03e+20 6.86e+17 6.86e+17
+[DEBUG-79] D: 0 negative, 0 not finite
+[DEBUG-79] iteration: 6 of at most 120, error estimate 4.571e-06, converged, 614.1 ms
+[SUMMARY-79] f32 N=2^20 eps=0.0001 start=7: terms 24, outside 4 (kept 4, max |z|-1 1.74e-05), qq-1 1.91e-04, iterations 6 converged, dense rank -1, weights not finite 0, max error 8.459e-05, relative l2 error 1.276e-03, time 1004.0 ms, replica identical
+[DEBUG-79] ---- f32 N=2^20 eps=0.0001 start=16
+[DEBUG-79] compute: 1112.7 ms, 22 terms
+[DEBUG-79] compute: 1117.2 ms, 22 terms
+[DEBUG-79] compute: 1103.4 ms, 22 terms
+[DEBUG-79] lanczos rank 22, max|q_i.q_i-1| 1.386e-04, max|q_i.q_j| 3.706e-06
+[DEBUG-79]   root outside: (0.998055816, 0.0624515116), |z|-1 = 7.801e-06, |z|^(N-1) = 3.569e+03
+[DEBUG-79]   root outside: (0.998055816, -0.0624515116), |z|-1 = 7.801e-06, |z|^(N-1) = 3.569e+03
+[DEBUG-79]   root outside: (0.998067856, 0.0624624975), |z|-1 = 2.050e-05, |z|^(N-1) = 2.174e+09
+[DEBUG-79]   root outside: (0.998067856, -0.0624624975), |z|-1 = 2.050e-05, |z|^(N-1) = 2.174e+09
+[DEBUG-79]   root outside: (0.998063803, 0.0624644868), |z|-1 = 1.658e-05, |z|^(N-1) = 3.562e+07
+[DEBUG-79]   root outside: (0.998063803, -0.0624644868), |z|-1 = 1.658e-05, |z|^(N-1) = 3.562e+07
+[DEBUG-79] roots: 22 eigenvalues, 6 outside the unit circle (largest |z|-1 2.050e-05), 22 kept, 6 of them outside
+[DEBUG-79] D = 1 9.14 2.59 1.43 2.78 2.56 7.34 7.27 23.5 23.3 91.1 89.7 603 558 9.33e+03 9.08e+03 8.28e+11 8.28e+11 4.32e+22 4.32e+22 2.39e+18 2.39e+18
+[DEBUG-79] D: 0 negative, 0 not finite
+[DEBUG-79] iteration: 9 of at most 110, error estimate 4.573e-05, converged, 748.7 ms
+[SUMMARY-79] f32 N=2^20 eps=0.0001 start=16: terms 22, outside 6 (kept 6, max |z|-1 2.05e-05), qq-1 1.39e-04, iterations 9 converged, dense rank -1, weights not finite 0, max error 1.355e-04, relative l2 error 7.627e-03, time 1103.4 ms, replica identical
+[DEBUG-79] ---- f32 N=2^17 eps=0.0001 start=default
+[DEBUG-79] compute: 66.3 ms, 19 terms
+[DEBUG-79] compute: 66.6 ms, 19 terms
+[DEBUG-79] compute: 66.5 ms, 19 terms
+[DEBUG-79] lanczos rank 20, max|q_i.q_i-1| 3.926e-05, max|q_i.q_j| 6.157e-07
+[DEBUG-79] roots: 20 eigenvalues, 0 outside the unit circle (largest |z|-1 -7.575e-06), 19 kept, 0 of them outside
+[DEBUG-79] D = 9.3 2.04 0.991 1.58 1.4 3.55 3.49 10 10 30 30 97.1 97.2 345 346 1.88e+03 1.9e+03 2.13e+04 2.22e+04
+[DEBUG-79] D: 0 negative, 0 not finite
+[DEBUG-79] iteration: 2 of at most 100, error estimate 8.844e-06, converged, 33.9 ms
+[SUMMARY-79] f32 N=2^17 eps=0.0001 start=default: terms 19, outside 0 (kept 0, max |z|-1 -7.58e-06), qq-1 3.93e-05, iterations 2 converged, dense rank -1, weights not finite 0, max error 4.331e-05, relative l2 error 7.582e-05, time 66.3 ms, replica identical
+[DEBUG-79] ---- f32 N=2^17 eps=0.0001 start=7
+[DEBUG-79] compute: 104.2 ms, 20 terms
+[DEBUG-79] compute: 105.2 ms, 20 terms
+[DEBUG-79] compute: 105.6 ms, 20 terms
+[DEBUG-79] lanczos rank 20, max|q_i.q_i-1| 4.416e-06, max|q_i.q_j| 3.815e-07
+[DEBUG-79] roots: 20 eigenvalues, 0 outside the unit circle (largest |z|-1 -6.736e-06), 20 kept, 0 of them outside
+[DEBUG-79] D = 1 10.4 2.32 1.14 1.36 1.18 1.78 1.72 6.52 6.49 25.2 25.1 91.3 91.5 316 321 76.8 362 -5.53e+06 -8.38e+05
+[DEBUG-79] D: 2 negative, 0 not finite
+[DEBUG-79] iteration: 7 of at most 100, error estimate 8.150e-07, converged, 71.6 ms
+[SUMMARY-79] f32 N=2^17 eps=0.0001 start=7: terms 20, outside 0 (kept 0, max |z|-1 -6.74e-06), qq-1 4.42e-06, iterations 7 converged, dense rank -1, weights not finite 0, max error 4.350e-05, relative l2 error 2.472e-04, time 104.2 ms, replica identical
+[DEBUG-79] ---- f32 N=2^17 eps=0.0001 start=16
+[DEBUG-79] compute: 58.1 ms, 19 terms
+[DEBUG-79] compute: 59.0 ms, 19 terms
+[DEBUG-79] compute: 58.2 ms, 19 terms
+[DEBUG-79] lanczos rank 20, max|q_i.q_i-1| 2.879e-06, max|q_i.q_j| 4.593e-07
+[DEBUG-79] roots: 20 eigenvalues, 0 outside the unit circle (largest |z|-1 -6.398e-06), 19 kept, 0 of them outside
+[DEBUG-79] D = 9.98 2.26 1.13 1.8 1.6 4.02 3.95 11 11 32.2 32.2 97.7 97.7 5.67e+04 5.67e+04 2.63e+03 2.62e+03 75.2 73.2
+[DEBUG-79] D: 0 negative, 0 not finite
+[DEBUG-79] iteration: 1 of at most 100, error estimate 8.094e-07, converged, 26.7 ms
+[SUMMARY-79] f32 N=2^17 eps=0.0001 start=16: terms 19, outside 0 (kept 0, max |z|-1 -6.40e-06), qq-1 2.88e-06, iterations 1 converged, dense rank -1, weights not finite 0, max error 2.994e-05, relative l2 error 1.511e-04, time 58.1 ms, replica identical
