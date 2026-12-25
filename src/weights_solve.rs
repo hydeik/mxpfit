@@ -39,6 +39,7 @@ use num_traits::{Float, NumCast};
 use crate::error::{Error, Stage};
 use crate::scalar::{Field, Real, Scalar};
 use crate::scratch::{Scratch, refill};
+use crate::vector_state::zero_upper;
 
 /// The real number `value` in the real type of the scalar `T`.
 fn real_of<T: Scalar>(value: usize) -> Real<T> {
@@ -726,6 +727,7 @@ fn dense_solve_in<T: Scalar>(
         stack,
         Default::default(),
     );
+    zero_upper();
 
     // c <- Q^H rhs; its first `size` entries are the right-hand side of the
     // triangular system.
@@ -739,6 +741,7 @@ fn dense_solve_in<T: Scalar>(
         par,
         stack,
     );
+    zero_upper();
 
     // R = U S W^H
     refill(r, size * n, zero);
@@ -750,7 +753,7 @@ fn dense_solve_in<T: Scalar>(
     refill(s, size, zero);
     refill(u, size * size, zero);
     refill(w, n * size, zero);
-    svd::svd(
+    let decomposition = svd::svd(
         MatRef::from_column_major_slice(r, size, n),
         DiagMut::from_slice_mut(s),
         Some(MatMut::from_column_major_slice_mut(u, size, size)),
@@ -758,8 +761,9 @@ fn dense_solve_in<T: Scalar>(
         par,
         stack,
         Default::default(),
-    )
-    .map_err(|_| Error::NoConvergence {
+    );
+    zero_upper();
+    decomposition.map_err(|_| Error::NoConvergence {
         stage: Stage::Weights,
     })?;
 

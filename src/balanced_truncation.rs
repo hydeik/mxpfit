@@ -56,6 +56,7 @@ use crate::exponential_sum::{ExponentialSum, ExponentialSumRef};
 use crate::quasi_cauchy_rrd::self_adjoint_quasi_cauchy_rrd;
 use crate::scalar::{Field, Real, Scalar};
 use crate::storage::Storage;
+use crate::vector_state::zero_upper;
 
 /// What the last truncation of a [`BalancedTruncation`] did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -368,6 +369,7 @@ fn truncate_sum<T: Scalar>(
         one,
         Par::Seq,
     );
+    zero_upper();
     let b1: Vec<T> = (0..k)
         .map(|j| {
             let mut entry = zero;
@@ -425,14 +427,16 @@ fn symmetric_eigen<T: Scalar>(a: MatRef<'_, T>) -> Result<(Vec<T>, Mat<T>), EvdE
             par,
             Default::default(),
         ));
-        evd::self_adjoint_evd(
+        let decomposition = evd::self_adjoint_evd(
             a,
             DiagMut::from_slice_mut(&mut values),
             Some(vectors.as_mut()),
             par,
             MemStack::new(&mut buffer),
             Default::default(),
-        )?;
+        );
+        zero_upper();
+        decomposition?;
         return Ok((values, vectors));
     }
 
@@ -451,7 +455,7 @@ fn symmetric_eigen<T: Scalar>(a: MatRef<'_, T>) -> Result<(Vec<T>, Mat<T>), EvdE
         par,
         Default::default(),
     ));
-    evd::evd_cplx(
+    let decomposition = evd::evd_cplx(
         a.as_ref(),
         DiagMut::from_slice_mut(&mut complex_values),
         None,
@@ -459,7 +463,9 @@ fn symmetric_eigen<T: Scalar>(a: MatRef<'_, T>) -> Result<(Vec<T>, Mat<T>), EvdE
         par,
         MemStack::new(&mut buffer),
         Default::default(),
-    )?;
+    );
+    zero_upper();
+    decomposition?;
 
     for j in 0..n {
         values[j] = T::from_re_im(complex_values[j].re, complex_values[j].im);

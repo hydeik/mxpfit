@@ -57,6 +57,7 @@ use num_traits::{Float, NumCast, One, Zero};
 
 use crate::jacobi_svd::{JacobiSweeps, one_sided_jacobi_svd};
 use crate::scalar::{Field, Real, Scalar};
+use crate::vector_state::zero_upper;
 
 /// The con-eigenvalue decomposition of $A = X D^2 X^{\ast}$.
 #[derive(Debug)]
@@ -122,6 +123,7 @@ pub(crate) fn self_adjoint_coneigensolver<T: Scalar>(
     // Form G = D (X^T X) D.
     let mut g = Mat::<T>::zeros(n, n);
     matmul(g.as_mut(), Accum::Replace, x.transpose(), x, one, Par::Seq);
+    zero_upper();
     for j in 0..n {
         for i in 0..n {
             g[(i, j)] = g[(i, j)].mul_real(d[i] * d[j]);
@@ -174,6 +176,7 @@ pub(crate) fn self_adjoint_coneigensolver<T: Scalar>(
         one,
         Par::Seq,
     );
+    zero_upper();
 
     if !T::IS_REAL {
         // Rotate the phase of each con-eigenvector so that U^T U = I.

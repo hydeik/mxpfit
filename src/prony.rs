@@ -21,6 +21,7 @@ use crate::exponential_sum::ExponentialSum;
 use crate::scalar::{Field, Real, Scalar};
 use crate::scratch::{Scratch, refill};
 use crate::storage::Storage;
+use crate::vector_state::zero_upper;
 
 /// The complex scalar over the real type of `T`, as a scalar of the crate:
 /// `Complex<Real<T>>`.
@@ -161,7 +162,7 @@ pub(crate) fn real_eigenvalues<R: RealField + Copy>(
     let n = matrix.nrows();
     let (mut re, stack) = stack.make_with(n, |_| R::zero_impl());
     let (mut im, stack) = stack.make_with(n, |_| R::zero_impl());
-    evd::evd_real(
+    let decomposition = evd::evd_real(
         matrix,
         DiagMut::from_slice_mut(&mut re),
         DiagMut::from_slice_mut(&mut im),
@@ -170,7 +171,9 @@ pub(crate) fn real_eigenvalues<R: RealField + Copy>(
         Par::Seq,
         stack,
         Default::default(),
-    )?;
+    );
+    zero_upper();
+    decomposition?;
     for (value, (&re, &im)) in eigenvalues.iter_mut().zip(re.iter().zip(im.iter())) {
         *value = Complex::new(re, im);
     }
@@ -189,7 +192,7 @@ pub(crate) fn complex_eigenvalues<R: RealField>(
     eigenvalues: &mut [Complex<R>],
     stack: &mut MemStack,
 ) -> Result<(), EvdError> {
-    evd::evd_cplx(
+    let decomposition = evd::evd_cplx(
         matrix,
         DiagMut::from_slice_mut(eigenvalues),
         None,
@@ -197,7 +200,9 @@ pub(crate) fn complex_eigenvalues<R: RealField>(
         Par::Seq,
         stack,
         Default::default(),
-    )
+    );
+    zero_upper();
+    decomposition
 }
 
 /// The storage of the computation of the Prony roots, kept by a solver
@@ -291,6 +296,7 @@ impl<T: Scalar> PronyRoots<T> {
                 one,
                 Par::Seq,
             );
+            zero_upper();
         }
         // nu: the adjoint of the last row of the basis.
         nu.clear();
