@@ -43,6 +43,11 @@ const MISS_FACTOR: f64 = 100.0;
 /// residual is at most this part of that of the fit without them (ADR 0007).
 const ACCEPTED_RESIDUAL_RATIO: f64 = 0.1;
 
+/// The iteration for the weights is given up after this many iterations,
+/// whatever the number of Prony roots, and the dense solve follows: an
+/// iteration that converges late converges to a poor fit (ADR 0008).
+const MAX_ITERATIONS: usize = 5;
+
 /// The seed of the default starting vector of the Lanczos bidiagonalization.
 const START_VECTOR_SEED: u64 = 0x6d78_7066_6974_5f31;
 
@@ -56,8 +61,8 @@ pub enum WeightsSolve {
         /// solve with the preconditioner, was accepted.
         iterations: usize,
     },
-    /// The iteration did not converge and the weights come from the dense
-    /// solve: a column-pivoted QR factorization and a truncated singular
+    /// The iteration did not converge within 5 iterations and the weights
+    /// come from the dense solve: a column-pivoted QR factorization and a truncated singular
     /// value decomposition.
     Dense {
         /// The number of singular values retained.
@@ -697,12 +702,9 @@ impl<T: Scalar> FastEsprit<T> {
         self.complex_samples.clear();
         self.complex_samples
             .extend(samples.iter().map(|&x| to_complex(x)));
-        let path = self.weights.solve(
-            roots,
-            &self.complex_samples,
-            eps,
-            max_iterations(roots.len()),
-        )?;
+        let path = self
+            .weights
+            .solve(roots, &self.complex_samples, eps, MAX_ITERATIONS)?;
 
         //
         // For real samples the negative real roots were discarded. When the
@@ -787,7 +789,7 @@ impl<T: Scalar> FastEsprit<T> {
         let n_roots = roots.len();
         let mut path = self
             .weights
-            .solve(roots, samples, eps, max_iterations(n_roots))
+            .solve(roots, samples, eps, MAX_ITERATIONS)
             .ok()?;
         let split_roots =
             self.prony_roots
@@ -799,7 +801,7 @@ impl<T: Scalar> FastEsprit<T> {
         if roots.len() < n_roots {
             path = self
                 .weights
-                .solve(roots, samples, eps, max_iterations(roots.len()))
+                .solve(roots, samples, eps, MAX_ITERATIONS)
                 .ok()?;
         }
         let residual = self.weights.largest_residual(roots, samples)?;
@@ -813,11 +815,6 @@ struct Refit {
     path: WeightsPath,
     /// The number of negative real roots, each to be split into two terms.
     split_roots: usize,
-}
-
-/// The limit of the iteration for the weights of `n_roots` Prony roots.
-fn max_iterations(n_roots: usize) -> usize {
-    (5 * n_roots).max(100)
 }
 
 impl<T: Scalar> SubspaceTruncation<T> {

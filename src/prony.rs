@@ -91,10 +91,12 @@ impl Dimensions {
             .vectors::<ComplexOf<T>>(4, n)
             // The spectral matrix, and two more for its eigenvalues.
             .matrices::<T>(3, m, m)
-            // The factorization of the Gramian; of the dense solve, the
-            // Vandermonde matrix, then the triangular factor, its singular
-            // vectors on both sides and six matrices for their computation.
-            .matrices::<ComplexOf<T>>(1 + 3 + 6, m, m)
+            // The factorization of the Gramian, in double precision.
+            .matrices::<Complex<f64>>(1, m, m)
+            // Of the dense solve, the Vandermonde matrix, then the
+            // triangular factor, its singular vectors on both sides and six
+            // matrices for their computation.
+            .matrices::<ComplexOf<T>>(3 + 6, m, m)
             .matrices::<ComplexOf<T>>(1, n, m)
     }
 }

@@ -34,6 +34,7 @@ use faer::linalg::qr::no_pivoting::factor as householder;
 use faer::linalg::svd::{self, ComputeSvdVectors};
 use faer::matrix_free::{BiLinOp, LinOp};
 use faer::{ColMut, ColRef, Conj, MatMut, MatRef, Par};
+use num_complex::Complex;
 use num_traits::{Float, NumCast};
 
 use crate::error::{Error, Stage};
@@ -51,6 +52,18 @@ fn real_of<T: Scalar>(value: usize) -> Real<T> {
 /// On a generic scalar `a.div(b)` is ambiguous with `std::ops::Div::div`.
 fn div<T: Scalar>(a: T, b: T) -> T {
     Field::div(a, b)
+}
+
+/// The scalar `value` in double precision; exact.
+fn widen<T: Scalar>(value: T) -> Complex<f64> {
+    let widen = |x: Real<T>| <f64 as NumCast>::from(x).expect("a real scalar converts to `f64`");
+    Complex::new(widen(value.real()), widen(value.imag()))
+}
+
+/// The scalar nearest to `value`, componentwise.
+fn narrow<T: Scalar>(value: Complex<f64>) -> T {
+    let narrow = |x: f64| <Real<T> as NumCast>::from(x).expect("`f64` converts to a real scalar");
+    T::from_re_im(narrow(value.re), narrow(value.im))
 }
 
 /// The column Vandermonde matrix $V_{ij} = z_j^i$, $i = 0, \dots, m - 1$, in
@@ -191,20 +204,26 @@ impl<T: Scalar> BiLinOp<T> for Vandermonde<'_, T> {
 /// matrix, with $L$ unit lower triangular and $D$ diagonal: the
 /// preconditioner of the conjugate gradient iteration.
 ///
+/// The factorization runs in double precision for every scalar, and its
+/// factors are stored in it; [`solve_in_place`](Self::solve_in_place) rounds
+/// them to the scalar of its argument and runs in that scalar. In single precision the entries of the
+/// Gramian lose their digits for roots within about `1 / rows` of the unit
+/// circle (ADR 0008).
+///
 /// The value owns its storage and the work vectors of the factorization;
 /// [`factorize`](Self::factorize) reuses them.
 #[derive(Debug)]
-pub(crate) struct GramianLdlt<T> {
+pub(crate) struct GramianLdlt {
     n: usize,
     /// Column-major; the diagonal holds `D`, the strict lower triangle `L`.
-    ldlt: Vec<T>,
+    ldlt: Vec<Complex<f64>>,
     /// The inverses of the diagonal entries; one for an entry that is zero.
-    inverse_diagonal: Vec<T>,
+    inverse_diagonal: Vec<Complex<f64>>,
     /// The generators of the displacement of the Gramian.
-    generators: [Vec<T>; 4],
+    generators: [Vec<Complex<f64>>; 4],
 }
 
-impl<T: Scalar> GramianLdlt<T> {
+impl GramianLdlt {
     /// The factorization of the empty matrix; nothing is allocated.
     pub(crate) fn empty() -> Self {
         Self {
@@ -223,25 +242,29 @@ impl<T: Scalar> GramianLdlt<T> {
     /// which works on the displacement structure of the Gramian and never
     /// forms the matrix.
     ///
-    /// For a root with $|1 - |z_k|^2| < \varepsilon^{1/3}$ the diagonal
+    /// For a root with $|1 - |z_k|^2| < \varepsilon^{1/3}$, with
+    /// $\varepsilon$ the machine epsilon of double precision, the diagonal
     /// entry is computed as
     /// $\sigma_k^2 = h_{kk} - \sum_{j<k} |L_{kj}|^2 \sigma_j^2$, with
     /// $h_{kk}$ the diagonal entry of the Gramian: the quotient the algorithm
     /// takes otherwise is rounding noise on and next to the unit circle.
-    pub(crate) fn factorize(&mut self, rows: usize, roots: &[T]) {
-        let z = roots;
-        let (m, n) = (rows, z.len());
-        let one = T::one_impl();
-        let real_one = <Real<T> as num_traits::One>::one();
-        let near_unit_circle = <Real<T> as Float>::epsilon().cbrt();
-        let m_real = real_of::<T>(m);
+    pub(crate) fn factorize<T: Scalar>(&mut self, rows: usize, roots: &[T]) {
+        let (m, n) = (rows, roots.len());
+        let one = Complex::new(1.0, 0.0);
+        let zero = Complex::new(0.0, 0.0);
+        let near_unit_circle = f64::EPSILON.cbrt();
+        let z = |i: usize| widen(roots[i]);
+        let m_real = m as f64;
+        // The power of the oracle: `x.powf(..)` would be that of
+        // `num_complex`, which rounds differently.
+        let pow = |x: Complex<f64>, exponent: f64| Field::powf(x, exponent);
 
         let gramian = |i: usize, j: usize| {
-            let arg = z[i].conj() * z[j];
+            let arg = z(i).conj() * z(j);
             if arg == one {
-                T::from_real(m_real)
+                Complex::new(m_real, 0.0)
             } else {
-                div(one - arg.powf(m_real), one - arg)
+                div(one - pow(arg, m_real), one - arg)
             }
         };
 
@@ -252,7 +275,7 @@ impl<T: Scalar> GramianLdlt<T> {
             generators: [y1, y2, x1, x2],
             ..
         } = self;
-        refill(ldlt, n * n, T::zero_impl());
+        refill(ldlt, n * n, zero);
         refill(inverse_diagonal, n, one);
         if n == 0 {
             return;
@@ -268,11 +291,11 @@ impl<T: Scalar> GramianLdlt<T> {
         y1.clear();
         y1.extend(ldlt[..n].iter().map(|&b| one - b));
         y2.clear();
-        y2.extend(z.iter().map(|x| x.conj().powf(m_real)));
+        y2.extend((0..n).map(z).map(|x| pow(x.conj(), m_real)));
         x1.clear();
-        x1.extend(z.iter().map(|x| div(one, x.conj())));
+        x1.extend((0..n).map(z).map(|x| div(one, x.conj())));
         x2.clear();
-        x2.extend(z.iter().map(|x| -x.conj().powf(m_real - real_one)));
+        x2.extend((0..n).map(z).map(|x| -pow(x.conj(), m_real - 1.0)));
         for v in [&mut *y2, &mut *x1, &mut *x2] {
             let head = v[0];
             for (value, &b) in v.iter_mut().zip(&ldlt[..n]) {
@@ -284,13 +307,13 @@ impl<T: Scalar> GramianLdlt<T> {
         for k in 1..n {
             let (mu1, mu2) = (x1[k], x2[k]);
             let (nu1, nu2) = (y1[k].conj(), y2[k].conj());
-            let zk_inv = div(one, z[k]);
-            let denom = zk_inv.conj() - z[k];
+            let zk_inv = div(one, z(k));
+            let denom = zk_inv.conj() - z(k);
 
-            if Float::abs(real_one - z[k].abs2()) < near_unit_circle {
+            if (1.0 - z(k).abs2()).abs() < near_unit_circle {
                 sigma2 = gramian(k, k);
                 for j in 0..k {
-                    sigma2 -= T::from_real(ldlt[at(k, j)].abs2() * ldlt[at(j, j)].real());
+                    sigma2 -= Complex::new(ldlt[at(k, j)].abs2() * ldlt[at(j, j)].real(), 0.0);
                 }
             } else {
                 sigma2 = div(mu1 * nu1 + mu2 * nu2, denom);
@@ -299,7 +322,7 @@ impl<T: Scalar> GramianLdlt<T> {
 
             let (c1, c2) = (div(mu1.conj(), sigma2), div(mu2.conj(), sigma2));
             for i in k + 1..n {
-                let b = div(c1 * y1[i] + c2 * y2[i], zk_inv - z[i].conj());
+                let b = div(c1 * y1[i] + c2 * y2[i], zk_inv - z(i).conj());
                 ldlt[at(i, k)] = b;
                 x1[i] -= mu1 * b;
                 x2[i] -= mu2 * b;
@@ -310,15 +333,15 @@ impl<T: Scalar> GramianLdlt<T> {
 
         for (i, inverse) in inverse_diagonal.iter_mut().enumerate() {
             let d = ldlt[at(i, i)];
-            if d != T::zero_impl() {
+            if d != zero {
                 *inverse = div(one, d);
             }
         }
     }
 
-    /// The entry `(i, j)`, `i > j`, of `L`.
-    fn l(&self, i: usize, j: usize) -> T {
-        self.ldlt[i + j * self.n]
+    /// The entry `(i, j)`, `i > j`, of `L`, rounded to `T`.
+    fn l<T: Scalar>(&self, i: usize, j: usize) -> T {
+        narrow(self.ldlt[i + j * self.n])
     }
 
     /// `x <- (L D L^H)^{-1} x`.
@@ -326,21 +349,21 @@ impl<T: Scalar> GramianLdlt<T> {
     /// Port of `VandermondePreconditioner::_solve_impl`: forward substitution
     /// with `L`, column by column, the scaling with the inverse diagonal, and
     /// back substitution with `L^H`, row by row.
-    fn solve_in_place(&self, x: &mut [T]) {
+    fn solve_in_place<T: Scalar>(&self, x: &mut [T]) {
         let n = self.n;
         for j in 0..n {
             let xj = x[j];
             for (i, xi) in x.iter_mut().enumerate().skip(j + 1) {
-                *xi -= self.l(i, j) * xj;
+                *xi -= self.l::<T>(i, j) * xj;
             }
         }
         for (value, &inverse) in x.iter_mut().zip(&self.inverse_diagonal) {
-            *value *= inverse;
+            *value *= narrow::<T>(inverse);
         }
         for j in (0..n).rev() {
             let mut s = T::zero_impl();
             for (i, &xi) in x.iter().enumerate().skip(j + 1) {
-                s += self.l(i, j).conj() * xi;
+                s += self.l::<T>(i, j).conj() * xi;
             }
             x[j] -= s;
         }
@@ -373,7 +396,7 @@ pub(crate) struct WeightsWorkspace<T: Scalar> {
     weights: Vec<T>,
     /// The weights set aside by [`WeightsWorkspace::set_aside`].
     weights_set_aside: Vec<T>,
-    gramian: GramianLdlt<T>,
+    gramian: GramianLdlt,
     iteration: IterationWork<T>,
     dense: DenseWork<T>,
     scratch: Scratch,
@@ -843,23 +866,22 @@ fn dense_solve_in<T: Scalar>(
 #[cfg(test)]
 mod tests {
     use faer::dyn_stack::MemBuffer;
-    use num_complex::Complex;
 
     use super::*;
     use crate::fixtures;
     use crate::test_support::{C64, Random, TestScalar};
 
-    impl<T: Scalar> GramianLdlt<T> {
+    impl GramianLdlt {
         /// Factorizes the Gramian of the matrix with `rows` rows in `roots`.
-        fn new(rows: usize, roots: &[T]) -> Self {
+        fn new<T: Scalar>(rows: usize, roots: &[T]) -> Self {
             let mut factorization = Self::empty();
             factorization.factorize(rows, roots);
             factorization
         }
 
         /// The entry `j` of `D`.
-        fn d(&self, j: usize) -> T {
-            self.ldlt[j + j * self.n]
+        fn d<T: Scalar>(&self, j: usize) -> T {
+            narrow(self.ldlt[j + j * self.n])
         }
     }
 
@@ -958,8 +980,7 @@ mod tests {
     }
 
     /// The moduli the tests of the corrected diagonal run at: on the unit
-    /// circle, on both sides of the threshold `cbrt(eps)` of either
-    /// precision, outside the unit circle, and well inside the unit disk.
+    /// circle, on both sides of the threshold `cbrt(eps)`, outside the unit circle, and well inside the unit disk.
     const MODULI: [f64; 9] = [
         1.0,
         1.0 - 1e-9,
@@ -1129,10 +1150,10 @@ mod tests {
     }
 
     /// `L D L^H` of a factorization, in double precision, column-major.
-    fn reconstruct<T: TestScalar>(f: &GramianLdlt<T>) -> Vec<C64> {
+    fn reconstruct<T: TestScalar>(f: &GramianLdlt) -> Vec<C64> {
         let n = f.n;
         let l = |i: usize, j: usize| match i.cmp(&j) {
-            std::cmp::Ordering::Greater => f.l(i, j).to_c64(),
+            std::cmp::Ordering::Greater => f.l::<T>(i, j).to_c64(),
             std::cmp::Ordering::Equal => C64::new(1.0, 0.0),
             std::cmp::Ordering::Less => C64::new(0.0, 0.0),
         };
@@ -1141,7 +1162,7 @@ mod tests {
             for i in 0..n {
                 g.push(
                     (0..n)
-                        .map(|k| l(i, k) * f.d(k).to_c64() * l(j, k).conj())
+                        .map(|k| l(i, k) * f.d::<T>(k).to_c64() * l(j, k).conj())
                         .sum(),
                 );
             }
@@ -1156,14 +1177,15 @@ mod tests {
             let factorization = GramianLdlt::new(ROWS, &roots);
 
             let expected = gramian(ROWS, &to_c64(&roots));
-            let deviation = relative_deviation(&reconstruct(&factorization), &expected);
+            let deviation = relative_deviation(&reconstruct::<T>(&factorization), &expected);
             // The closed form of the Gramian and, outside the threshold, the
             // quotient cancel next to the unit circle. Largest deviations
-            // measured: 199 eps in single precision, 3.2e6 eps in double
-            // precision (modulus `1 - 1e-5`, just outside the threshold).
-            // Without the correction the factorization is NaN on the unit
-            // circle and off by 2e7 eps (single precision) to 1e18 eps
-            // (double precision) next to it, for complex roots.
+            // measured: 0.3 eps in single precision, whose factorization
+            // runs in double precision, and 3.2e6 eps in double precision
+            // (modulus `1 - 1e-5`, just outside the threshold). Without the
+            // correction the factorization is NaN on the unit circle and off
+            // by up to 1e18 eps next to it in double precision, for complex
+            // roots.
             let bound = if T::EPSILON > 1e-10 { 1e3 } else { 2e7 };
             assert!(
                 deviation < bound * T::EPSILON,
@@ -1186,7 +1208,7 @@ mod tests {
         let factorization = GramianLdlt::new(ROWS, &roots);
 
         assert_eq!(
-            factorization.d(0).to_c64(),
+            factorization.d::<T>(0).to_c64(),
             C64::new(ROWS as f64, 0.0),
             "{}",
             T::TAG
@@ -1228,7 +1250,7 @@ mod tests {
                 solution.path
             );
             let deviation = relative_deviation(&to_c64(&solution.weights), &to_c64(&expected));
-            // Largest deviations measured: 1.8e3 eps in single precision,
+            // Largest deviations measured: 2.1e3 eps in single precision,
             // 5.2e4 eps in double precision.
             let bound = if T::EPSILON > 1e-10 { 1e4 } else { 2e5 };
             assert!(
@@ -1242,6 +1264,37 @@ mod tests {
     #[test]
     fn the_iteration_recovers_known_weights_on_and_next_to_the_unit_circle_in_all_scalars() {
         in_all_scalars!(the_iteration_recovers_known_weights_on_and_next_to_the_unit_circle);
+    }
+
+    /// Roots within `1 / N` of the unit circle, a few times `1 / N` apart: the
+    /// system is well enough conditioned for single precision, and the
+    /// factorization of its Gramian is not. With the factorization in single
+    /// precision the iteration takes 26 iterations here, in double precision
+    /// 2 (ADR 0008).
+    #[test]
+    fn single_precision_weights_next_to_the_unit_circle_are_recovered_within_5_iterations() {
+        let rows = 1 << 16;
+        let n = 10;
+        let roots: Vec<Complex<f32>> = (0..n)
+            .map(|j| {
+                let radius = 1.0 - (j + 1) as f64 / (n * rows) as f64;
+                let angle = 3.5 * (j as f64 - 4.5) / rows as f64;
+                Complex::from_parts(radius * angle.cos(), radius * angle.sin())
+            })
+            .collect();
+        let expected = known_weights::<Complex<f32>>(n);
+        let rhs = samples(rows, &roots, &expected);
+
+        let solution = solve_weights(&roots, &rhs, 1e-6, 5).unwrap();
+
+        assert!(
+            matches!(solution.path, WeightsPath::ConjugateGradient { .. }),
+            "the path is {:?}",
+            solution.path
+        );
+        // Measured: 9.5e-4.
+        let deviation = relative_deviation(&to_c64(&solution.weights), &to_c64(&expected));
+        assert!(deviation < 1e-2, "the weights deviate by {deviation:e}");
     }
 
     fn the_dense_solve_recovers_known_weights<T: TestScalar>() {
@@ -1456,6 +1509,14 @@ mod tests {
         "vandermonde_least_squares_disk_tight_maxit1_c64",
     ];
 
+    /// The fixture whose path is not that of the oracle by a departure, and not
+    /// by rounding: the oracle factorizes the Gramian of single precision
+    /// fits in single precision, and its iteration does not converge; with
+    /// the factorization in double precision that of the port does, far past
+    /// the 5 iterations a fit allows (ADR 0008). The path is not compared on
+    /// it, the dense solve is (ADR 0001).
+    const DEPARTED_VERDICT: &str = "vandermonde_least_squares_close_pair_c32";
+
     /// The number of iterations of the oracle from which the course of the
     /// iteration is not determined to rounding level.
     ///
@@ -1535,8 +1596,8 @@ mod tests {
     }
 
     /// Runs the iteration on the given right-hand side and compares it with
-    /// the oracle (ADR 0001): the verdict, where it is determined to
-    /// rounding level, and the fitted values where both converged (the
+    /// the oracle (ADR 0001): the verdict, if `compares_verdict` is set, and
+    /// the fitted values where both converged (the
     /// result of an iteration that did not converge is discarded).
     fn iteration_agrees_with_the_oracle<T: TestScalar>(
         name: &str,
@@ -1545,10 +1606,10 @@ mod tests {
         eps: Real<T>,
         max_iterations: usize,
         oracle: &OracleIteration,
-        stable_verdict: bool,
+        compares_verdict: bool,
     ) {
         let iteration = conjugate_gradient(roots, rhs, eps, max_iterations);
-        if stable_verdict {
+        if compares_verdict {
             assert_eq!(iteration.converged, oracle.converged, "{name}");
         }
         if let (true, true, Some(oracle_weights)) =
@@ -1611,7 +1672,8 @@ mod tests {
         } else {
             fixture_vector(&output["weights"])
         };
-        let stable_verdict = !UNSTABLE_VERDICT.contains(&name.as_str());
+        let compares_verdict =
+            !UNSTABLE_VERDICT.contains(&name.as_str()) && name != DEPARTED_VERDICT;
         let oracle = OracleIteration {
             converged: oracle_converged,
             iterations: oracle_iterations,
@@ -1625,7 +1687,7 @@ mod tests {
             eps,
             max_iterations,
             &oracle,
-            stable_verdict,
+            compares_verdict,
         );
 
         if perturbed_trials > 0 {
@@ -1645,7 +1707,7 @@ mod tests {
                     eps,
                     max_iterations,
                     &oracle,
-                    stable_verdict,
+                    compares_verdict,
                 );
             }
             return;
@@ -1684,7 +1746,7 @@ mod tests {
         }
 
         // The whole solve reports the path of the oracle.
-        if stable_verdict {
+        if compares_verdict {
             let solution = solve_weights(&roots, &rhs, eps, max_iterations).unwrap();
             match solution.path {
                 WeightsPath::ConjugateGradient { .. } => assert!(oracle_converged, "{name}"),

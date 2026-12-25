@@ -194,13 +194,13 @@
 //!    diagonal $D$ from a quotient that is rounding noise there, and with a
 //!    term that was not yet set; the iteration then failed. The crate uses
 //!    the difference formula of the algorithm for
-//!    $\bigl| 1 - |z|^2 \bigr| < u^{1/3}$, with $u$ the machine epsilon
-//!    (ADR 0004).
+//!    $\bigl| 1 - |z|^2 \bigr| < u^{1/3}$, with $u$ the machine epsilon of
+//!    the precision the factorization runs in (ADR 0004).
 //! 4. **Single precision.** The Gramian of the Vandermonde matrix called
 //!    `std::pow` with an integer exponent, which did not compile for
 //!    `float`; the fits of the C++ version existed in double precision
-//!    only. The crate evaluates the power in the working precision, and all
-//!    of it runs in single precision.
+//!    only. The crate evaluates the power with a real exponent, and its
+//!    fits exist in single precision as well.
 //! 5. **Weights for a grid that does not start at zero.** The weights of
 //!    the least-squares problem belong to the powers $z_j^k$; those of the
 //!    sum are $w_j \\, e^{+a_j x_0}$. The C++ version multiplied by
@@ -311,6 +311,14 @@
 //!     [`Error::NumericalBreakdown`]; the C++ version returned the empty sum
 //!     for it, its test of the discarded tail comparing infinity with
 //!     infinity.
+//! 11. **Iteration for the weights.** The Gramian of single precision fits
+//!     is factorized in double precision, and the factors are rounded to
+//!     single precision: for Prony roots within about $1 / N$ of the unit
+//!     circle a factorization in single precision is rounding noise. The
+//!     conjugate gradient iteration is given up after 5 iterations, for all
+//!     four scalars, and the dense solve follows; the C++ version allowed
+//!     $\max(100, 5 n)$ iterations for $n$ roots. An iteration that
+//!     converges late converges to a poor fit (ADR 0008).
 //!
 //! Where the C++ version owes its accuracy to the order of its operations,
 //! the crate reproduces the arithmetic of the C++ build its fixtures come
