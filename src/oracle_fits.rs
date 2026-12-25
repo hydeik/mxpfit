@@ -531,6 +531,63 @@ fn a_fit_restarted_in_the_row_space_allocates_nothing_beyond_the_returned_sum<T:
     }
 }
 
+/// The same for the fits of real samples that solve for the weights again
+/// after a miss (ADR 0007): the fit with the negative real root put back is
+/// taken in one case and refused in the other.
+fn a_fit_after_a_miss_allocates_nothing_beyond_the_returned_sum<T: FitScalar>() {
+    let n = 128;
+    let grid = Grid {
+        x0: T::real_from_f64(0.0),
+        delta: T::real_from_f64(1.0),
+    };
+    let eps = T::real_from_f64(accuracy::<T>());
+    let samples: Vec<T> = (0..n)
+        .map(|k| {
+            let k = f64::from(k);
+            let value = 0.95f64.powf(k)
+                + 0.5 * 0.97f64.powf(k) * (0.3 * k).cos()
+                + 0.7 * 0.6f64.powf(k)
+                + 0.3 * (std::f64::consts::PI * k).cos();
+            T::from_c64(C64::new(value, 0.0))
+        })
+        .collect();
+    for (max_terms, split_roots) in [(10, 1), (3, 0)] {
+        let mut solver = FastEsprit::<T>::new(n as usize, 64, max_terms).unwrap();
+        let first = solver.fit(&samples, grid, eps).unwrap();
+        // The premises of the count.
+        let info = *solver.last_fit().unwrap();
+        assert_eq!(info.split_roots, split_roots, "{}", T::TAG);
+        assert!(
+            info.lanczos_rank <= SMALL_FIT
+                && matches!(info.weights_solve, WeightsSolve::Iterative { .. }),
+            "{}: {info:?}",
+            T::TAG
+        );
+
+        for _ in 0..3 {
+            let mut sum = None;
+            let allocations = allocations::count(|| sum = Some(solver.fit(&samples, grid, eps)));
+            assert_eq!(sum.unwrap().unwrap(), first);
+            assert_eq!(
+                allocations,
+                ALLOCATIONS_OF_A_SUM,
+                "{}, max_terms = {max_terms}",
+                T::TAG
+            );
+        }
+    }
+}
+
+#[test]
+fn a_fit_after_a_miss_allocates_nothing_beyond_the_returned_sum_f32() {
+    a_fit_after_a_miss_allocates_nothing_beyond_the_returned_sum::<f32>();
+}
+
+#[test]
+fn a_fit_after_a_miss_allocates_nothing_beyond_the_returned_sum_f64() {
+    a_fit_after_a_miss_allocates_nothing_beyond_the_returned_sum::<f64>();
+}
+
 #[test]
 fn a_fit_restarted_in_the_row_space_allocates_nothing_beyond_the_returned_sum_f32() {
     a_fit_restarted_in_the_row_space_allocates_nothing_beyond_the_returned_sum::<f32>();

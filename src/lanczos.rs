@@ -52,6 +52,7 @@ use faer::{Accum, ColMut, ColRef, MatRef, Par};
 use num_traits::{Float, One, Zero};
 
 use crate::scalar::{Real, Scalar};
+use crate::vector_state::zero_upper;
 
 /// The partial Lanczos bidiagonalization of an operator, and the storage it
 /// is computed in.
@@ -383,6 +384,7 @@ fn gram_schmidt_pass<T: Scalar>(v: &mut [T], basis: MatRef<'_, T>, tmp: &mut [T]
         one,
         Par::Seq,
     );
+    zero_upper();
     matmul(
         ColMut::from_slice_mut(v).as_mat_mut(),
         Accum::Add,
@@ -391,6 +393,7 @@ fn gram_schmidt_pass<T: Scalar>(v: &mut [T], basis: MatRef<'_, T>, tmp: &mut [T]
         T::from_real(-Real::<T>::one()),
         Par::Seq,
     );
+    zero_upper();
 }
 
 #[cfg(test)]

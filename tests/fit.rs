@@ -122,7 +122,7 @@ for_all_scalars!(
     zero_samples_give_the_empty_sum,
     the_default_starting_vector_is_reproducible,
     a_fit_capped_by_the_maximum_number_of_terms_keeps_the_roots_of_the_signal,
-    a_negative_real_root_is_split_by_esprit_and_dropped_by_fast_esprit_for_real_samples,
+    a_negative_real_root_of_real_samples_is_split_by_both_methods,
     constant_samples_are_fitted_when_the_fft_is_zero_padded,
     one_undamped_mode_whose_number_is_the_fft_length_is_fitted,
     constant_samples_in_a_window_of_four_rows_are_fitted,
@@ -134,6 +134,8 @@ for_all_scalars!(
     fast_esprit_fits_samples_of_every_size,
     a_power_of_two_in_the_samples_changes_only_the_weights_and_those_exactly,
     subnormal_samples_are_fitted,
+    a_spurious_negative_real_root_stays_discarded,
+    a_negative_real_root_whose_term_grows_is_put_back_by_its_largest_value,
     weights_that_overflow_when_scaled_back_are_a_breakdown,
     weights_in_the_range_of_the_scalar_are_returned_whatever_the_grid,
 );
@@ -952,7 +954,8 @@ fn capped_fits(samples: &[f64], delta: f64, max_terms: usize, eps: f64) -> (f64,
             info.capped && info.lanczos_rank > max_terms,
             "{which}: {info:?}"
         );
-        assert!(fitted.len() <= max_terms);
+        // A root that is split counts once.
+        assert!(fitted.len() <= max_terms + info.split_roots);
         // Conjugate pairs are kept whole: the fit of real samples is real.
         let imaginary = max_imaginary_part(&fitted, samples.len(), delta);
         let scale = wide.iter().map(|x| x.norm()).fold(0.0, f64::max);
@@ -1082,9 +1085,7 @@ fn capped_fits_of_a_noisy_damped_sum_keep_the_terms_of_the_sum() {
 /// Samples `2 (-0.9)^k + 0.5^k`: the Prony roots are `-0.9` and `0.5`. The
 /// exponent of the negative root is `-log(0.9) ∓ iπ`, which has no conjugate
 /// partner among the roots.
-fn a_negative_real_root_is_split_by_esprit_and_dropped_by_fast_esprit_for_real_samples<
-    T: Sample,
->() {
+fn a_negative_real_root_of_real_samples_is_split_by_both_methods<T: Sample>() {
     use std::f64::consts::{LN_2, PI};
     let n = 64;
     let samples: Vec<T> = (0..n)
@@ -1110,12 +1111,9 @@ fn a_negative_real_root_is_split_by_esprit_and_dropped_by_fast_esprit_for_real_s
             .fit(&samples, unit_grid, accuracy)
             .unwrap(),
     );
-    let fast = T::widen(
-        FastEsprit::<T>::new(n as usize, 32, 4)
-            .unwrap()
-            .fit(&samples, unit_grid, accuracy)
-            .unwrap(),
-    );
+    let mut solver = FastEsprit::<T>::new(n as usize, 32, 4).unwrap();
+    let fast = T::widen(solver.fit(&samples, unit_grid, accuracy).unwrap());
+    let split_roots = solver.last_fit().unwrap().split_roots;
 
     assert!(has(&plain, C64::new(LN_2, 0.0)), "{plain:?}");
     assert!(has(&fast, C64::new(LN_2, 0.0)), "{fast:?}");
@@ -1131,21 +1129,24 @@ fn a_negative_real_root_is_split_by_esprit_and_dropped_by_fast_esprit_for_real_s
             assert!(sum.max_error(&wide, 0.0, 1.0) <= tolerance, "{sum:?}");
         }
         assert_eq!(plain.len(), 2);
+        assert_eq!(split_roots, 0);
     } else {
-        // ESPRIT: two terms with conjugate exponents and half the weight
-        // each, so that the sum is real on the grid.
-        assert_eq!(plain.len(), 3, "{plain:?}");
-        assert!(has(&plain, C64::new(decay, -PI)), "{plain:?}");
-        assert!(has(&plain, C64::new(decay, PI)), "{plain:?}");
-        assert!(plain.max_error(&wide, 0.0, 1.0) <= tolerance, "{plain:?}");
-        for (a, w) in plain.exponents.iter().zip(&plain.weights) {
-            if a.im.abs() > 1.0 {
-                assert!((w - C64::new(1.0, 0.0)).norm() <= tolerance, "{plain:?}");
+        // Two terms with conjugate exponents and half the weight each, so
+        // that the sum is real on the grid.
+        for sum in [&plain, &fast] {
+            assert_eq!(sum.len(), 3, "{sum:?}");
+            assert!(has(sum, C64::new(decay, -PI)), "{sum:?}");
+            assert!(has(sum, C64::new(decay, PI)), "{sum:?}");
+            assert!(sum.max_error(&wide, 0.0, 1.0) <= tolerance, "{sum:?}");
+            for (a, w) in sum.exponents.iter().zip(&sum.weights) {
+                if a.im.abs() > 1.0 {
+                    assert!((w - C64::new(1.0, 0.0)).norm() <= tolerance, "{sum:?}");
+                }
             }
+            let imaginary = max_imaginary_part(sum, n as usize, 1.0);
+            assert!(imaginary <= 100.0 * T::EPSILON, "{imaginary:e}: {sum:?}");
         }
-        // Fast ESPRIT: the root is discarded and not replaced.
-        assert!(fast.exponents.iter().all(|a| a.im.abs() < 1.0), "{fast:?}");
-        assert!(fast.max_error(&wide, 0.0, 1.0) > 1.0, "{fast:?}");
+        assert_eq!(split_roots, 1);
     }
 }
 
@@ -1225,8 +1226,8 @@ fn rounding_level<T: Sample>(n_samples: usize) -> f64 {
 /// number of samples, and the fit is right (ADR 0006). The oracle
 /// normalizes the vector of rounding errors and misses the samples.
 ///
-/// Real samples `(-1)^k` are not among them:
-/// [`real_samples_with_the_prony_root_minus_one_are_a_documented_limit`].
+/// Real samples `(-1)^k` are fitted as well, by two terms:
+/// [`real_samples_with_the_prony_root_minus_one_are_fitted_by_two_terms`].
 fn one_undamped_mode_whose_number_is_the_fft_length_is_fitted<T: Sample>() {
     let accuracy = T::real_of(eps::<T>());
     let signals: &[usize] = if T::COMPLEX { &[0, 1, 2] } else { &[0] };
@@ -1330,15 +1331,13 @@ fn a_breakdown_in_the_last_step_the_hankel_matrix_allows_is_fitted<T: Sample>() 
     }
 }
 
-/// A documented limit of the root selection of the fast method
-/// (`FastEsprit`, "Limits"), which the oracle shares: the Prony root of
-/// real samples `(-1)^k` is `-1`, and a negative real root of real samples
-/// is discarded. The bidiagonalization is sound, also where the number of
-/// samples is the FFT length and it stops on a breakdown: the Lanczos rank
-/// is two. The fit is an `Ok` that misses the samples. The plain method
-/// fits them, by two terms with conjugate exponents.
-fn real_samples_with_the_prony_root_minus_one_are_a_documented_limit<T: Sample>() {
-    assert!(!T::COMPLEX);
+/// The Prony root of real samples `(-1)^k` is `-1`, a negative real root.
+/// The fit without it is the empty sum, a miss: the root is put back and
+/// split into two terms with conjugate exponents, as the plain method splits
+/// it (ADR 0007); that method is checked on the same samples. The
+/// bidiagonalization is sound, also where the number of samples is the FFT
+/// length and it stops on a breakdown: the Lanczos rank is two.
+fn real_samples_with_the_prony_root_minus_one_are_fitted_by_two_terms<T: Sample>() {
     let accuracy = T::real_of(eps::<T>());
     let tolerance = if T::SINGLE { 1.0e-3 } else { 1.0e-9 };
     for n in FFT_LENGTHS {
@@ -1357,22 +1356,280 @@ fn real_samples_with_the_prony_root_minus_one_are_a_documented_limit<T: Sample>(
 
         let info = *solver.last_fit().unwrap();
         assert_eq!((info.lanczos_rank, info.capped), (2, false), "N = {n}");
-        // If the fit is right, the limit is gone: remove it from the
-        // documentation of `FastEsprit` and of the crate, and make this
-        // test one of `one_undamped_mode_whose_number_is_the_fft_length_is_fitted`.
-        let error = T::widen(sum).max_error(&wide, 0.0, 1.0);
-        assert!(error >= 0.5, "N = {n}: error {error:e}");
+        assert_eq!(info.split_roots, 1, "N = {n}");
+        let fitted = T::widen(sum);
+        // The two terms; for some numbers of samples a third one of the
+        // spurious positive root the Lanczos rank leaves room for.
+        let (terms, spurious): (Vec<_>, Vec<_>) = fitted
+            .exponents
+            .iter()
+            .zip(&fitted.weights)
+            .partition(|(_, w)| w.norm() > rounding_level::<T>(n));
+        assert_eq!(terms.len(), 2, "N = {n}: {fitted:?}");
+        assert!(spurious.len() <= 1, "N = {n}: {fitted:?}");
+        let error = fitted.max_error(&wide, 0.0, 1.0);
+        assert!(error <= rounding_level::<T>(n), "N = {n}: error {error:e}");
     }
 }
 
-#[test]
-fn real_samples_with_the_prony_root_minus_one_are_a_documented_limit_f32() {
-    real_samples_with_the_prony_root_minus_one_are_a_documented_limit::<f32>();
+/// The threshold of a miss relative to the size of the scaled samples, for
+/// the accuracy of the tests: `100 max(eps, u^(3/4))` (ADR 0007).
+fn miss_threshold<T: Sample>() -> f64 {
+    100.0 * eps::<T>().max(T::EPSILON.powf(0.75))
 }
 
-#[test]
-fn real_samples_with_the_prony_root_minus_one_are_a_documented_limit_f64() {
-    real_samples_with_the_prony_root_minus_one_are_a_documented_limit::<f64>();
+/// `n` real samples `sum_j c_j r_j^k cos(phi_j k)` for the terms
+/// `(c, r, phi)`.
+fn real_modes<T: Sample>(terms: &[(f64, f64, f64)], n: usize) -> Vec<T> {
+    (0..n)
+        .map(|k| {
+            let k = k as f64;
+            let value = terms
+                .iter()
+                .map(|&(c, r, phi)| c * r.powf(k) * (phi * k).cos())
+                .sum();
+            T::of(value, 0.0)
+        })
+        .collect()
+}
+
+/// The largest error of `sum` on the grid of [`unit_grid`], relative to the
+/// largest sample.
+fn relative_error<T: Sample>(sum: &Wide, samples: &[T]) -> f64 {
+    let wide = widened(samples);
+    let largest = wide.iter().map(|z| z.norm()).fold(0.0, f64::max);
+    sum.max_error(&wide, 0.0, 1.0) / largest
+}
+
+/// Runs the tests of the negative real roots of real samples, which a
+/// complex scalar has no part in.
+macro_rules! for_real_scalars {
+    ($($test:ident),* $(,)?) => {
+        mod real_scalars {
+            $(mod $test {
+                #[test]
+                fn f32() {
+                    super::super::$test::<f32>();
+                }
+
+                #[test]
+                fn f64() {
+                    super::super::$test::<f64>();
+                }
+            })*
+        }
+    };
+}
+
+for_real_scalars!(
+    real_samples_with_the_prony_root_minus_one_are_fitted_by_two_terms,
+    a_refit_that_gains_too_little_is_not_taken,
+    a_negative_real_root_with_a_small_term_stays_discarded,
+    a_small_negative_real_root_stays_discarded_next_to_one_put_back,
+    a_fit_with_a_split_root_depends_neither_on_the_size_of_the_samples_nor_on_the_grid,
+    a_capped_fit_has_a_term_more_than_the_maximum_for_each_split_root,
+    a_refit_whose_weights_overflow_is_a_breakdown_and_not_the_fit_that_misses,
+);
+
+/// The two modes `0.5^k + 0.9^k` in a fit of Lanczos rank three, from a
+/// real starting vector: the third Prony root is negative and does not
+/// belong to the samples. A complex scalar keeps it, with a negligible
+/// weight; a real one discards it, and as the fit is no miss it is not put
+/// back.
+fn a_spurious_negative_real_root_stays_discarded<T: Sample>() {
+    let samples = two_modes::<T>(1.0);
+    let mut solver = FastEsprit::<T>::new(32, 16, 6).unwrap();
+    let mut generator = Random(1);
+    let start_vector: Vec<T> = (0..17).map(|_| T::of(generator.real(), 0.0)).collect();
+    solver.set_start_vector(&start_vector).unwrap();
+
+    let sum = solver
+        .fit(&samples, unit_grid::<T>(), T::real_of(eps::<T>()))
+        .unwrap();
+
+    let info = *solver.last_fit().unwrap();
+    let fitted = T::widen(sum);
+    assert_eq!((info.lanczos_rank, info.split_roots), (3, 0));
+    let negative_real = fitted
+        .exponents
+        .iter()
+        .filter(|a| (a.im.abs() - std::f64::consts::PI).abs() <= 1.0e-6)
+        .count();
+    assert_eq!(negative_real, usize::from(T::COMPLEX), "{fitted:?}");
+    assert_eq!(fitted.len(), 2 + negative_real, "{fitted:?}");
+}
+
+/// Three modes, four terms of them, and `0.3 (-1)^k`, cut to three terms.
+/// With the negative real root put back the residual falls from 0.27 to 0.15
+/// of the largest sample: no tenfold gain, so that the fit without the root
+/// is returned, with its weights.
+fn a_refit_that_gains_too_little_is_not_taken<T: Sample>() {
+    use std::f64::consts::PI;
+    let samples = real_modes::<T>(
+        &[
+            (1.0, 0.95, 0.0),
+            (0.5, 0.97, 0.3),
+            (0.7, 0.6, 0.0),
+            (0.3, 1.0, PI),
+        ],
+        128,
+    );
+    let mut solver = FastEsprit::<T>::new(128, 64, 3).unwrap();
+
+    let sum = solver
+        .fit(&samples, unit_grid::<T>(), T::real_of(eps::<T>()))
+        .unwrap();
+
+    let info = *solver.last_fit().unwrap();
+    assert!(info.capped, "{info:?}");
+    assert_eq!(info.split_roots, 0);
+    let fitted = T::widen(sum);
+    assert_eq!(fitted.len(), 2, "{fitted:?}");
+    let error = relative_error(&fitted, &samples);
+    assert!((0.25..0.30).contains(&error), "error {error:e}");
+}
+
+/// The limit that remains: the term of the negative real root is above the
+/// accuracy of the fit and below the threshold of a miss. The fit without it
+/// is an `Ok` whose error is within the threshold.
+fn a_negative_real_root_with_a_small_term_stays_discarded<T: Sample>() {
+    use std::f64::consts::PI;
+    let threshold = miss_threshold::<T>();
+    let samples = real_modes::<T>(&[(1.0, 0.95, 0.0), (0.3 * threshold, 0.98, PI)], 128);
+    let mut solver = FastEsprit::<T>::new(128, 64, 6).unwrap();
+
+    let sum = solver
+        .fit(&samples, unit_grid::<T>(), T::real_of(eps::<T>()))
+        .unwrap();
+
+    assert_eq!(solver.last_fit().unwrap().split_roots, 0);
+    let fitted = T::widen(sum);
+    assert!(
+        fitted.exponents.iter().all(|a| a.im.abs() < 3.0),
+        "{fitted:?}"
+    );
+    let error = relative_error(&fitted, &samples);
+    assert!(
+        (0.1 * threshold..=threshold).contains(&error),
+        "error {error:e}"
+    );
+}
+
+/// Two negative real roots, one with a term far above the threshold and one
+/// with a term below it: the fit is a miss, and only the former is put back.
+fn a_small_negative_real_root_stays_discarded_next_to_one_put_back<T: Sample>() {
+    use std::f64::consts::PI;
+    let threshold = miss_threshold::<T>();
+    let samples = real_modes::<T>(
+        &[(1.0, 0.95, 0.0), (0.5, 1.0, PI), (0.3 * threshold, 0.7, PI)],
+        128,
+    );
+    let mut solver = FastEsprit::<T>::new(128, 64, 6).unwrap();
+
+    let sum = solver
+        .fit(&samples, unit_grid::<T>(), T::real_of(eps::<T>()))
+        .unwrap();
+
+    assert_eq!(solver.last_fit().unwrap().split_roots, 1);
+    let fitted = T::widen(sum);
+    let negative_real = fitted.exponents.iter().filter(|a| a.im.abs() > 3.0);
+    for a in negative_real {
+        assert!(a.re.abs() <= 1.0e-2, "{fitted:?}");
+    }
+    let error = relative_error(&fitted, &samples);
+    assert!(error <= threshold, "error {error:e}");
+}
+
+/// A Prony root just outside the unit circle, which a fit of a low accuracy
+/// keeps: the weight of the term `(-1.007)^k` is below the threshold of a
+/// miss, its last value is the largest sample.
+fn a_negative_real_root_whose_term_grows_is_put_back_by_its_largest_value<T: Sample>() {
+    let n = 1024;
+    let accuracy = 1.0e-4;
+    let modulus = 1.007f64;
+    let size = modulus.powi(1 - n);
+    let samples: Vec<T> = (0..n)
+        .map(|k| T::of(size * (-modulus).powi(k) + 0.5 * 0.9f64.powi(k), 0.0))
+        .collect();
+    // Also where the samples are scaled by two.
+    assert!(2.0 * size < 100.0 * accuracy);
+    let mut solver = FastEsprit::<T>::new(n as usize, 512, 6).unwrap();
+
+    let sum = solver
+        .fit(&samples, unit_grid::<T>(), T::real_of(accuracy))
+        .unwrap();
+
+    let split_roots = solver.last_fit().unwrap().split_roots;
+    assert_eq!(split_roots, usize::from(!T::COMPLEX));
+    let error = relative_error(&T::widen(sum), &samples);
+    assert!(error <= 100.0 * accuracy, "error {error:e}");
+}
+
+/// A fit with a root put back and split, of samples times a power of two and
+/// on a grid that does not start at zero: the exponents are the same to the
+/// last bit, the weights those times the power of two, and the sum fits the
+/// samples on that grid.
+fn a_fit_with_a_split_root_depends_neither_on_the_size_of_the_samples_nor_on_the_grid<T: Sample>() {
+    use std::f64::consts::PI;
+    let samples = real_modes::<T>(&[(2.0, 0.9, PI), (1.0, 0.5, 0.0)], 64);
+    let accuracy = T::real_of(eps::<T>());
+    let mut solver = FastEsprit::<T>::new(64, 32, 4).unwrap();
+    let base = T::widen(solver.fit(&samples, grid::<T>(), accuracy).unwrap());
+    let base_info = *solver.last_fit().unwrap();
+    assert_eq!(base_info.split_roots, 1);
+    let error = base.max_error(&widened(&samples), X0, DELTA);
+    assert!(error <= 10.0 * eps::<T>(), "error {error:e}");
+    // The imaginary parts of the weights are rounding errors; the smallest
+    // power leaves them in the normal numbers.
+    let powers: &[i32] = if T::SINGLE {
+        &[1, 100, -60]
+    } else {
+        &[1, 600, -600]
+    };
+    for &p in powers {
+        let factor = 2.0f64.powi(p);
+        let scaled: Vec<T> = samples
+            .iter()
+            .map(|s| T::of(s.to_c64().re * factor, 0.0))
+            .collect();
+
+        let fitted = T::widen(solver.fit(&scaled, grid::<T>(), accuracy).unwrap());
+
+        assert_eq!(fitted.exponents, base.exponents, "2^{p}");
+        let expected: Vec<C64> = base.weights.iter().map(|w| w * factor).collect();
+        assert_eq!(fitted.weights, expected, "2^{p}");
+        assert_eq!(*solver.last_fit().unwrap(), base_info, "2^{p}");
+    }
+}
+
+/// The maximum number of terms bounds the Prony roots, and a root that is
+/// split counts once: a fit that is cut can have more terms than the
+/// maximum, up to twice as many.
+fn a_capped_fit_has_a_term_more_than_the_maximum_for_each_split_root<T: Sample>() {
+    let noise = 10.0 * eps::<T>();
+    for max_terms in [1, 6] {
+        let mut generator = Random(3);
+        let samples: Vec<T> = undamped_mode::<T>(2, 50)
+            .iter()
+            .map(|x| T::of(x.to_c64().re + noise * generator.real(), 0.0))
+            .collect();
+        let mut solver = FastEsprit::<T>::new(50, 25, max_terms).unwrap();
+
+        let sum = solver
+            .fit(&samples, unit_grid::<T>(), T::real_of(eps::<T>()))
+            .unwrap();
+
+        let info = *solver.last_fit().unwrap();
+        assert!(info.capped && info.split_roots >= 1, "{info:?}");
+        let fitted = T::widen(sum);
+        assert!(fitted.len() <= max_terms + info.split_roots, "{fitted:?}");
+        assert!(fitted.len() <= 2 * max_terms, "{fitted:?}");
+        if max_terms == 1 {
+            assert_eq!(fitted.len(), 2);
+        }
+        let error = relative_error(&fitted, &samples);
+        assert!(error <= 3.0 * noise, "{max_terms}: error {error:e}");
+    }
 }
 
 /// `n` samples of the sum of the modes `z^k`, one for every modulus in
@@ -1635,6 +1892,47 @@ fn weights_that_overflow_when_scaled_back_are_a_breakdown<T: Sample>() {
     for fit in [FastEsprit::fit, FastEsprit::fit_unchecked] {
         assert_eq!(
             fit(&mut solver, &samples, shifted, accuracy).unwrap_err(),
+            Error::NumericalBreakdown {
+                stage: Stage::Weights
+            }
+        );
+        assert_eq!(solver.last_fit(), None);
+    }
+}
+
+/// The samples hold the negative real root `-0.5`, so that the fit without it
+/// is a miss and the one with it is taken. On a grid that starts at 40 its
+/// weight is 2^40 times larger and overflows, while that of the mode `0.9^k`
+/// does not. The fit is a breakdown: the first fit, whose weights are finite,
+/// is known to miss the samples and is not returned (ADR 0007).
+fn a_refit_whose_weights_overflow_is_a_breakdown_and_not_the_fit_that_misses<T: Sample>() {
+    use std::f64::consts::PI;
+    let size = if T::SINGLE { 1.0e30 } else { 1.0e300 };
+    let samples = |size: f64| real_modes::<T>(&[(size, 0.9, 0.0), (size, 0.5, PI)], 32);
+    let accuracy = T::real_of(eps::<T>());
+    let shifted = Grid {
+        x0: T::real_of(40.0),
+        delta: T::real_of(1.0),
+    };
+    // Two roots at most: no spurious one, whose weight could overflow.
+    let mut solver = FastEsprit::<T>::new(32, 16, 2).unwrap();
+    // The second fit is taken, and neither the size nor the grid alone
+    // makes a weight overflow.
+    for (size, grid) in [(size, unit_grid::<T>()), (1.0, shifted)] {
+        let sum = solver.fit(&samples(size), grid, accuracy).unwrap();
+        assert_eq!(solver.last_fit().unwrap().split_roots, 1);
+        assert_eq!(T::widen(sum).len(), 3);
+    }
+    // The weight of the positive root is finite with both.
+    let positive = real_modes::<T>(&[(size, 0.9, 0.0)], 32);
+    FastEsprit::<T>::new(32, 16, 1)
+        .unwrap()
+        .fit(&positive, shifted, accuracy)
+        .unwrap();
+
+    for fit in [FastEsprit::fit, FastEsprit::fit_unchecked] {
+        assert_eq!(
+            fit(&mut solver, &samples(size), shifted, accuracy).unwrap_err(),
             Error::NumericalBreakdown {
                 stage: Stage::Weights
             }
