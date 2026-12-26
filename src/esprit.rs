@@ -192,7 +192,9 @@ impl<T: Scalar> Esprit<T> {
     ///   finite, so that there is no sum to return.
     ///
     /// A fit of finite samples is never an error because it is poor: a sum
-    /// that misses the samples is an `Ok`.
+    /// that misses the samples is an `Ok`. So it is with an impulse between
+    /// the first and the last sample, as `[0, 1, 0, 0, 0]`. The solver does
+    /// not report the residual; evaluate the sum on the grid to see a miss.
     ///
     /// The known causes, and what to do:
     ///
@@ -206,9 +208,6 @@ impl<T: Scalar> Esprit<T> {
     ///   `window_len = n_samples`, or the samples are concentrated in the
     ///   last one, as `[0, 0, 1]`. Use a shorter window, which gives more
     ///   columns, and look at the end of the samples.
-    /// - The same error when a Prony root is exactly zero, and its exponent
-    ///   infinite. Samples that are zero but for the first, as `[1, 0, 0]`,
-    ///   can have such a root.
     /// - [`Error::NumericalBreakdown`] at the stage [`Stage::Weights`]: a
     ///   weight leaves the range of the scalar, for samples close to its
     ///   largest number, or as the weight is shifted by a large `grid.x0`.

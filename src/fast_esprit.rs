@@ -555,9 +555,6 @@ impl<T: Scalar> FastEsprit<T> {
     ///   columns, as with `window_len = n_samples`, or the samples are
     ///   concentrated in the last one, as `[0, 0, 1]`. Use a shorter window,
     ///   which gives more columns, and look at the end of the samples.
-    /// - At the same stage, a Prony root is exactly zero, and its exponent
-    ///   infinite. Samples that are zero but for the first, as `[1, 0, 0]`,
-    ///   can have such a root.
     /// - At the stage [`Stage::Weights`], a weight leaves the range of the
     ///   scalar as it is scaled back to the size of the samples or shifted
     ///   by `grid.x0`: the samples are close to the largest number of the

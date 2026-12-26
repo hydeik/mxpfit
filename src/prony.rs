@@ -26,6 +26,13 @@ use crate::vector_state::zero_upper;
 /// `Complex<Real<T>>`.
 pub(crate) type ComplexOf<T> = <T as Field>::Complex;
 
+/// When a Prony root is zero, the spectral matrix counts as not existing if
+/// $1 - \\| \nu \\|^2$, with $\nu^{\ast}$ the last row of the basis, is at most
+/// this many times the machine epsilon. In 5800 fits of short samples with
+/// such a root, in all four scalars, that number was at most 52 or more than
+/// `1e5` (measured for issue #95).
+const NO_SPECTRAL_MATRIX_FACTOR: f64 = 1000.0;
+
 /// The uniform sampling grid $x_k = x_0 + k \\, \delta$, $k = 0, 1, \dots$,
 /// of the samples of a fit.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -254,7 +261,8 @@ impl<T: Scalar> PronyRoots<T> {
     /// Computes the Prony roots that belong to the signal subspace spanned
     /// by the orthonormal columns of `basis`: a basis of the dominant right
     /// singular subspace of the Hankel matrix. There are as many roots as
-    /// columns.
+    /// columns, and none is zero: see
+    /// [`replace_zero_roots`](Self::replace_zero_roots).
     ///
     /// With $W_0$ the basis without its last row, $W_1$ the basis without
     /// its first row and $\nu^{\ast}$ its last row, the roots are the
@@ -280,7 +288,8 @@ impl<T: Scalar> PronyRoots<T> {
     /// # Errors
     ///
     /// - [`Error::NumericalBreakdown`] at the stage [`Stage::PronyRoots`]
-    ///   when the spectral matrix is not finite;
+    ///   when the spectral matrix is not finite, or when it has a root that
+    ///   is zero and $1 - \\| \nu \\|^2$ is a rounding error;
     /// - [`Error::NoConvergence`] at that stage when the eigenvalue solve
     ///   fails.
     pub(crate) fn compute(
@@ -364,7 +373,42 @@ impl<T: Scalar> PronyRoots<T> {
             let im = if conjugate { -z.im } else { z.im };
             <ComplexOf<T> as Field>::from_re_im(z.re, im)
         }));
+        // With a last row of norm one the spectral matrix does not exist, but
+        // rounding can leave it finite, and zero: that is no root of the
+        // samples to replace.
+        let no_spectral_matrix = Real::<T>::one() - nu_norm2
+            <= real_of::<T>(NO_SPECTRAL_MATRIX_FACTOR) * <Real<T> as Float>::epsilon();
+        if no_spectral_matrix && self.roots.iter().any(|&z| is_below_normal::<T>(z)) {
+            return Err(Error::NumericalBreakdown {
+                stage: Stage::PronyRoots,
+            });
+        }
+        self.replace_zero_roots();
         Ok(())
+    }
+
+    /// Replaces the Prony roots with $|z| < \mathrm{MIN\_POSITIVE}$ of the
+    /// scalar, zero included, by its machine epsilon. The exponent of a zero
+    /// root is infinite. Whether such a root comes out as zero or as a
+    /// rounding error is chance, and the term of the replacement leaves a
+    /// rounding error of its weight in the second sample.
+    ///
+    /// The replacement is not `MIN_POSITIVE`: the weights are multiplied by
+    /// $e^{x_0 a}$ with $a = -\ln |z| / \delta$, and would leave the range of
+    /// the scalar from $x_0$ of about $\pm \delta$ on.
+    ///
+    /// [`compute`](Self::compute) has rejected the zero roots of a spectral
+    /// matrix that does not exist before.
+    ///
+    /// A departure from the oracle, whose exponent is infinite.
+    fn replace_zero_roots(&mut self) {
+        let replacement =
+            <ComplexOf<T> as Field>::from_re_im(<Real<T> as Float>::epsilon(), Real::<T>::zero());
+        for z in &mut self.roots {
+            if is_below_normal::<T>(*z) {
+                *z = replacement;
+            }
+        }
     }
 
     /// Drops the Prony roots whose growth $|z|^{N-1}$ over the $N$ samples,
@@ -381,9 +425,9 @@ impl<T: Scalar> PronyRoots<T> {
         let last = real_of::<T>((n_samples - 1) as f64);
         let bound = -Float::ln(Real::<T>::min_positive_value());
         self.roots.retain(|z| {
-            // A product that is NaN keeps the root: that of a zero root and a
-            // single sample, whose exponent is a breakdown and not a term to
-            // leave out in silence.
+            // A product that is NaN keeps the root: that of a root that is
+            // NaN, whose exponent is a breakdown and not a term to leave out
+            // in silence. No root is zero here, see `replace_zero_roots`.
             let exceeds = last * Float::ln(z.abs()) > bound;
             !exceeds
         });
@@ -437,6 +481,11 @@ impl<T: Scalar> PronyRoots<T> {
         });
         kept
     }
+}
+
+/// Whether the Prony root `z` is zero or below the normal numbers.
+fn is_below_normal<T: Scalar>(z: ComplexOf<T>) -> bool {
+    z.abs() < Real::<T>::min_positive_value()
 }
 
 /// Whether the Prony root `z` of real samples is a negative real number.
@@ -599,19 +648,44 @@ mod tests {
         }
     }
 
-    /// A root that is zero does not grow. It is kept for any number of
-    /// samples, so that the sum formed from it reports the breakdown.
+    /// Zero and the roots below the normal numbers are replaced, also a
+    /// negative one, which is then no negative real root; those from
+    /// `MIN_POSITIVE` on are not touched.
+    fn a_root_below_the_normal_numbers_is_replaced_by_epsilon<T: TestScalar>() {
+        let tiny = T::real_to_f64(Real::<T>::min_positive_value());
+        let root = |re: f64, im: f64| {
+            <ComplexOf<T> as Field>::from_re_im(T::real_from_f64(re), T::real_from_f64(im))
+        };
+        let epsilon = root(T::EPSILON, 0.0);
+        let mut prony_roots = PronyRoots::<T>::new();
+        let unchanged = [
+            root(tiny, 0.0),
+            root(-tiny, 0.0),
+            root(0.0, tiny),
+            root(1.0e-17, 0.0),
+            root(-0.5, 0.5),
+        ];
+        prony_roots.roots = vec![
+            root(0.0, 0.0),
+            root(-0.0, -0.0),
+            root(0.5 * tiny, 0.0),
+            root(-0.5 * tiny, 0.0),
+            root(0.5 * tiny, -0.5 * tiny),
+        ];
+        prony_roots.roots.extend(unchanged);
+
+        prony_roots.replace_zero_roots();
+
+        assert_eq!(prony_roots.roots()[..5], [epsilon; 5], "{}", T::TAG);
+        assert_eq!(prony_roots.roots()[5..], unchanged, "{}", T::TAG);
+    }
+
     #[test]
-    fn a_zero_root_is_kept() {
-        let zero = Complex::new(0.0, 0.0);
-        for n_samples in [1, 2, 64] {
-            let mut prony_roots = PronyRoots::<Complex<f64>>::new();
-            prony_roots.roots = vec![zero];
-
-            prony_roots.retain_representable_growth(n_samples);
-
-            assert_eq!(prony_roots.roots(), [zero], "{n_samples} samples");
-        }
+    fn a_root_below_the_normal_numbers_is_replaced_by_epsilon_in_all_scalars() {
+        a_root_below_the_normal_numbers_is_replaced_by_epsilon::<f32>();
+        a_root_below_the_normal_numbers_is_replaced_by_epsilon::<Complex<f32>>();
+        a_root_below_the_normal_numbers_is_replaced_by_epsilon::<f64>();
+        a_root_below_the_normal_numbers_is_replaced_by_epsilon::<Complex<f64>>();
     }
 
     #[test]
