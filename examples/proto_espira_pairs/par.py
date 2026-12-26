@@ -9,7 +9,8 @@ Modes: forced  0 or N/2 as the last point when one place is left (as in #115)
        single  one point at a time, complex arithmetic
        close   selection as in single, then closed under conjugation (II only)
 """
-import numpy as np, sys
+# numpy and scipy come from `uv run --with`, so ty cannot resolve them.
+import numpy as np  # ty: ignore[import-not-found]
 SQ=np.sqrt
 TR=[]
 def setup(f):
@@ -33,7 +34,7 @@ def null(L,e=None):
     Q=np.linalg.svd(e.conj()[None,:])[2][1:].conj().T if np.iscomplexobj(e) else np.linalg.svd(e[None,:])[2][1:].T
     return Q@null(L@Q)
 def poles(D,e,wt):
-    from scipy.linalg import eig
+    from scipy.linalg import eig  # ty: ignore[import-not-found]
     n=len(e);A=np.zeros((n+1,n+1),D.dtype);A[0,1:]=wt;A[1:,0]=e;A[1:,1:]=D;B=np.eye(n+1);B[0,0]=0
     a,b=eig(A,B,right=False,homogeneous_eigvals=True)
     r=abs(b)/(abs(a)+abs(b)); return a,b,r
