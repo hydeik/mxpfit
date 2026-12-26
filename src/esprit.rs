@@ -6,7 +6,6 @@
 
 use std::fmt;
 
-use faer::diag::DiagMut;
 use faer::linalg::svd::{self, ComputeSvdVectors, SvdParams};
 use faer::{MatMut, MatRef, Par, Spec};
 use num_complex::Complex;
@@ -19,8 +18,8 @@ use crate::prony::{
 };
 use crate::scalar::{Field, Real, Scalar};
 use crate::scratch::Scratch;
+use crate::sorted_svd::sorted_svd;
 use crate::storage::Storage;
-use crate::vector_state::zero_upper;
 use crate::weights_solve::WeightsWorkspace;
 
 /// The ESPRIT method for a fixed number of samples.
@@ -295,12 +294,11 @@ impl<T: Scalar> Esprit<T> {
             }
         }
         let (no, thin) = (ComputeSvdVectors::No, ComputeSvdVectors::Thin);
-        let decomposition = svd::svd(
+        let decomposition = sorted_svd(
             MatRef::from_column_major_slice(&self.hankel, rows, cols),
-            DiagMut::from_slice_mut(&mut self.singular_values),
+            &mut self.singular_values,
             None,
             Some(MatMut::from_column_major_slice_mut(&mut self.v, cols, size)),
-            par,
             self.scratch.stack(svd::svd_scratch::<T>(
                 rows,
                 cols,
@@ -311,7 +309,6 @@ impl<T: Scalar> Esprit<T> {
             )),
             svd_params::<T>(),
         );
-        zero_upper();
         if decomposition.is_err() {
             return Err(Error::NoConvergence {
                 stage: Stage::PronyRoots,

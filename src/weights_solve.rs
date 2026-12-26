@@ -27,7 +27,6 @@
 //! also for real samples, so a fit calls it in the complex type, with the
 //! samples cast.
 
-use faer::diag::DiagMut;
 use faer::dyn_stack::{MemStack, StackReq};
 use faer::linalg::householder::{
     apply_block_householder_sequence_transpose_on_the_left_in_place_scratch,
@@ -44,6 +43,7 @@ use num_traits::{Float, NumCast};
 use crate::error::{Error, Stage};
 use crate::scalar::{Field, Real, Scalar};
 use crate::scratch::{Scratch, refill};
+use crate::sorted_svd::sorted_svd;
 use crate::vector_state::zero_upper;
 
 /// The real number `value` in the real type of the scalar `T`.
@@ -857,16 +857,14 @@ fn dense_solve_in<T: Scalar>(
     refill(s, size, zero);
     refill(u, size * size, zero);
     refill(w, n * size, zero);
-    let decomposition = svd::svd(
+    let decomposition = sorted_svd(
         MatRef::from_column_major_slice(r, size, n),
-        DiagMut::from_slice_mut(s),
+        s,
         Some(MatMut::from_column_major_slice_mut(u, size, size)),
         Some(MatMut::from_column_major_slice_mut(w, n, size)),
-        par,
         stack,
         Default::default(),
     );
-    zero_upper();
     decomposition.map_err(|_| Error::NoConvergence {
         stage: Stage::Weights,
     })?;

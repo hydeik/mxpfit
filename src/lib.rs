@@ -511,6 +511,7 @@ mod prony;
 mod quasi_cauchy_rrd;
 mod scalar;
 mod scratch;
+mod sorted_svd;
 mod storage;
 #[cfg(test)]
 mod test_support;

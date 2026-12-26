@@ -6,7 +6,6 @@
 
 use std::fmt;
 
-use faer::diag::DiagMut;
 use faer::dyn_stack::MemStack;
 use faer::linalg::matmul::matmul;
 use faer::linalg::svd::{self, ComputeSvdVectors};
@@ -27,6 +26,7 @@ use crate::prony::{
 };
 use crate::scalar::{Real, Scalar};
 use crate::scratch::{Scratch, refill};
+use crate::sorted_svd::sorted_svd;
 use crate::storage::Storage;
 use crate::vector_state::zero_upper;
 use crate::weights_solve::{WeightsPath, WeightsWorkspace};
@@ -935,12 +935,11 @@ impl<T: Scalar> SubspaceTruncation<T> {
         refill(&mut self.singular_values, k, zero);
         refill(&mut self.v, k * k, zero);
         let (no, full) = (ComputeSvdVectors::No, ComputeSvdVectors::Full);
-        let decomposition = svd::svd(
+        let decomposition = sorted_svd(
             MatRef::from_column_major_slice(&self.bidiagonal, k, k),
-            DiagMut::from_slice_mut(&mut self.singular_values),
+            &mut self.singular_values,
             None,
             Some(MatMut::from_column_major_slice_mut(&mut self.v, k, k)),
-            par,
             scratch.stack(svd::svd_scratch::<Real<T>>(
                 k,
                 k,
@@ -951,7 +950,6 @@ impl<T: Scalar> SubspaceTruncation<T> {
             )),
             Default::default(),
         );
-        zero_upper();
         decomposition.map_err(|_| Error::NoConvergence {
             stage: Stage::PronyRoots,
         })?;
