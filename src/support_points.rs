@@ -8,6 +8,29 @@
 //!
 //! $$ r(x) = \sum_{k \in S} \frac{w_k \\, g_k}{x - x_k}
 //!      \Big/ \sum_{k \in S} \frac{w_k}{x - x_k} . $$
+//!
+//! It approximates $g_k$, and $x \\, r(x)$ the DFT values $F_k$. The approximant
+//! error is the same for both, as $|x_k| = 1$ gives
+//! $|x_k \\, r(x_k) - F_k| = |r(x_k) - g_k|$ and $|F_k| = |g_k|$.
+//!
+//! # The real basis
+//!
+//! For real samples $w_{N-k} = \bar w_k$, and the kernel computes in real
+//! arithmetic, in the basis whose vectors for a pair $k$, $N - k$ are the
+//! columns of
+//!
+//! $$ \frac{1}{\sqrt 2} \begin{pmatrix} 1 & i \\\\ 1 & -i \end{pmatrix} , $$
+//!
+//! and the unit vector for a DFT frequency that is its own partner. The
+//! basis is orthonormal. Every factor $\sqrt 2$ in this module comes from it:
+//!
+//! - the pair has the real coordinates $a$, $b$ with
+//!   $w_k = \bar w_{N-k} = (a + i b) / \sqrt 2$;
+//! - its share $w_k + w_{N-k}$ in the sum of the weights is $\sqrt 2 \\, a$;
+//! - a Loewner matrix $L$ becomes the real matrix $U_r^{\ast} L U_c$, for the
+//!   matrices $U_r$ and $U_c$ of the basis vectors of its rows and columns.
+//!
+//! For complex samples the coordinates are the weights $w_k$ themselves.
 
 // The module is not used before the solver is added (issue #131).
 #![cfg_attr(not(test), allow(dead_code))]
@@ -36,7 +59,7 @@ const BREAKDOWN: Error = Error::NumericalBreakdown {
 
 /// The values a Loewner matrix is formed from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Values {
+pub(crate) enum LoewnerValues {
     /// $g_k = F_k / x_k$, which gives $L(0)$.
     G,
     /// $F_k$, the DFT of the samples, which gives $L(1)$.
@@ -45,7 +68,7 @@ pub(crate) enum Values {
 
 /// The DFT of the samples and the roots of unity it belongs to.
 ///
-/// The DFT of real samples satisfies $F_{N-k} = \\bar F_k$. Only the DFT
+/// The DFT of real samples satisfies $F_{N-k} = \bar F_k$. Only the DFT
 /// frequencies $k \le N / 2$ are stored for them, and each stands for the pair
 /// $\{k, N - k\}$; 0 and $N / 2$ are their own partners.
 struct Spectrum<T: Scalar> {
@@ -63,6 +86,17 @@ struct Spectrum<T: Scalar> {
     dft: Vec<ComplexOf<T>>,
     /// $g_k = F_k / x_k$ for the DFT frequencies stored.
     g: Vec<ComplexOf<T>>,
+    /// The largest modulus of $g$, which is that of the DFT.
+    size: Real<T>,
+}
+
+/// The constraint on the weights of an approximant.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Constraint {
+    /// None but the norm one: one pole less than support points.
+    Norm,
+    /// $\sum_k w_k = 0$ as well: two poles less than support points.
+    ZeroSum,
 }
 
 impl<T: Scalar> Spectrum<T> {
@@ -90,6 +124,7 @@ impl<T: Scalar> Spectrum<T> {
             half_turns,
             dft: Vec::with_capacity(len),
             g: Vec::with_capacity(len),
+            size: Real::<T>::zero(),
         }
     }
 
@@ -109,13 +144,16 @@ impl<T: Scalar> Spectrum<T> {
             .forward(&mut self.signal, &mut self.bins, &mut self.fft_scratch);
         self.dft.clear();
         self.g.clear();
+        self.size = Real::<T>::zero();
         for (k, bin) in self.bins.iter().enumerate() {
             let value = <ComplexOf<T> as Field>::from_re_im(bin.re, bin.im);
             let g = value * self.unit_root(k).conj();
             // The modulus as well: it can overflow where the parts do not.
-            if !Float::is_finite(g.abs()) {
+            let modulus = g.abs();
+            if !Float::is_finite(modulus) {
                 return Err(BREAKDOWN);
             }
+            self.size = Float::max(self.size, modulus);
             self.dft.push(value);
             self.g.push(g);
         }
@@ -175,8 +213,7 @@ impl<T: Scalar> Spectrum<T> {
     }
 
     /// The weights $w_k$ of the support points `points` from their
-    /// coordinates in the basis of the columns of the Loewner matrix: those
-    /// of a pair are $(a \pm i b) / \sqrt 2$ for its coordinates $a$ and $b$.
+    /// coordinates in the [real basis](self#the-real-basis).
     fn weights_of_the_points(&self, points: &[usize], coordinates: &[T]) -> Vec<ComplexOf<T>> {
         let half = real_of::<T>(std::f64::consts::FRAC_1_SQRT_2);
         let mut weights = Vec::with_capacity(points.len());
@@ -197,17 +234,18 @@ impl<T: Scalar> Spectrum<T> {
     /// `out`, column-major. `rows` has stored DFT frequencies only, which stand
     /// for their partners as well.
     ///
-    /// For real samples it is the real matrix $U_r^{\ast} L U_c$ for the
-    /// complex Loewner matrix $L$ and unitary $U_r$, $U_c$, which have the
-    /// block
-    ///
-    /// $$ \frac{1}{\sqrt 2} \begin{pmatrix} 1 & i \\\\ 1 & -i \end{pmatrix} $$
-    ///
-    /// for each pair and 1 for a DFT frequency that is its own partner.
-    fn append_loewner(&self, values: Values, rows: &[usize], points: &[usize], out: &mut Vec<T>) {
+    /// For real samples it is the real matrix in the
+    /// [real basis](self#the-real-basis).
+    fn append_loewner(
+        &self,
+        values: LoewnerValues,
+        rows: &[usize],
+        points: &[usize],
+        out: &mut Vec<T>,
+    ) {
         let v = match values {
-            Values::G => &self.g,
-            Values::Dft => &self.dft,
+            LoewnerValues::G => &self.g,
+            LoewnerValues::Dft => &self.dft,
         };
         let entry = |l: usize, k: usize| (v[l] - v[k]) * self.inverse_difference(l, k);
         let entry_of_partner = |l: usize, k: usize, partner: usize| {
@@ -255,9 +293,11 @@ impl<T: Scalar> Spectrum<T> {
 /// An approximant with the support points chosen so far.
 #[derive(Debug)]
 struct Approximant<T: Scalar> {
-    /// The weights $w_k$ in the basis of the columns of the Loewner matrix,
-    /// of the norm one.
-    weights: Vec<T>,
+    constraint: Constraint,
+    /// The coordinates of the weights, a vector of the norm one.
+    coordinates: Vec<T>,
+    /// The largest of `differences` relative to the largest modulus of $g$.
+    error: Real<T>,
     /// The modulus of the difference between $g$ and the approximant at the
     /// other DFT frequencies, in their order; infinite at a pole.
     differences: Vec<Real<T>>,
@@ -288,9 +328,8 @@ pub(crate) struct SupportPoints<T: Scalar> {
     points: Vec<usize>,
     /// The other DFT frequencies stored, ascending.
     others: Vec<usize>,
-    /// The weights of the approximant taken, in the basis of the columns of the
-    /// Loewner matrix.
-    weights: Vec<T>,
+    /// The coordinates of the weights of the approximant taken.
+    coordinates: Vec<T>,
     /// The Loewner matrix, column-major.
     loewner: Vec<T>,
     singular_values: Vec<T>,
@@ -313,7 +352,7 @@ impl<T: Scalar> SupportPoints<T> {
             spectrum: Spectrum::new(n_samples),
             points: Vec::new(),
             others: Vec::new(),
-            weights: Vec::new(),
+            coordinates: Vec::new(),
             loewner: Vec::new(),
             singular_values: Vec::new(),
             v: Vec::new(),
@@ -357,12 +396,11 @@ impl<T: Scalar> SupportPoints<T> {
             real_of::<T>(LOWEST_EPS_FACTOR) * <Real<T> as Float>::epsilon(),
         );
         let mut differences: Vec<_> = self.spectrum.g.iter().map(|g| g.abs()).collect();
-        let size = largest(&differences);
         let mut selection = Selection {
-            approximant_error: if size > Real::<T>::zero() {
+            approximant_error: if self.spectrum.size > Real::<T>::zero() {
                 Real::<T>::one()
             } else {
-                size
+                Real::<T>::zero()
             },
             capped: false,
             zero_sum: false,
@@ -375,42 +413,41 @@ impl<T: Scalar> SupportPoints<T> {
             self.add(self.others[position_of_the_largest(&differences)]);
 
             let count = self.points.len();
-            let mut taken = None;
+            let mut candidate = None;
             if count <= self.max_terms + 1 {
-                let approximant = self.approximant(false)?;
-                taken = Some((largest(&approximant.differences) / size, false, approximant));
+                candidate = Some(self.approximant(Constraint::Norm)?);
             }
             if T::IS_REAL && count >= 2 {
-                let approximant = self.approximant(true)?;
-                let error = largest(&approximant.differences) / size;
-                if error <= eps || taken.as_ref().is_none_or(|&(other, ..)| error < other) {
-                    taken = Some((error, true, approximant));
+                let approximant = self.approximant(Constraint::ZeroSum)?;
+                if approximant.error <= eps
+                    || candidate
+                        .as_ref()
+                        .is_none_or(|other| approximant.error < other.error)
+                {
+                    candidate = Some(approximant);
                 }
             }
-            let (error, zero_sum, approximant) =
-                taken.expect("one of the approximants is computed for every number of points");
-            selection.approximant_error = error;
-            selection.zero_sum = zero_sum;
-            self.weights = approximant.weights;
-            differences = approximant.differences;
+            let taken = candidate.expect("an approximant is computed for every number of points");
+            selection.approximant_error = taken.error;
+            selection.zero_sum = taken.constraint == Constraint::ZeroSum;
+            self.coordinates = taken.coordinates;
+            differences = taken.differences;
         }
         Ok(selection)
     }
 
     /// The support points of the last selection, in the order of their
     /// selection. For real samples they are closed under $k \to N - k$, and
-    /// $k < N / 2$ is followed by $N - k$.
+    /// $0 < k < N / 2$ is followed by $N - k$.
     pub(crate) fn points(&self) -> &[usize] {
         &self.points
     }
 
-    /// The weight vector of the last selection, one number for each support
-    /// point: the $w_k$ themselves for complex samples, and for real samples
-    /// their coordinates in the basis of the columns of the real Loewner
-    /// matrices. In it a pair $k$, $N - k$ has the coordinates $a$ and $b$ with
-    /// $w_k = \bar w_{N-k} = (a + i b) / \sqrt 2$.
-    pub(crate) fn weights(&self) -> &[T] {
-        &self.weights
+    /// The coordinates of the weights of the last selection, one number for
+    /// each support point: the $w_k$ themselves for complex samples, and those
+    /// in the [real basis](self#the-real-basis) for real samples.
+    pub(crate) fn coordinates(&self) -> &[T] {
+        &self.coordinates
     }
 
     /// The root of unity $x_k = e^{2 \pi i k / N}$ of the DFT frequency `k`.
@@ -421,8 +458,8 @@ impl<T: Scalar> SupportPoints<T> {
     /// Appends the Loewner matrix of `values` for the support points of the
     /// last selection to `out`, column-major: a column for each support point
     /// and a row for each other DFT frequency. For real samples it is a real
-    /// matrix, in the basis of [`weights`](Self::weights).
-    pub(crate) fn append_loewner(&self, values: Values, out: &mut Vec<T>) {
+    /// matrix, in the [real basis](self#the-real-basis).
+    pub(crate) fn append_loewner(&self, values: LoewnerValues, out: &mut Vec<T>) {
         self.spectrum
             .append_loewner(values, &self.others, &self.points, out);
     }
@@ -430,7 +467,7 @@ impl<T: Scalar> SupportPoints<T> {
     /// Replaces the samples and drops the support points.
     fn start(&mut self, samples: &[T]) -> Result<(), Error> {
         self.points.clear();
-        self.weights.clear();
+        self.coordinates.clear();
         self.spectrum.transform(samples)?;
         self.others.clear();
         self.others.extend(0..self.spectrum.len());
@@ -446,39 +483,42 @@ impl<T: Scalar> SupportPoints<T> {
     }
 
     /// The approximant with the best weights for the support points: those
-    /// that minimize $\| L(0) w \|$ among the vectors of the norm one, or, if
-    /// `zero_sum`, among those with $\sum_k w_k = 0$ as well.
+    /// that minimize $\\| L(0) w \\|$ under `constraint`.
     ///
     /// # Errors
     ///
     /// At the stage [`Stage::PronyRoots`], [`Error::NoConvergence`] when the
     /// singular value decomposition fails and [`Error::NumericalBreakdown`]
     /// when its result is not finite.
-    fn approximant(&mut self, zero_sum: bool) -> Result<Approximant<T>, Error> {
+    fn approximant(&mut self, constraint: Constraint) -> Result<Approximant<T>, Error> {
         self.loewner.clear();
-        self.spectrum
-            .append_loewner(Values::G, &self.others, &self.points, &mut self.loewner);
-        let weights = if zero_sum {
-            // The reflector that maps the constraint to the first coordinate:
-            // the other columns of the product with it belong to a basis of
-            // the weights allowed.
-            let reflector = SumReflector::new(&self.spectrum, &self.points);
-            let rows = self.loewner.len() / self.points.len();
-            reflector.apply_on_the_right(&mut self.loewner, rows);
-            let mut weights = vec![T::zero_impl()];
-            weights.extend_from_slice(
-                self.smallest_right_singular_vector(rows, self.points.len() - 1)?,
-            );
-            reflector.apply_on_the_right(&mut weights, 1);
-            weights
-        } else {
-            let rows = self.loewner.len() / self.points.len();
-            self.smallest_right_singular_vector(rows, self.points.len())?
-                .to_vec()
+        self.spectrum.append_loewner(
+            LoewnerValues::G,
+            &self.others,
+            &self.points,
+            &mut self.loewner,
+        );
+        let cols = self.points.len();
+        let rows = self.loewner.len() / cols;
+        let coordinates = match constraint {
+            Constraint::Norm => self.smallest_right_singular_vector(rows, cols)?.to_vec(),
+            Constraint::ZeroSum => {
+                // The reflector that maps the constraint to the first
+                // coordinate: the other columns of the product with it belong
+                // to a basis of the weights allowed.
+                let reflector = SumReflector::new(&self.spectrum, &self.points);
+                reflector.apply_on_the_right(&mut self.loewner, rows);
+                let mut coordinates = vec![T::zero_impl()];
+                coordinates.extend_from_slice(self.smallest_right_singular_vector(rows, cols - 1)?);
+                reflector.apply_on_the_right(&mut coordinates, 1);
+                coordinates
+            }
         };
-        let differences = self.differences(&weights);
+        let differences = self.differences(&coordinates);
         Ok(Approximant {
-            weights,
+            constraint,
+            coordinates,
+            error: largest(&differences) / self.spectrum.size,
             differences,
         })
     }
@@ -525,11 +565,12 @@ impl<T: Scalar> SupportPoints<T> {
         Ok(vector)
     }
 
-    /// The modulus of the difference between $g$ and the approximant with
-    /// `weights` at the DFT frequencies that are no support points.
-    fn differences(&self, weights: &[T]) -> Vec<Real<T>> {
+    /// The modulus of the difference between $g$ and the approximant whose
+    /// weights have the `coordinates`, at the DFT frequencies that are no
+    /// support points.
+    fn differences(&self, coordinates: &[T]) -> Vec<Real<T>> {
         let spectrum = &self.spectrum;
-        let weights = spectrum.weights_of_the_points(&self.points, weights);
+        let weights = spectrum.weights_of_the_points(&self.points, coordinates);
         let zero = <ComplexOf<T> as ComplexField>::zero_impl();
         self.others
             .iter()
@@ -579,8 +620,8 @@ struct SumReflector<T: Scalar> {
 
 impl<T: Scalar> SumReflector<T> {
     fn new(spectrum: &Spectrum<T>, points: &[usize]) -> Self {
-        // The sum has the coefficients sqrt(2) and 0 for a pair and 1 for a
-        // point that is its own partner, so their norm is sqrt(points.len()).
+        // The coefficients of the sum in the real basis; their norm is
+        // sqrt(points.len()).
         let mut vector = Vec::with_capacity(points.len());
         for (_, k) in spectrum.stored(points) {
             if spectrum.partner(k).is_some() {
@@ -632,6 +673,8 @@ mod tests {
     /// The roots of unity and the DFT; measured 1.8 and 1.3, both in double
     /// precision, which the reference is computed in as well.
     const SPECTRUM_TOLERANCE: f64 = 7.0;
+    /// The inverse differences of the roots of unity, relative; measured 2.5.
+    const INVERSE_DIFFERENCE_TOLERANCE: f64 = 10.0;
     /// The singular values; measured 9.0 in double precision, where those of
     /// the reference have rounding errors of that size, and 1.0 in single.
     const SINGULAR_VALUES_TOLERANCE: f64 = 36.0;
@@ -667,6 +710,15 @@ mod tests {
             .collect()
     }
 
+    /// The samples of a trial: the `exact` ones in the first, and
+    /// [`perturbed`] ones after it.
+    fn samples_of_trial<T: TestScalar>(trial: usize, exact: &[T], random: &mut Random) -> Vec<T> {
+        match trial {
+            0 => exact.to_vec(),
+            _ => perturbed(exact, random),
+        }
+    }
+
     fn unit_root(n: usize, k: usize) -> C64 {
         let k = if 2 * k > n {
             k as f64 - n as f64
@@ -688,14 +740,14 @@ mod tests {
     }
 
     /// The values `F` or `g` of all DFT frequencies as the kernel has them.
-    fn all_values<T: TestScalar>(spectrum: &Spectrum<T>, values: Values) -> Vec<C64>
+    fn all_values<T: TestScalar>(spectrum: &Spectrum<T>, values: LoewnerValues) -> Vec<C64>
     where
         ComplexOf<T>: TestScalar,
     {
         let n = spectrum.n_samples;
         let stored = match values {
-            Values::G => &spectrum.g,
-            Values::Dft => &spectrum.dft,
+            LoewnerValues::G => &spectrum.g,
+            LoewnerValues::Dft => &spectrum.dft,
         };
         (0..n)
             .map(|k| match stored.get(k) {
@@ -728,8 +780,8 @@ mod tests {
             for _ in 0..20 {
                 let samples: Vec<T> = (0..n).map(|_| random.scalar()).collect();
                 kernel.start(&samples).unwrap();
-                let dft = all_values(&kernel.spectrum, Values::Dft);
-                let g = all_values(&kernel.spectrum, Values::G);
+                let dft = all_values(&kernel.spectrum, LoewnerValues::Dft);
+                let g = all_values(&kernel.spectrum, LoewnerValues::G);
                 let size: f64 = samples.iter().map(|x| x.to_c64().norm()).sum();
                 for k in 0..n {
                     let root_error = (kernel.unit_root(k).to_c64() - unit_root(n, k)).norm();
@@ -754,6 +806,35 @@ mod tests {
         the_spectrum_is_that_of_the_definition::<Complex<f32>>();
         the_spectrum_is_that_of_the_definition::<f64>();
         the_spectrum_is_that_of_the_definition::<C64>();
+    }
+
+    /// `1 / (x_l - x_k)` for neighbours among many DFT frequencies, where a
+    /// subtraction of the roots of unity cancels.
+    fn the_inverse_differences_of_neighbours_do_not_cancel<T: TestScalar>()
+    where
+        ComplexOf<T>: TestScalar,
+    {
+        let n = 1 << 16;
+        let spectrum = Spectrum::<T>::new(n);
+        let mut worst = 0.0f64;
+        for k in 0..n {
+            // The last one has the neighbour 0.
+            let l = (k + 1) % n;
+            for (l, k) in [(l, k), (k, l)] {
+                let found = spectrum.inverse_difference(l, k).to_c64();
+                let error = (found * unit_root_difference(n, l, k) - 1.0).norm();
+                worst = worst.max(error / T::EPSILON);
+            }
+        }
+        assert_within::<T>("inverse differences", worst, INVERSE_DIFFERENCE_TOLERANCE);
+    }
+
+    #[test]
+    fn the_inverse_differences_of_neighbours_do_not_cancel_in_all_scalars() {
+        the_inverse_differences_of_neighbours_do_not_cancel::<f32>();
+        the_inverse_differences_of_neighbours_do_not_cancel::<Complex<f32>>();
+        the_inverse_differences_of_neighbours_do_not_cancel::<f64>();
+        the_inverse_differences_of_neighbours_do_not_cancel::<C64>();
     }
 
     fn largest_difference(a: &[f64], b: &[f64]) -> f64 {
@@ -790,7 +871,7 @@ mod tests {
                     kernel.add(k);
                 }
                 let points = kernel.points();
-                for values in [Values::G, Values::Dft] {
+                for values in [LoewnerValues::G, LoewnerValues::Dft] {
                     let mut matrix = Vec::new();
                     kernel.append_loewner(values, &mut matrix);
                     assert_eq!(matrix.len(), (n - points.len()) * points.len());
@@ -836,11 +917,12 @@ mod tests {
 
     /// The weights against the smallest singular value of the complex
     /// Loewner matrix of the definition, projected on the vectors of sum zero
-    /// for `zero_sum`.
-    fn the_weights_attain_the_minimum<T: TestScalar>(zero_sum: bool)
+    /// for [`Constraint::ZeroSum`].
+    fn the_weights_attain_the_minimum<T: TestScalar>(constraint: Constraint)
     where
         ComplexOf<T>: TestScalar,
     {
+        let zero_sum = constraint == Constraint::ZeroSum;
         let mut random = Random(118);
         let (mut worst_sum, mut worst_excess) = (0.0f64, 0.0f64);
         // The support points chosen; the last case has a wide matrix.
@@ -866,17 +948,19 @@ mod tests {
                     kernel.add(k);
                 }
 
-                let approximant = kernel.approximant(zero_sum).unwrap();
+                let approximant = kernel.approximant(constraint).unwrap();
 
                 let m = kernel.points.len();
                 let w: Vec<C64> = kernel
                     .spectrum
-                    .weights_of_the_points(&kernel.points, &approximant.weights)
+                    .weights_of_the_points(&kernel.points, &approximant.coordinates)
                     .iter()
                     .map(|w| w.to_c64())
                     .collect();
-                let loewner =
-                    loewner_by_definition(&all_values(&kernel.spectrum, Values::G), &kernel.points);
+                let loewner = loewner_by_definition(
+                    &all_values(&kernel.spectrum, LoewnerValues::G),
+                    &kernel.points,
+                );
                 let largest = loewner.singular_values().unwrap()[0];
                 let smallest = if zero_sum {
                     let projected = &loewner * zero_sum_basis(m);
@@ -913,16 +997,16 @@ mod tests {
 
     #[test]
     fn the_weights_attain_the_minimum_in_all_scalars() {
-        the_weights_attain_the_minimum::<f32>(false);
-        the_weights_attain_the_minimum::<Complex<f32>>(false);
-        the_weights_attain_the_minimum::<f64>(false);
-        the_weights_attain_the_minimum::<C64>(false);
+        the_weights_attain_the_minimum::<f32>(Constraint::Norm);
+        the_weights_attain_the_minimum::<Complex<f32>>(Constraint::Norm);
+        the_weights_attain_the_minimum::<f64>(Constraint::Norm);
+        the_weights_attain_the_minimum::<C64>(Constraint::Norm);
     }
 
     #[test]
     fn the_weights_of_sum_zero_attain_the_minimum_under_the_constraint() {
-        the_weights_attain_the_minimum::<f32>(true);
-        the_weights_attain_the_minimum::<f64>(true);
+        the_weights_attain_the_minimum::<f32>(Constraint::ZeroSum);
+        the_weights_attain_the_minimum::<f64>(Constraint::ZeroSum);
     }
 
     /// Checks the support points and the reported error of a selection against
@@ -960,8 +1044,8 @@ mod tests {
 
         let weights = kernel
             .spectrum
-            .weights_of_the_points(points, kernel.weights());
-        let g = all_values(&kernel.spectrum, Values::G);
+            .weights_of_the_points(points, kernel.coordinates());
+        let g = all_values(&kernel.spectrum, LoewnerValues::G);
         let mut cancellation = 1.0f64;
         let differences: Vec<f64> = (0..n)
             .filter(|l| !points.contains(l))
@@ -1000,11 +1084,7 @@ mod tests {
         let exact = sinc::<T>(1024);
         let mut kernel = SupportPoints::<T>::new(1024, 30);
         for trial in 0..5 {
-            let samples = if trial == 0 {
-                exact.clone()
-            } else {
-                perturbed(&exact, &mut random)
-            };
+            let samples = samples_of_trial(trial, &exact, &mut random);
             let mut last = 0;
             for eps in [1e-1, 1e-2, 1e-3, 1e-4] {
                 let selection = kernel.select(&samples, T::real_from_f64(eps)).unwrap();
@@ -1059,19 +1139,19 @@ mod tests {
                     one_more += (kernel.points().len() == max_terms + 2) as usize;
 
                     // The approximant with the smaller error was taken.
-                    let mut errors = vec![];
+                    let mut approximants = vec![];
                     if kernel.points().len() <= max_terms + 1 {
-                        errors.push((false, kernel.approximant(false).unwrap()));
+                        approximants.push(kernel.approximant(Constraint::Norm).unwrap());
                     }
                     if T::IS_REAL {
-                        errors.push((true, kernel.approximant(true).unwrap()));
+                        approximants.push(kernel.approximant(Constraint::ZeroSum).unwrap());
                     }
-                    let (zero_sum, best) = errors
+                    let error = |a: &Approximant<T>| T::real_to_f64(a.error);
+                    let best = approximants
                         .iter()
-                        .map(|(zero_sum, a)| (*zero_sum, T::real_to_f64(largest(&a.differences))))
-                        .min_by(|a, b| a.1.total_cmp(&b.1))
+                        .min_by(|a, b| error(a).total_cmp(&error(b)))
                         .unwrap();
-                    assert_eq!(selection.zero_sum, zero_sum, "{best}");
+                    assert_eq!(selection.zero_sum, best.constraint == Constraint::ZeroSum);
                 }
             }
         }
@@ -1111,10 +1191,7 @@ mod tests {
                 .collect();
             let mut kernel = SupportPoints::<T>::new(n, max_terms);
             for trial in 0..5 {
-                let samples = match trial {
-                    0 => exact.clone(),
-                    _ => perturbed(&exact, &mut random),
-                };
+                let samples = samples_of_trial(trial, &exact, &mut random);
 
                 let selection = kernel.select(&samples, T::real_from_f64(1e-4)).unwrap();
 
@@ -1147,17 +1224,8 @@ mod tests {
             let eps = 10f64.powi(-exponent);
             let selection = kernel.select(&samples, eps).unwrap();
             assert!(!selection.capped);
-            let errors = [false, true].map(|zero_sum| {
-                largest(&kernel.approximant(zero_sum).unwrap().differences)
-                    / largest(
-                        &kernel
-                            .spectrum
-                            .g
-                            .iter()
-                            .map(|g| g.norm())
-                            .collect::<Vec<_>>(),
-                    )
-            });
+            let errors = [Constraint::Norm, Constraint::ZeroSum]
+                .map(|constraint| kernel.approximant(constraint).unwrap().error);
             assert_eq!(selection.zero_sum, errors[1] <= eps, "{eps:e}: {errors:?}");
             larger += (errors[1] <= eps && errors[0] < errors[1]) as usize;
         }
@@ -1200,12 +1268,12 @@ mod tests {
                 zero_sum: false,
             };
             assert_eq!(selection, expected);
-            assert!(kernel.points().is_empty() && kernel.weights().is_empty());
+            assert!(kernel.points().is_empty() && kernel.coordinates().is_empty());
         }
     }
 
     #[test]
-    fn samples_that_are_not_finite_are_a_breakdown() {
+    fn samples_that_are_not_finite_are_an_error() {
         let mut kernel = SupportPoints::<f32>::new(8, 2);
         for value in [f32::NAN, f32::INFINITY, f32::MAX] {
             let result = kernel.select(&[value; 8], 1e-3);
@@ -1217,6 +1285,12 @@ mod tests {
     }
 
     /// Exact sums of `M` terms with the fewest samples allowed, `2 M + 2`.
+    ///
+    /// For real samples whose selection ends at `M + 2` support points, as it
+    /// can for an even `M`, reaching `eps` says nothing about the sum: the
+    /// approximant with the weights of sum zero then takes any values at the
+    /// `2 M + 2` DFT frequencies. What the test covers there is that the weights
+    /// come from the null vector of the wide Loewner matrix.
     fn an_exact_sum_with_the_fewest_samples_reaches_eps<T: TestScalar>()
     where
         ComplexOf<T>: TestScalar,
@@ -1257,11 +1331,7 @@ mod tests {
                     .map(|k| T::from_c64(roots.iter().map(|(z, w)| w * z.powu(k as u32)).sum()))
                     .collect();
                 for trial in 0..3 {
-                    let samples = if trial == 0 {
-                        exact.clone()
-                    } else {
-                        perturbed(&exact, &mut random)
-                    };
+                    let samples = samples_of_trial(trial, &exact, &mut random);
                     let eps = EXACT_SUM_TOLERANCE * T::EPSILON;
                     let selection = kernel.select(&samples, T::real_from_f64(eps)).unwrap();
                     assert!(!selection.capped, "{max_terms}: {selection:?}");
