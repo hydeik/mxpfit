@@ -47,6 +47,21 @@ pub(crate) fn sorted_svd<T: Scalar>(
     Ok(())
 }
 
+/// The parameters of the decomposition of a Hankel matrix or a Loewner matrix:
+/// the defaults of faer, without the QR factorization it puts before the
+/// decomposition of an elongated matrix.
+///
+/// That factorization (faer 0.24.4) skips a column whose remaining norm is
+/// below a threshold proportional to the machine epsilon and to the number of
+/// rows left. For a short window and a long signal in single precision the
+/// threshold is a few per cent of the norm of the column and more, and the
+/// directions dropped belong to the samples (issue #91).
+pub(crate) fn svd_params_without_qr<T: Scalar>() -> Spec<SvdParams, T> {
+    let mut params = Spec::<SvdParams, T>::default();
+    params.config.qr_ratio_threshold = f64::INFINITY;
+    params
+}
+
 /// Sorts `singular_values` in descending order, and the leading columns of
 /// `u` and `v` with them. Values in order are only read once.
 fn sort_descending<'a, T: Scalar>(

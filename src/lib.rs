@@ -513,6 +513,7 @@ mod scalar;
 mod scratch;
 mod sorted_svd;
 mod storage;
+mod support_points;
 #[cfg(test)]
 mod test_support;
 mod vector_state;

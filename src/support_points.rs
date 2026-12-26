@@ -1,0 +1,1285 @@
+//! The first half of the ESPIRA methods: the DFT of the samples, their
+//! Loewner matrices and the greedy selection of the support points
+//! (ADRs 0011 and 0012).
+//!
+//! With the DFT $F_k$ of the $N$ samples, the roots of unity
+//! $x_k = e^{2 \pi i k / N}$ and $g_k = F_k / x_k$, the approximant with the
+//! support points $S$ and the weights $w_k$ is
+//!
+//! $$ r(x) = \sum_{k \in S} \frac{w_k \\, g_k}{x - x_k}
+//!      \Big/ \sum_{k \in S} \frac{w_k}{x - x_k} . $$
+
+// The module is not used before the solver is added (issue #131).
+#![cfg_attr(not(test), allow(dead_code))]
+
+use faer::linalg::svd::{self, ComputeSvdVectors};
+use faer::traits::ComplexField;
+use faer::{MatMut, MatRef, Par};
+use num_complex::Complex;
+use num_traits::{Float, One, Zero};
+
+use crate::error::{Error, Stage};
+use crate::hankel::FftPair;
+use crate::prony::{ComplexOf, real_of, to_complex};
+use crate::scalar::{Field, Real, Scalar};
+use crate::scratch::{Scratch, refill};
+use crate::sorted_svd::{sorted_svd, svd_params_without_qr};
+
+/// The smallest `eps` of a selection, in units of the machine epsilon
+/// (ADR 0011).
+const LOWEST_EPS_FACTOR: f64 = 100.0;
+
+/// The error of a value that is NaN or infinite.
+const BREAKDOWN: Error = Error::NumericalBreakdown {
+    stage: Stage::PronyRoots,
+};
+
+/// The values a Loewner matrix is formed from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Values {
+    /// $g_k = F_k / x_k$, which gives $L(0)$.
+    G,
+    /// $F_k$, the DFT of the samples, which gives $L(1)$.
+    Dft,
+}
+
+/// The DFT of the samples and the roots of unity it belongs to.
+///
+/// The DFT of real samples satisfies $F_{N-k} = \\bar F_k$. Only the DFT
+/// frequencies $k \le N / 2$ are stored for them, and each stands for the pair
+/// $\{k, N - k\}$; 0 and $N / 2$ are their own partners.
+struct Spectrum<T: Scalar> {
+    n_samples: usize,
+    fft: T::Fft,
+    /// The input and the output of the FFT, and its scratch buffer.
+    signal: Vec<T>,
+    bins: Vec<Complex<Real<T>>>,
+    fft_scratch: Vec<Complex<Real<T>>>,
+    /// $e^{\pi i j / N}$ for $j = 0, \dots, N$. The $x_k$ and the inverses of
+    /// their differences are computed from them in double precision and
+    /// rounded; they do not depend on the samples.
+    half_turns: Vec<Complex<f64>>,
+    /// $F_k$ for the DFT frequencies stored.
+    dft: Vec<ComplexOf<T>>,
+    /// $g_k = F_k / x_k$ for the DFT frequencies stored.
+    g: Vec<ComplexOf<T>>,
+}
+
+impl<T: Scalar> Spectrum<T> {
+    fn new(n_samples: usize) -> Self {
+        let fft = <T::Fft as FftPair<T>>::new(n_samples);
+        let len = <T::Fft as FftPair<T>>::spectrum_len(n_samples);
+        let zero = Complex::new(Real::<T>::zero(), Real::<T>::zero());
+        // sin(pi j / (2 N)) for |j| <= N, with a small relative error also
+        // close to its zero.
+        let sine = |j: f64| (std::f64::consts::FRAC_PI_2 * j / n_samples as f64).sin();
+        let half_turns = (0..=n_samples)
+            .map(|j| {
+                Complex::new(
+                    sine(n_samples as f64 - 2.0 * j as f64),
+                    sine(2.0 * j.min(n_samples - j) as f64),
+                )
+            })
+            .collect();
+        Self {
+            n_samples,
+            signal: vec![T::zero_impl(); n_samples],
+            bins: vec![zero; len],
+            fft_scratch: vec![zero; fft.scratch_len()],
+            fft,
+            half_turns,
+            dft: Vec::with_capacity(len),
+            g: Vec::with_capacity(len),
+        }
+    }
+
+    /// The number of DFT frequencies stored.
+    fn len(&self) -> usize {
+        self.bins.len()
+    }
+
+    /// Replaces the samples.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NumericalBreakdown`] when a value of the DFT is not finite.
+    fn transform(&mut self, samples: &[T]) -> Result<(), Error> {
+        self.signal.copy_from_slice(samples);
+        self.fft
+            .forward(&mut self.signal, &mut self.bins, &mut self.fft_scratch);
+        self.dft.clear();
+        self.g.clear();
+        for (k, bin) in self.bins.iter().enumerate() {
+            let value = <ComplexOf<T> as Field>::from_re_im(bin.re, bin.im);
+            let g = value * self.unit_root(k).conj();
+            // The modulus as well: it can overflow where the parts do not.
+            if !Float::is_finite(g.abs()) {
+                return Err(BREAKDOWN);
+            }
+            self.dft.push(value);
+            self.g.push(g);
+        }
+        Ok(())
+    }
+
+    /// $e^{\pi i j / N}$ for $j < 2 N$.
+    fn half_turn(&self, j: usize) -> Complex<f64> {
+        match j.checked_sub(self.n_samples) {
+            Some(j) => -self.half_turns[j],
+            None => self.half_turns[j],
+        }
+    }
+
+    /// The root of unity $x_k = e^{2 \pi i k / N}$.
+    fn unit_root(&self, k: usize) -> ComplexOf<T> {
+        let root = self.half_turn(2 * k);
+        <ComplexOf<T> as Field>::from_re_im(real_of::<T>(root.re), real_of::<T>(root.im))
+    }
+
+    /// $1 / (x_l - x_k)$ for $l \ne k$, from
+    /// $x_l - x_k = 2 i \sin(\pi (l - k) / N) \\, e^{\pi i (l + k) / N}$: the
+    /// plain difference would cancel.
+    fn inverse_difference(&self, l: usize, k: usize) -> ComplexOf<T> {
+        let sine = 2.0 * self.half_turns[l.abs_diff(k)].im;
+        let sine = if l > k { sine } else { -sine };
+        let middle = self.half_turn(l + k);
+        <ComplexOf<T> as Field>::from_re_im(
+            real_of::<T>(-middle.im / sine),
+            real_of::<T>(-middle.re / sine),
+        )
+    }
+
+    /// The partner $N - k$ of the DFT frequency `k` for real samples; `None`
+    /// when it is its own partner, and for complex samples.
+    fn partner(&self, k: usize) -> Option<usize> {
+        (T::IS_REAL && k != 0 && 2 * k != self.n_samples).then(|| self.n_samples - k)
+    }
+
+    /// The support points in `points` that are stored, with their positions.
+    /// A partner that is not stored comes right after the one that is.
+    fn stored<'a>(&'a self, points: &'a [usize]) -> impl Iterator<Item = (usize, usize)> + 'a {
+        let len = self.len();
+        points
+            .iter()
+            .copied()
+            .enumerate()
+            .filter(move |&(_, k)| k < len)
+    }
+
+    /// $g_k$, also for a DFT frequency that is not stored.
+    fn g(&self, k: usize) -> ComplexOf<T> {
+        match self.g.get(k) {
+            Some(&g) => g,
+            None => self.g[self.n_samples - k].conj(),
+        }
+    }
+
+    /// The weights $w_k$ of the support points `points` from their
+    /// coordinates in the basis of the columns of the Loewner matrix: those
+    /// of a pair are $(a \pm i b) / \sqrt 2$ for its coordinates $a$ and $b$.
+    fn weights_of_the_points(&self, points: &[usize], coordinates: &[T]) -> Vec<ComplexOf<T>> {
+        let half = real_of::<T>(std::f64::consts::FRAC_1_SQRT_2);
+        let mut weights = Vec::with_capacity(points.len());
+        for (at, k) in self.stored(points) {
+            if self.partner(k).is_some() {
+                let (a, b) = (coordinates[at].real(), coordinates[at + 1].real());
+                let weight = <ComplexOf<T> as Field>::from_re_im(half * a, half * b);
+                weights.extend([weight, weight.conj()]);
+            } else {
+                weights.push(to_complex(coordinates[at]));
+            }
+        }
+        weights
+    }
+
+    /// Appends the Loewner matrix with the entries
+    /// $(v_l - v_k) / (x_l - x_k)$, for $l$ in `rows` and $k$ in `points`, to
+    /// `out`, column-major. `rows` has stored DFT frequencies only, which stand
+    /// for their partners as well.
+    ///
+    /// For real samples it is the real matrix $U_r^{\ast} L U_c$ for the
+    /// complex Loewner matrix $L$ and unitary $U_r$, $U_c$, which have the
+    /// block
+    ///
+    /// $$ \frac{1}{\sqrt 2} \begin{pmatrix} 1 & i \\\\ 1 & -i \end{pmatrix} $$
+    ///
+    /// for each pair and 1 for a DFT frequency that is its own partner.
+    fn append_loewner(&self, values: Values, rows: &[usize], points: &[usize], out: &mut Vec<T>) {
+        let v = match values {
+            Values::G => &self.g,
+            Values::Dft => &self.dft,
+        };
+        let entry = |l: usize, k: usize| (v[l] - v[k]) * self.inverse_difference(l, k);
+        let entry_of_partner = |l: usize, k: usize, partner: usize| {
+            (v[l] - v[k].conj()) * self.inverse_difference(l, partner)
+        };
+        let root = real_of::<T>(std::f64::consts::SQRT_2);
+        let real = |x: Real<T>| T::from_real(x);
+        for (_, k) in self.stored(points) {
+            match self.partner(k) {
+                None => {
+                    for &l in rows {
+                        let a = entry(l, k);
+                        if self.partner(l).is_some() {
+                            out.extend([real(root * a.real()), real(root * a.imag())]);
+                        } else {
+                            out.push(T::from_re_im(a.real(), a.imag()));
+                        }
+                    }
+                }
+                Some(partner) => {
+                    for &l in rows {
+                        let a = entry(l, k);
+                        if self.partner(l).is_some() {
+                            let b = entry_of_partner(l, k, partner);
+                            out.extend([real(a.real() + b.real()), real(a.imag() + b.imag())]);
+                        } else {
+                            out.push(real(root * a.real()));
+                        }
+                    }
+                    for &l in rows {
+                        let a = entry(l, k);
+                        if self.partner(l).is_some() {
+                            let b = entry_of_partner(l, k, partner);
+                            out.extend([real(b.imag() - a.imag()), real(a.real() - b.real())]);
+                        } else {
+                            out.push(real(-root * a.imag()));
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// An approximant with the support points chosen so far.
+#[derive(Debug)]
+struct Approximant<T: Scalar> {
+    /// The weights $w_k$ in the basis of the columns of the Loewner matrix,
+    /// of the norm one.
+    weights: Vec<T>,
+    /// The modulus of the difference between $g$ and the approximant at the
+    /// other DFT frequencies, in their order; infinite at a pole.
+    differences: Vec<Real<T>>,
+}
+
+/// How a greedy selection ended.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Selection<R> {
+    /// The approximant error: the largest modulus of the difference between
+    /// $g$ and the approximant, relative to the largest modulus of $g$. It is
+    /// infinite when the approximant has a pole at a DFT frequency that is no
+    /// support point.
+    pub(crate) approximant_error: R,
+    /// Whether the selection ended without reaching `eps`.
+    pub(crate) capped: bool,
+    /// Whether the approximant is the one with $\sum_k w_k = 0$, which has
+    /// one pole less.
+    pub(crate) zero_sum: bool,
+}
+
+/// The greedy selection of the support points for a fixed number of samples
+/// and a maximum number of terms.
+pub(crate) struct SupportPoints<T: Scalar> {
+    max_terms: usize,
+    spectrum: Spectrum<T>,
+    /// The support points in the order of their selection, a partner right
+    /// after the point it belongs to.
+    points: Vec<usize>,
+    /// The other DFT frequencies stored, ascending.
+    others: Vec<usize>,
+    /// The weights of the approximant taken, in the basis of the columns of the
+    /// Loewner matrix.
+    weights: Vec<T>,
+    /// The Loewner matrix, column-major.
+    loewner: Vec<T>,
+    singular_values: Vec<T>,
+    /// The right singular vectors, column-major.
+    v: Vec<T>,
+    scratch: Scratch,
+}
+
+impl<T: Scalar> SupportPoints<T> {
+    /// The storage for `n_samples` samples and at most `max_terms` Prony
+    /// roots.
+    ///
+    /// # Panics
+    ///
+    /// Unless `1 <= max_terms` and `2 max_terms + 2 <= n_samples`.
+    pub(crate) fn new(n_samples: usize, max_terms: usize) -> Self {
+        assert!(max_terms >= 1 && n_samples >= 4 && max_terms <= (n_samples - 2) / 2);
+        Self {
+            max_terms,
+            spectrum: Spectrum::new(n_samples),
+            points: Vec::new(),
+            others: Vec::new(),
+            weights: Vec::new(),
+            loewner: Vec::new(),
+            singular_values: Vec::new(),
+            v: Vec::new(),
+            scratch: Scratch::new(),
+        }
+    }
+
+    /// Selects support points for `samples` until the approximant error is at
+    /// most `eps`, or until the maximum number of terms leaves no room for
+    /// another point.
+    ///
+    /// The samples are taken as they are; the caller scales them to the size
+    /// one. An `eps` below 100 times the machine epsilon is raised to that.
+    /// No point is selected when `eps` is at least one or the samples are all
+    /// zero: the approximant without a support point is zero.
+    ///
+    /// The next support point is where the approximant is off the most.
+    ///
+    /// - For complex samples there are at most `max_terms + 1`, and the
+    ///   approximant is that of the smallest singular value of $L(0)$.
+    /// - For real samples a point comes with its partner. The selection ends
+    ///   at the latest at `max_terms + 1` support points, or at
+    ///   `max_terms + 2` when a pair is added to `max_terms`. From two points
+    ///   on, the approximant with $\sum_k w_k = 0$ is computed as well, and at
+    ///   `max_terms + 2` it is the only one. It is taken when it meets `eps`
+    ///   or has the smaller error (ADR 0012).
+    ///
+    /// # Errors
+    ///
+    /// At the stage [`Stage::PronyRoots`], [`Error::NoConvergence`] when a
+    /// singular value decomposition fails and [`Error::NumericalBreakdown`]
+    /// when a value of the DFT or of a decomposition is not finite.
+    pub(crate) fn select(
+        &mut self,
+        samples: &[T],
+        eps: Real<T>,
+    ) -> Result<Selection<Real<T>>, Error> {
+        self.start(samples)?;
+        let eps = Float::max(
+            eps,
+            real_of::<T>(LOWEST_EPS_FACTOR) * <Real<T> as Float>::epsilon(),
+        );
+        let mut differences: Vec<_> = self.spectrum.g.iter().map(|g| g.abs()).collect();
+        let size = largest(&differences);
+        let mut selection = Selection {
+            approximant_error: if size > Real::<T>::zero() {
+                Real::<T>::one()
+            } else {
+                size
+            },
+            capped: false,
+            zero_sum: false,
+        };
+        while selection.approximant_error > eps {
+            if self.points.len() > self.max_terms {
+                selection.capped = true;
+                break;
+            }
+            self.add(self.others[position_of_the_largest(&differences)]);
+
+            let count = self.points.len();
+            let mut taken = None;
+            if count <= self.max_terms + 1 {
+                let approximant = self.approximant(false)?;
+                taken = Some((largest(&approximant.differences) / size, false, approximant));
+            }
+            if T::IS_REAL && count >= 2 {
+                let approximant = self.approximant(true)?;
+                let error = largest(&approximant.differences) / size;
+                if error <= eps || taken.as_ref().is_none_or(|&(other, ..)| error < other) {
+                    taken = Some((error, true, approximant));
+                }
+            }
+            let (error, zero_sum, approximant) =
+                taken.expect("one of the approximants is computed for every number of points");
+            selection.approximant_error = error;
+            selection.zero_sum = zero_sum;
+            self.weights = approximant.weights;
+            differences = approximant.differences;
+        }
+        Ok(selection)
+    }
+
+    /// The support points of the last selection, in the order of their
+    /// selection. For real samples they are closed under $k \to N - k$, and
+    /// $k < N / 2$ is followed by $N - k$.
+    pub(crate) fn points(&self) -> &[usize] {
+        &self.points
+    }
+
+    /// The weight vector of the last selection, one number for each support
+    /// point: the $w_k$ themselves for complex samples, and for real samples
+    /// their coordinates in the basis of the columns of the real Loewner
+    /// matrices. In it a pair $k$, $N - k$ has the coordinates $a$ and $b$ with
+    /// $w_k = \bar w_{N-k} = (a + i b) / \sqrt 2$.
+    pub(crate) fn weights(&self) -> &[T] {
+        &self.weights
+    }
+
+    /// The root of unity $x_k = e^{2 \pi i k / N}$ of the DFT frequency `k`.
+    pub(crate) fn unit_root(&self, k: usize) -> ComplexOf<T> {
+        self.spectrum.unit_root(k)
+    }
+
+    /// Appends the Loewner matrix of `values` for the support points of the
+    /// last selection to `out`, column-major: a column for each support point
+    /// and a row for each other DFT frequency. For real samples it is a real
+    /// matrix, in the basis of [`weights`](Self::weights).
+    pub(crate) fn append_loewner(&self, values: Values, out: &mut Vec<T>) {
+        self.spectrum
+            .append_loewner(values, &self.others, &self.points, out);
+    }
+
+    /// Replaces the samples and drops the support points.
+    fn start(&mut self, samples: &[T]) -> Result<(), Error> {
+        self.points.clear();
+        self.weights.clear();
+        self.spectrum.transform(samples)?;
+        self.others.clear();
+        self.others.extend(0..self.spectrum.len());
+        Ok(())
+    }
+
+    /// Makes the DFT frequency `k`, one of `others`, a support point, with its
+    /// partner.
+    fn add(&mut self, k: usize) {
+        self.others.retain(|&l| l != k);
+        self.points.push(k);
+        self.points.extend(self.spectrum.partner(k));
+    }
+
+    /// The approximant with the best weights for the support points: those
+    /// that minimize $\| L(0) w \|$ among the vectors of the norm one, or, if
+    /// `zero_sum`, among those with $\sum_k w_k = 0$ as well.
+    ///
+    /// # Errors
+    ///
+    /// At the stage [`Stage::PronyRoots`], [`Error::NoConvergence`] when the
+    /// singular value decomposition fails and [`Error::NumericalBreakdown`]
+    /// when its result is not finite.
+    fn approximant(&mut self, zero_sum: bool) -> Result<Approximant<T>, Error> {
+        self.loewner.clear();
+        self.spectrum
+            .append_loewner(Values::G, &self.others, &self.points, &mut self.loewner);
+        let weights = if zero_sum {
+            // The reflector that maps the constraint to the first coordinate:
+            // the other columns of the product with it belong to a basis of
+            // the weights allowed.
+            let reflector = SumReflector::new(&self.spectrum, &self.points);
+            let rows = self.loewner.len() / self.points.len();
+            reflector.apply_on_the_right(&mut self.loewner, rows);
+            let mut weights = vec![T::zero_impl()];
+            weights.extend_from_slice(
+                self.smallest_right_singular_vector(rows, self.points.len() - 1)?,
+            );
+            reflector.apply_on_the_right(&mut weights, 1);
+            weights
+        } else {
+            let rows = self.loewner.len() / self.points.len();
+            self.smallest_right_singular_vector(rows, self.points.len())?
+                .to_vec()
+        };
+        let differences = self.differences(&weights);
+        Ok(Approximant {
+            weights,
+            differences,
+        })
+    }
+
+    /// The right singular vector for the smallest singular value of the last
+    /// `cols` columns of the Loewner matrix.
+    ///
+    /// With few samples the matrix can have fewer rows than columns. Its null
+    /// vector is then none of the singular vectors that belong to a singular
+    /// value, so the full set of them is computed.
+    fn smallest_right_singular_vector(&mut self, rows: usize, cols: usize) -> Result<&[T], Error> {
+        refill(&mut self.singular_values, rows.min(cols), T::zero_impl());
+        refill(&mut self.v, cols * cols, T::zero_impl());
+        let (no, full) = (ComputeSvdVectors::No, ComputeSvdVectors::Full);
+        let params = svd_params_without_qr::<T>();
+        let matrix = &self.loewner[self.loewner.len() - rows * cols..];
+        sorted_svd(
+            MatRef::from_column_major_slice(matrix, rows, cols),
+            &mut self.singular_values,
+            None,
+            Some(MatMut::from_column_major_slice_mut(&mut self.v, cols, cols)),
+            self.scratch.stack(svd::svd_scratch::<T>(
+                rows,
+                cols,
+                no,
+                full,
+                Par::Seq,
+                params,
+            )),
+            params,
+        )
+        .map_err(|_| Error::NoConvergence {
+            stage: Stage::PronyRoots,
+        })?;
+        let vector = &self.v[cols * (cols - 1)..];
+        if !self
+            .singular_values
+            .iter()
+            .chain(vector)
+            .all(|x| x.is_finite())
+        {
+            return Err(BREAKDOWN);
+        }
+        Ok(vector)
+    }
+
+    /// The modulus of the difference between $g$ and the approximant with
+    /// `weights` at the DFT frequencies that are no support points.
+    fn differences(&self, weights: &[T]) -> Vec<Real<T>> {
+        let spectrum = &self.spectrum;
+        let weights = spectrum.weights_of_the_points(&self.points, weights);
+        let zero = <ComplexOf<T> as ComplexField>::zero_impl();
+        self.others
+            .iter()
+            .map(|&l| {
+                let (mut numerator, mut denominator) = (zero, zero);
+                for (&k, &w) in self.points.iter().zip(&weights) {
+                    let term = w * spectrum.inverse_difference(l, k);
+                    numerator += term * spectrum.g(k);
+                    denominator += term;
+                }
+                let difference = (Field::div(numerator, denominator) - spectrum.g[l]).abs();
+                if Float::is_finite(difference) {
+                    difference
+                } else {
+                    Real::<T>::infinity()
+                }
+            })
+            .collect()
+    }
+}
+
+/// The largest of `values`, which are not negative and not NaN; zero when there
+/// is none.
+fn largest<R: Float>(values: &[R]) -> R {
+    values.iter().copied().fold(R::zero(), R::max)
+}
+
+/// The position of the first of the largest of `values`.
+fn position_of_the_largest<R: Float>(values: &[R]) -> usize {
+    let mut position = 0;
+    for (i, &value) in values.iter().enumerate() {
+        if value > values[position] {
+            position = i;
+        }
+    }
+    position
+}
+
+/// The Householder reflector that maps the sum of the weights $w_k$, as a
+/// function of their coordinates, to a multiple of the first coordinate.
+struct SumReflector<T: Scalar> {
+    /// The vector of the reflector.
+    vector: Vec<T>,
+    /// Two over its squared norm.
+    factor: Real<T>,
+}
+
+impl<T: Scalar> SumReflector<T> {
+    fn new(spectrum: &Spectrum<T>, points: &[usize]) -> Self {
+        // The sum has the coefficients sqrt(2) and 0 for a pair and 1 for a
+        // point that is its own partner, so their norm is sqrt(points.len()).
+        let mut vector = Vec::with_capacity(points.len());
+        for (_, k) in spectrum.stored(points) {
+            if spectrum.partner(k).is_some() {
+                vector.extend([std::f64::consts::SQRT_2, 0.0]);
+            } else {
+                vector.push(1.0);
+            }
+        }
+        let norm = (points.len() as f64).sqrt();
+        vector[0] += norm;
+        Self {
+            factor: real_of::<T>(1.0 / (norm * vector[0])),
+            vector: vector
+                .iter()
+                .map(|&x| T::from_real(real_of::<T>(x)))
+                .collect(),
+        }
+    }
+
+    /// Multiplies `matrix`, column-major with `rows` rows, by the reflector
+    /// on the right. The reflector is real and symmetric.
+    fn apply_on_the_right(&self, matrix: &mut [T], rows: usize) {
+        for i in 0..rows {
+            let row = || (i..).step_by(rows).zip(&self.vector);
+            let mut product = T::zero_impl();
+            for (at, &h) in row() {
+                product += matrix[at] * h;
+            }
+            let product = product.mul_real(self.factor);
+            for (at, &h) in row() {
+                matrix[at] -= product * h;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use faer::Mat;
+
+    use super::*;
+    use crate::test_support::{C64, Random, TestScalar};
+
+    // The tolerances, in units of the machine epsilon, are about four times the
+    // largest value measured on arm64 over the four scalars, with samples moved
+    // by one unit in the last place among them. `cargo test support_points --
+    // --nocapture` prints the values.
+
+    /// The roots of unity and the DFT; measured 1.8 and 1.3, both in double
+    /// precision, which the reference is computed in as well.
+    const SPECTRUM_TOLERANCE: f64 = 7.0;
+    /// The singular values; measured 9.0 in double precision, where those of
+    /// the reference have rounding errors of that size, and 1.0 in single.
+    const SINGULAR_VALUES_TOLERANCE: f64 = 36.0;
+    /// The sum of the weights and the excess over the minimum; measured 2.1
+    /// and 2.7.
+    const WEIGHTS_TOLERANCE: f64 = 11.0;
+    /// The error reported, in units of the machine epsilon times the factor by
+    /// which the denominator of the approximant cancels; measured 5.1.
+    const ERROR_TOLERANCE: f64 = 20.0;
+    /// The approximant error of an exact sum; measured 199.
+    const EXACT_SUM_TOLERANCE: f64 = 800.0;
+
+    /// Checks a measured `value`, in units of the machine epsilon of `T`, and
+    /// prints it.
+    fn assert_within<T: TestScalar>(what: &str, value: f64, tolerance: f64) {
+        eprintln!("{what}, {}: {value:.2} of {tolerance}", T::TAG);
+        assert!(value <= tolerance, "{what}, {}: {value}", T::TAG);
+    }
+
+    /// `samples`, with every part of every sample moved by one unit in the
+    /// last place, up or down.
+    fn perturbed<T: TestScalar>(samples: &[T], random: &mut Random) -> Vec<T> {
+        let mut step = || if random.real() < 0.0 { -1.0 } else { 1.0 };
+        samples
+            .iter()
+            .map(|x| {
+                let x = x.to_c64();
+                T::from_parts(
+                    x.re * (1.0 + step() * T::EPSILON),
+                    x.im * (1.0 + step() * T::EPSILON),
+                )
+            })
+            .collect()
+    }
+
+    fn unit_root(n: usize, k: usize) -> C64 {
+        let k = if 2 * k > n {
+            k as f64 - n as f64
+        } else {
+            k as f64
+        };
+        C64::from_polar(1.0, 2.0 * std::f64::consts::PI * k / n as f64)
+    }
+
+    /// `x_l - x_k = x_k (x_(l - k) - 1)`; the plain difference has a
+    /// relative error of the order of `n` times the machine epsilon.
+    fn unit_root_difference(n: usize, l: usize, k: usize) -> C64 {
+        let mut d = l as f64 - k as f64;
+        if 2.0 * d.abs() > n as f64 {
+            d -= n as f64 * d.signum();
+        }
+        let angle = 2.0 * std::f64::consts::PI * d / n as f64;
+        unit_root(n, k) * C64::new(-2.0 * (angle / 2.0).sin().powi(2), angle.sin())
+    }
+
+    /// The values `F` or `g` of all DFT frequencies as the kernel has them.
+    fn all_values<T: TestScalar>(spectrum: &Spectrum<T>, values: Values) -> Vec<C64>
+    where
+        ComplexOf<T>: TestScalar,
+    {
+        let n = spectrum.n_samples;
+        let stored = match values {
+            Values::G => &spectrum.g,
+            Values::Dft => &spectrum.dft,
+        };
+        (0..n)
+            .map(|k| match stored.get(k) {
+                Some(v) => v.to_c64(),
+                None => stored[n - k].to_c64().conj(),
+            })
+            .collect()
+    }
+
+    /// The Loewner matrix by its definition, in double precision: a row for
+    /// every DFT frequency that is no support point.
+    fn loewner_by_definition(values: &[C64], points: &[usize]) -> Mat<C64> {
+        let n = values.len();
+        let rows: Vec<usize> = (0..n).filter(|l| !points.contains(l)).collect();
+        Mat::from_fn(rows.len(), points.len(), |i, j| {
+            let (l, k) = (rows[i], points[j]);
+            (values[l] - values[k]) / unit_root_difference(n, l, k)
+        })
+    }
+
+    /// The DFT and `g` against their definition, from the exact samples.
+    fn the_spectrum_is_that_of_the_definition<T: TestScalar>()
+    where
+        ComplexOf<T>: TestScalar,
+    {
+        let mut random = Random(1290);
+        let (mut worst, mut worst_root) = (0.0f64, 0.0f64);
+        for n in [4, 5, 12, 16, 17, 101] {
+            let mut kernel = SupportPoints::<T>::new(n, 1);
+            for _ in 0..20 {
+                let samples: Vec<T> = (0..n).map(|_| random.scalar()).collect();
+                kernel.start(&samples).unwrap();
+                let dft = all_values(&kernel.spectrum, Values::Dft);
+                let g = all_values(&kernel.spectrum, Values::G);
+                let size: f64 = samples.iter().map(|x| x.to_c64().norm()).sum();
+                for k in 0..n {
+                    let root_error = (kernel.unit_root(k).to_c64() - unit_root(n, k)).norm();
+                    worst_root = worst_root.max(root_error / T::EPSILON);
+                    let expected: C64 = (0..n)
+                        .map(|j| samples[j].to_c64() * unit_root(n, j * k % n).conj())
+                        .sum();
+                    let error = (dft[k] - expected)
+                        .norm()
+                        .max((g[k] - expected / unit_root(n, k)).norm());
+                    worst = worst.max(error / size / T::EPSILON);
+                }
+            }
+        }
+        assert_within::<T>("roots of unity", worst_root, SPECTRUM_TOLERANCE);
+        assert_within::<T>("DFT", worst, SPECTRUM_TOLERANCE);
+    }
+
+    #[test]
+    fn the_spectrum_is_that_of_the_definition_in_all_scalars() {
+        the_spectrum_is_that_of_the_definition::<f32>();
+        the_spectrum_is_that_of_the_definition::<Complex<f32>>();
+        the_spectrum_is_that_of_the_definition::<f64>();
+        the_spectrum_is_that_of_the_definition::<C64>();
+    }
+
+    fn largest_difference(a: &[f64], b: &[f64]) -> f64 {
+        assert_eq!(a.len(), b.len());
+        a.iter()
+            .zip(b)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0, f64::max)
+    }
+
+    /// The matrix of the kernel, which is the real form for real samples, has
+    /// the singular values of the complex matrix of the definition.
+    fn the_loewner_matrix_has_the_singular_values_of_the_definition<T: TestScalar>()
+    where
+        ComplexOf<T>: TestScalar,
+    {
+        // The support points chosen, without the partners.
+        let cases: [(usize, &[usize]); 6] = [
+            (16, &[3]),
+            (16, &[0, 3, 5]),
+            (16, &[2, 8, 0]),
+            (17, &[0, 4, 8]),
+            (17, &[5, 1]),
+            (101, &[50, 0, 7, 20]),
+        ];
+        let mut random = Random(129);
+        let mut worst = 0.0f64;
+        for (n, chosen) in cases {
+            for _ in 0..20 {
+                let samples: Vec<T> = (0..n).map(|_| random.scalar()).collect();
+                let mut kernel = SupportPoints::<T>::new(n, n / 2 - 1);
+                kernel.start(&samples).unwrap();
+                for &k in chosen {
+                    kernel.add(k);
+                }
+                let points = kernel.points();
+                for values in [Values::G, Values::Dft] {
+                    let mut matrix = Vec::new();
+                    kernel.append_loewner(values, &mut matrix);
+                    assert_eq!(matrix.len(), (n - points.len()) * points.len());
+                    let matrix = Mat::from_fn(n - points.len(), points.len(), |i, j| {
+                        matrix[i + j * (n - points.len())].to_c64()
+                    });
+
+                    let expected =
+                        loewner_by_definition(&all_values(&kernel.spectrum, values), points)
+                            .singular_values()
+                            .unwrap();
+
+                    let found = matrix.singular_values().unwrap();
+                    let deviation = largest_difference(&found, &expected) / expected[0];
+                    worst = worst.max(deviation / T::EPSILON);
+                }
+            }
+        }
+        assert_within::<T>("singular values", worst, SINGULAR_VALUES_TOLERANCE);
+    }
+
+    #[test]
+    fn the_loewner_matrix_has_the_singular_values_of_the_definition_in_all_scalars() {
+        the_loewner_matrix_has_the_singular_values_of_the_definition::<f32>();
+        the_loewner_matrix_has_the_singular_values_of_the_definition::<Complex<f32>>();
+        the_loewner_matrix_has_the_singular_values_of_the_definition::<f64>();
+        the_loewner_matrix_has_the_singular_values_of_the_definition::<C64>();
+    }
+
+    /// An orthonormal basis of the complex vectors whose entries add up to
+    /// zero.
+    fn zero_sum_basis(m: usize) -> Mat<C64> {
+        Mat::from_fn(m, m - 1, |i, j| {
+            let count = (j + 1) as f64;
+            let scale = 1.0 / (count * (count + 1.0)).sqrt();
+            C64::from(match i.cmp(&(j + 1)) {
+                std::cmp::Ordering::Less => scale,
+                std::cmp::Ordering::Equal => -count * scale,
+                std::cmp::Ordering::Greater => 0.0,
+            })
+        })
+    }
+
+    /// The weights against the smallest singular value of the complex
+    /// Loewner matrix of the definition, projected on the vectors of sum zero
+    /// for `zero_sum`.
+    fn the_weights_attain_the_minimum<T: TestScalar>(zero_sum: bool)
+    where
+        ComplexOf<T>: TestScalar,
+    {
+        let mut random = Random(118);
+        let (mut worst_sum, mut worst_excess) = (0.0f64, 0.0f64);
+        // The support points chosen; the last case has a wide matrix.
+        let cases: [(usize, usize, &[usize]); 6] = [
+            (16, 4, &[0, 3]),
+            (16, 4, &[3]),
+            (17, 6, &[2, 8, 0]),
+            (64, 8, &[1, 5, 32, 0]),
+            (101, 8, &[50, 7, 20]),
+            (6, 2, &[1, 2]),
+        ];
+        for (n, max_terms, chosen) in cases {
+            // The wide matrix belongs to `max_terms + 2` points, for which only
+            // the weights of sum zero are computed.
+            if n == 6 && !zero_sum {
+                continue;
+            }
+            for _ in 0..20 {
+                let samples: Vec<T> = (0..n).map(|_| random.scalar()).collect();
+                let mut kernel = SupportPoints::<T>::new(n, max_terms);
+                kernel.start(&samples).unwrap();
+                for &k in chosen {
+                    kernel.add(k);
+                }
+
+                let approximant = kernel.approximant(zero_sum).unwrap();
+
+                let m = kernel.points.len();
+                let w: Vec<C64> = kernel
+                    .spectrum
+                    .weights_of_the_points(&kernel.points, &approximant.weights)
+                    .iter()
+                    .map(|w| w.to_c64())
+                    .collect();
+                let loewner =
+                    loewner_by_definition(&all_values(&kernel.spectrum, Values::G), &kernel.points);
+                let largest = loewner.singular_values().unwrap()[0];
+                let smallest = if zero_sum {
+                    let projected = &loewner * zero_sum_basis(m);
+                    let values = projected.singular_values().unwrap();
+                    // A wide matrix has a null vector.
+                    if projected.nrows() < m - 1 {
+                        0.0
+                    } else {
+                        values[m - 2]
+                    }
+                } else {
+                    loewner.singular_values().unwrap()[m - 1]
+                };
+                let norm = w.iter().map(|w| w.norm_sqr()).sum::<f64>().sqrt();
+                assert!((norm - 1.0).abs() < 100.0 * T::EPSILON, "{norm}");
+                let image = (0..loewner.nrows())
+                    .map(|i| {
+                        (0..m)
+                            .map(|j| loewner[(i, j)] * w[j])
+                            .sum::<C64>()
+                            .norm_sqr()
+                    })
+                    .sum::<f64>()
+                    .sqrt();
+                worst_excess = worst_excess.max((image / norm - smallest) / largest / T::EPSILON);
+                if zero_sum {
+                    worst_sum = worst_sum.max(w.iter().sum::<C64>().norm() / T::EPSILON);
+                }
+            }
+        }
+        assert_within::<T>("sum of the weights", worst_sum, WEIGHTS_TOLERANCE);
+        assert_within::<T>("excess over the minimum", worst_excess, WEIGHTS_TOLERANCE);
+    }
+
+    #[test]
+    fn the_weights_attain_the_minimum_in_all_scalars() {
+        the_weights_attain_the_minimum::<f32>(false);
+        the_weights_attain_the_minimum::<Complex<f32>>(false);
+        the_weights_attain_the_minimum::<f64>(false);
+        the_weights_attain_the_minimum::<C64>(false);
+    }
+
+    #[test]
+    fn the_weights_of_sum_zero_attain_the_minimum_under_the_constraint() {
+        the_weights_attain_the_minimum::<f32>(true);
+        the_weights_attain_the_minimum::<f64>(true);
+    }
+
+    /// Checks the support points and the reported error of a selection against
+    /// the definition of the approximant, in double precision, and gives the
+    /// deviation of the error in the units of [`ERROR_TOLERANCE`].
+    fn check_selection<T: TestScalar>(
+        kernel: &SupportPoints<T>,
+        selection: Selection<Real<T>>,
+        eps: f64,
+    ) -> f64
+    where
+        ComplexOf<T>: TestScalar,
+    {
+        let n = kernel.spectrum.n_samples;
+        let points = kernel.points();
+        let mut sorted = points.to_vec();
+        sorted.sort_unstable();
+        sorted.dedup();
+        assert_eq!(sorted.len(), points.len(), "{points:?}");
+        if T::IS_REAL {
+            assert!(points.iter().all(|&k| points.contains(&((n - k) % n))));
+            assert!(points.len() <= kernel.max_terms + 2);
+        } else {
+            assert!(points.len() <= kernel.max_terms + 1);
+            assert!(!selection.zero_sum);
+        }
+        if points.len() == kernel.max_terms + 2 {
+            assert!(selection.zero_sum);
+        }
+        if selection.capped {
+            assert!(points.len() > kernel.max_terms);
+        }
+        let error = T::real_to_f64(selection.approximant_error);
+        assert_eq!(selection.capped, error > eps.max(100.0 * T::EPSILON));
+
+        let weights = kernel
+            .spectrum
+            .weights_of_the_points(points, kernel.weights());
+        let g = all_values(&kernel.spectrum, Values::G);
+        let mut cancellation = 1.0f64;
+        let differences: Vec<f64> = (0..n)
+            .filter(|l| !points.contains(l))
+            .map(|l| {
+                let (mut p, mut q, mut moduli) = (C64::ZERO, C64::ZERO, 0.0);
+                for (&k, w) in points.iter().zip(&weights) {
+                    let term = w.to_c64() / unit_root_difference(n, l, k);
+                    p += term * g[k];
+                    q += term;
+                    moduli += term.norm();
+                }
+                cancellation = cancellation.max(moduli / q.norm());
+                (p / q - g[l]).norm()
+            })
+            .collect();
+        let size = largest(&g.iter().map(|g| g.norm()).collect::<Vec<_>>());
+        (largest(&differences) / size - error).abs() / cancellation / T::EPSILON
+    }
+
+    /// `sin(x) / x` at the spacing 1/16.
+    fn sinc<T: TestScalar>(n: usize) -> Vec<T> {
+        (0..n)
+            .map(|k| {
+                let x = k as f64 / 16.0;
+                T::from_parts(if k == 0 { 1.0 } else { x.sin() / x }, 0.0)
+            })
+            .collect()
+    }
+
+    fn the_selection_stops_at_eps<T: TestScalar>()
+    where
+        ComplexOf<T>: TestScalar,
+    {
+        let mut random = Random(117);
+        let mut worst = 0.0f64;
+        let exact = sinc::<T>(1024);
+        let mut kernel = SupportPoints::<T>::new(1024, 30);
+        for trial in 0..5 {
+            let samples = if trial == 0 {
+                exact.clone()
+            } else {
+                perturbed(&exact, &mut random)
+            };
+            let mut last = 0;
+            for eps in [1e-1, 1e-2, 1e-3, 1e-4] {
+                let selection = kernel.select(&samples, T::real_from_f64(eps)).unwrap();
+                worst = worst.max(check_selection(&kernel, selection, eps));
+                assert!(!selection.capped);
+                let count = kernel.points().len();
+                assert!(count > last, "{count} points for {eps}");
+                last = count;
+                // With as many points as terms the same selection is not
+                // capped, and with fewer it is.
+                let mut capped = SupportPoints::<T>::new(1024, count - 3);
+                let selection = capped.select(&samples, T::real_from_f64(eps)).unwrap();
+                worst = worst.max(check_selection(&capped, selection, eps));
+                assert!(selection.capped, "{} terms for {eps}", count - 3);
+            }
+        }
+        assert_within::<T>("error for sinc", worst, ERROR_TOLERANCE);
+    }
+
+    #[test]
+    fn the_selection_stops_at_eps_in_all_scalars() {
+        the_selection_stops_at_eps::<f32>();
+        the_selection_stops_at_eps::<Complex<f32>>();
+        the_selection_stops_at_eps::<f64>();
+        the_selection_stops_at_eps::<C64>();
+    }
+
+    /// Noise needs every support point there is room for. (Real samples with
+    /// `n = 2 max_terms + 2` are left out: an approximant with
+    /// `max_terms + 2` support points takes any values at that many DFT
+    /// frequencies.)
+    fn the_support_points_of_noise_are_as_many_as_allowed<T: TestScalar>()
+    where
+        ComplexOf<T>: TestScalar,
+    {
+        let mut random = Random(1180);
+        let mut worst = 0.0f64;
+        let mut one_more = 0;
+        for n in [5, 6, 8, 9, 20, 21, 64] {
+            for max_terms in [1, 2, 3, 7, 9, 12] {
+                if 2 * max_terms + 2 >= n {
+                    continue;
+                }
+                let mut kernel = SupportPoints::<T>::new(n, max_terms);
+                for _ in 0..10 {
+                    let samples: Vec<T> = (0..n).map(|_| random.scalar()).collect();
+
+                    let selection = kernel.select(&samples, T::real_from_f64(1e-4)).unwrap();
+
+                    worst = worst.max(check_selection(&kernel, selection, 1e-4));
+                    assert!(selection.capped);
+                    one_more += (kernel.points().len() == max_terms + 2) as usize;
+
+                    // The approximant with the smaller error was taken.
+                    let mut errors = vec![];
+                    if kernel.points().len() <= max_terms + 1 {
+                        errors.push((false, kernel.approximant(false).unwrap()));
+                    }
+                    if T::IS_REAL {
+                        errors.push((true, kernel.approximant(true).unwrap()));
+                    }
+                    let (zero_sum, best) = errors
+                        .iter()
+                        .map(|(zero_sum, a)| (*zero_sum, T::real_to_f64(largest(&a.differences))))
+                        .min_by(|a, b| a.1.total_cmp(&b.1))
+                        .unwrap();
+                    assert_eq!(selection.zero_sum, zero_sum, "{best}");
+                }
+            }
+        }
+        assert_eq!(one_more > 0, T::IS_REAL);
+        assert_within::<T>("error for noise", worst, ERROR_TOLERANCE);
+    }
+
+    #[test]
+    fn the_support_points_of_noise_are_as_many_as_allowed_in_all_scalars() {
+        the_support_points_of_noise_are_as_many_as_allowed::<f32>();
+        the_support_points_of_noise_are_as_many_as_allowed::<Complex<f32>>();
+        the_support_points_of_noise_are_as_many_as_allowed::<f64>();
+        the_support_points_of_noise_are_as_many_as_allowed::<C64>();
+    }
+
+    /// Constant real samples and `(-1)^k` have one term, and the approximant
+    /// that meets `eps` has one pole.
+    fn samples_with_one_term_take_one_pole<T: TestScalar>()
+    where
+        ComplexOf<T>: TestScalar,
+    {
+        let mut random = Random(120);
+        // The root 1 or -1, `n` and `max_terms`.
+        let cases = [
+            (1.0, 4, 1),
+            (1.0, 5, 1),
+            (1.0, 64, 1),
+            (1.0, 64, 10),
+            (1.0, 65, 10),
+            (-1.0, 4, 1),
+            (-1.0, 64, 1),
+            (-1.0, 64, 10),
+        ];
+        for (root, n, max_terms) in cases {
+            let exact: Vec<T> = (0..n)
+                .map(|k| T::from_parts(f64::powi(root, k as i32), 0.0))
+                .collect();
+            let mut kernel = SupportPoints::<T>::new(n, max_terms);
+            for trial in 0..5 {
+                let samples = match trial {
+                    0 => exact.clone(),
+                    _ => perturbed(&exact, &mut random),
+                };
+
+                let selection = kernel.select(&samples, T::real_from_f64(1e-4)).unwrap();
+
+                let points = kernel.points();
+                let what = format!("{root}, {n}, {max_terms}, {trial}: {points:?} {selection:?}");
+                assert!(!selection.capped, "{what}");
+                assert_eq!(points.len() - 1 - selection.zero_sum as usize, 1, "{what}");
+                // Otherwise rounding errors can choose the second point.
+                if trial == 0 && root == 1.0 {
+                    assert!(selection.zero_sum, "{what}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn samples_with_one_term_take_one_pole_in_both_precisions() {
+        samples_with_one_term_take_one_pole::<f32>();
+        samples_with_one_term_take_one_pole::<f64>();
+    }
+
+    /// With two approximants that meet `eps`, the one with the smaller degree
+    /// is taken although its error is larger.
+    #[test]
+    fn the_smaller_degree_is_taken_when_it_meets_eps() {
+        let mut kernel = SupportPoints::<f64>::new(1024, 40);
+        let samples = sinc::<f64>(1024);
+        let mut larger = 0;
+        for exponent in 1..=12 {
+            let eps = 10f64.powi(-exponent);
+            let selection = kernel.select(&samples, eps).unwrap();
+            assert!(!selection.capped);
+            let errors = [false, true].map(|zero_sum| {
+                largest(&kernel.approximant(zero_sum).unwrap().differences)
+                    / largest(
+                        &kernel
+                            .spectrum
+                            .g
+                            .iter()
+                            .map(|g| g.norm())
+                            .collect::<Vec<_>>(),
+                    )
+            });
+            assert_eq!(selection.zero_sum, errors[1] <= eps, "{eps:e}: {errors:?}");
+            larger += (errors[1] <= eps && errors[0] < errors[1]) as usize;
+        }
+        assert!(larger > 0);
+    }
+
+    /// An `eps` that no selection could reach is raised, for the four scalars.
+    fn an_eps_below_the_rounding_errors_is_raised<T: TestScalar>()
+    where
+        ComplexOf<T>: TestScalar,
+    {
+        let mut kernel = SupportPoints::<T>::new(1024, 48);
+        let selection = kernel.select(&sinc(1024), T::real_from_f64(1e-30)).unwrap();
+        check_selection(&kernel, selection, 1e-30);
+        assert!(!selection.capped, "{selection:?}");
+    }
+
+    #[test]
+    fn an_eps_below_the_rounding_errors_is_raised_in_all_scalars() {
+        an_eps_below_the_rounding_errors_is_raised::<f32>();
+        an_eps_below_the_rounding_errors_is_raised::<Complex<f32>>();
+        an_eps_below_the_rounding_errors_is_raised::<f64>();
+        an_eps_below_the_rounding_errors_is_raised::<C64>();
+    }
+
+    #[test]
+    fn no_point_is_selected_for_a_large_eps_or_for_samples_of_zero() {
+        let mut kernel = SupportPoints::<f64>::new(8, 2);
+        for (samples, eps, approximant_error) in [([1.0; 8], 1.0, 1.0), ([0.0; 8], 1e-10, 0.0)] {
+            // The points of a selection before are dropped.
+            kernel
+                .select(&[1.0, 2.0, -1.0, 0.5, 3.0, 0.1, 0.2, 0.7], 1e-10)
+                .unwrap();
+
+            let selection = kernel.select(&samples, eps).unwrap();
+
+            let expected = Selection {
+                approximant_error,
+                capped: false,
+                zero_sum: false,
+            };
+            assert_eq!(selection, expected);
+            assert!(kernel.points().is_empty() && kernel.weights().is_empty());
+        }
+    }
+
+    #[test]
+    fn samples_that_are_not_finite_are_a_breakdown() {
+        let mut kernel = SupportPoints::<f32>::new(8, 2);
+        for value in [f32::NAN, f32::INFINITY, f32::MAX] {
+            let result = kernel.select(&[value; 8], 1e-3);
+
+            let stage = Stage::PronyRoots;
+            assert_eq!(result, Err(Error::NumericalBreakdown { stage }), "{value}");
+        }
+        assert!(kernel.select(&[1.0; 8], 1e-3).is_ok());
+    }
+
+    /// Exact sums of `M` terms with the fewest samples allowed, `2 M + 2`.
+    fn an_exact_sum_with_the_fewest_samples_reaches_eps<T: TestScalar>()
+    where
+        ComplexOf<T>: TestScalar,
+    {
+        let mut random = Random(121);
+        let mut worst = 0.0f64;
+        for max_terms in [1, 2, 3, 5, 8] {
+            let n = 2 * max_terms + 2;
+            let mut kernel = SupportPoints::<T>::new(n, max_terms);
+            for _ in 0..40 {
+                let mut roots = vec![];
+                // Real roots, one for an odd number of terms, and pairs for
+                // real samples; roots without symmetry for complex ones.
+                if !T::IS_REAL {
+                    for j in 0..max_terms {
+                        let angle = std::f64::consts::TAU * (j as f64 + 0.3 * random.real())
+                            / max_terms as f64;
+                        roots.push((
+                            C64::from_polar(1.0 - 0.1 * random.real().abs(), angle),
+                            C64::new(1.0, random.real()),
+                        ));
+                    }
+                } else {
+                    if max_terms % 2 == 1 {
+                        roots.push((C64::new(0.95 + 0.05 * random.real(), 0.0), C64::ONE));
+                    }
+                    let pairs = max_terms / 2;
+                    for j in 0..pairs {
+                        let angle = std::f64::consts::PI * (j as f64 + 1.0 + 0.3 * random.real())
+                            / (pairs as f64 + 1.0);
+                        let z = C64::from_polar(1.0 - 0.1 * random.real().abs(), angle);
+                        let w = C64::new(1.0, random.real());
+                        roots.push((z, w));
+                        roots.push((z.conj(), w.conj()));
+                    }
+                }
+                let exact: Vec<T> = (0..n)
+                    .map(|k| T::from_c64(roots.iter().map(|(z, w)| w * z.powu(k as u32)).sum()))
+                    .collect();
+                for trial in 0..3 {
+                    let samples = if trial == 0 {
+                        exact.clone()
+                    } else {
+                        perturbed(&exact, &mut random)
+                    };
+                    let eps = EXACT_SUM_TOLERANCE * T::EPSILON;
+                    let selection = kernel.select(&samples, T::real_from_f64(eps)).unwrap();
+                    assert!(!selection.capped, "{max_terms}: {selection:?}");
+
+                    // As far as the selection gets.
+                    let selection = kernel.select(&samples, T::real_from_f64(0.0)).unwrap();
+                    worst = worst.max(T::real_to_f64(selection.approximant_error) / T::EPSILON);
+                }
+            }
+        }
+        assert_within::<T>("error of exact sums", worst, EXACT_SUM_TOLERANCE);
+    }
+
+    #[test]
+    fn an_exact_sum_with_the_fewest_samples_reaches_eps_in_all_scalars() {
+        an_exact_sum_with_the_fewest_samples_reaches_eps::<f32>();
+        an_exact_sum_with_the_fewest_samples_reaches_eps::<Complex<f32>>();
+        an_exact_sum_with_the_fewest_samples_reaches_eps::<f64>();
+        an_exact_sum_with_the_fewest_samples_reaches_eps::<C64>();
+    }
+}
