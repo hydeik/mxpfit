@@ -8,8 +8,6 @@ use mxpfit::{
     WeightsSolve, fast_esprit,
 };
 
-type C64 = Complex<f64>;
-
 /// The solvers are `Send` for the four scalars; checked when the test is
 /// compiled.
 const _: fn() = || {
@@ -25,79 +23,14 @@ const _: fn() = || {
     assert_send::<FitInfo>();
 };
 
-/// An exponential sum in double precision, evaluated by the definition.
-#[derive(Clone, Debug)]
-struct Wide {
-    exponents: Vec<C64>,
-    weights: Vec<C64>,
-}
-
-impl Wide {
-    fn of_terms(terms: &[(C64, C64)]) -> Self {
-        Self {
-            exponents: terms.iter().map(|term| term.0).collect(),
-            weights: terms.iter().map(|term| term.1).collect(),
-        }
-    }
-
-    fn len(&self) -> usize {
-        self.exponents.len()
-    }
-
-    fn at(&self, x: f64) -> C64 {
-        let mut value = C64::new(0.0, 0.0);
-        for (a, w) in self.exponents.iter().zip(&self.weights) {
-            value += w * (-a * x).exp();
-        }
-        value
-    }
-
-    /// The largest modulus of `samples[k] - f(x0 + k delta)`.
-    fn max_error(&self, samples: &[C64], x0: f64, delta: f64) -> f64 {
-        samples
-            .iter()
-            .enumerate()
-            .map(|(k, sample)| (self.at(x0 + k as f64 * delta) - sample).norm())
-            .fold(0.0, f64::max)
-    }
-}
-
 #[macro_use]
 mod common;
-use common::{Literal, Random};
-
-/// What the tests of the fits need of a scalar beyond [`Literal`]: generic
-/// code cannot name the sum of a fit as a sum of scalars.
-trait Sample: Literal {
-    const COMPLEX: bool = !Self::IS_REAL_SCALAR;
-    const SINGLE: bool = Self::EPSILON > 1.0e-10;
-    fn widen(sum: ExponentialSum<Complex<Real<Self>>>) -> Wide;
-}
-
-macro_rules! impl_sample {
-    ($($real:ty),*) => {$(
-        impl Sample for $real {
-            fn widen(sum: ExponentialSum<Complex<$real>>) -> Wide {
-                widen(sum)
-            }
-        }
-
-        impl Sample for Complex<$real> {
-            fn widen(sum: ExponentialSum<Complex<$real>>) -> Wide {
-                widen(sum)
-            }
-        }
-    )*};
-}
-impl_sample!(f32, f64);
-
-fn widen<T: Sample>(sum: ExponentialSum<T>) -> Wide {
-    let (exponents, weights) = sum.into_parts();
-    Wide {
-        exponents: exponents.into_iter().map(T::to_c64).collect(),
-        weights: weights.into_iter().map(T::to_c64).collect(),
-    }
-}
+use common::{
+    C64, DELTA, N, Random, Sample, Wide, X0, assert_recovered, assert_residual_is,
+    assert_weights_are_scaled_by_a_power_of_two, eps, grid, known_samples, known_terms, modes,
+    non_finite_samples, real_modes, relative_error, two_modes, undamped_mode, unit_grid, widen,
+    widened,
+};
 
 for_all_scalars!(
     fast_esprit_recovers_known_exponents_and_weights,
@@ -151,92 +84,6 @@ for_all_scalars!(
     esprit_fits_noisy_undamped_modes_with_a_short_window,
     esprit_fits_the_sinc_function_with_a_short_window,
 );
-
-/// The terms `(exponent, weight)` of the sum the recovery tests sample: free
-/// of conjugate pairs for a complex scalar; a real term and a conjugate
-/// pair, which make a real function, for a real one.
-fn known_terms<T: Sample>() -> Vec<(C64, C64)> {
-    if T::COMPLEX {
-        vec![
-            (C64::new(0.02, 0.4), C64::new(1.0, 0.5)),
-            (C64::new(0.07, -1.3), C64::new(-0.7, 0.2)),
-            (C64::new(0.004, 2.1), C64::new(0.3, -0.4)),
-        ]
-    } else {
-        vec![
-            (C64::new(0.1, 0.0), C64::new(2.0, 0.0)),
-            (C64::new(0.03, 0.9), C64::new(0.5, -0.25)),
-            (C64::new(0.03, -0.9), C64::new(0.5, 0.25)),
-        ]
-    }
-}
-
-const N: usize = 200;
-const X0: f64 = 0.5;
-const DELTA: f64 = 0.5;
-
-fn grid<T: Sample>() -> Grid<Real<T>> {
-    Grid {
-        x0: T::real_of(X0),
-        delta: T::real_of(DELTA),
-    }
-}
-
-/// The accuracy the tests ask of a fit.
-fn eps<T: Sample>() -> f64 {
-    if T::SINGLE { 1.0e-4 } else { 1.0e-10 }
-}
-
-/// `N` samples of the sum of [`known_terms`] on the grid of [`grid`].
-fn known_samples<T: Sample>() -> Vec<T> {
-    let sum = Wide::of_terms(&known_terms::<T>());
-    (0..N)
-        .map(|k| {
-            let value = sum.at(X0 + k as f64 * DELTA);
-            T::of(value.re, value.im)
-        })
-        .collect()
-}
-
-fn widened<T: Sample>(samples: &[T]) -> Vec<C64> {
-    samples.iter().map(|x| x.to_c64()).collect()
-}
-
-/// Every known term has a fitted term next to it, and the fitted terms
-/// beyond those have negligible weights.
-fn assert_recovered<T: Sample>(fitted: &Wide, what: &str) {
-    let known = known_terms::<T>();
-    let tolerance = if T::SINGLE { 2.0e-3 } else { 1.0e-8 };
-    assert!(fitted.len() >= known.len(), "{what}: {fitted:?}");
-    let mut matched = vec![false; fitted.len()];
-    for (a, w) in &known {
-        let nearest = (0..fitted.len())
-            .min_by(|&i, &j| {
-                let (di, dj) = (
-                    (fitted.exponents[i] - a).norm(),
-                    (fitted.exponents[j] - a).norm(),
-                );
-                di.partial_cmp(&dj).unwrap()
-            })
-            .unwrap();
-        assert!(!matched[nearest], "{what}: {fitted:?}");
-        matched[nearest] = true;
-        let da = (fitted.exponents[nearest] - a).norm();
-        let dw = (fitted.weights[nearest] - w).norm();
-        assert!(
-            da <= tolerance && dw <= tolerance,
-            "{what}: term {a} {w}: off by {da:e} in the exponent and {dw:e} in the weight"
-        );
-    }
-    for (i, matched) in matched.iter().enumerate() {
-        assert!(
-            *matched || fitted.weights[i].norm() <= tolerance,
-            "{what}: spurious term {} {}",
-            fitted.exponents[i],
-            fitted.weights[i]
-        );
-    }
-}
 
 fn fast_esprit_recovers_known_exponents_and_weights<T: Sample>() {
     let samples = known_samples::<T>();
@@ -477,30 +324,6 @@ fn an_invalid_accuracy_or_grid_is_rejected<T: Sample>() {
         };
         assert!(fit(&samples, negative_x0, accuracy).is_ok(), "{entry}");
     });
-}
-
-/// Samples of [`known_samples`] with values that are not finite, and the
-/// index of the first of them.
-fn non_finite_samples<T: Sample>() -> Vec<(Vec<T>, usize)> {
-    let samples = known_samples::<T>();
-    let mut cases = Vec::new();
-    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-        for index in [0, 57, N - 1] {
-            let mut real_part = samples.clone();
-            real_part[index] = T::of(bad, 0.0);
-            cases.push((real_part, index));
-            if T::COMPLEX {
-                let mut imaginary_part = samples.clone();
-                imaginary_part[index] = T::of(1.0, bad);
-                cases.push((imaginary_part, index));
-            }
-        }
-        let mut two = samples.clone();
-        two[150] = T::of(bad, 0.0);
-        two[31] = T::of(bad, 0.0);
-        cases.push((two, 31));
-    }
-    cases
 }
 
 fn a_non_finite_sample_is_rejected_with_its_index<T: Sample>() {
@@ -1215,13 +1038,6 @@ fn constant_fit_error<T: Sample>(sum: ExponentialSum<Complex<Real<T>>>, n_sample
     T::widen(sum).max_error(&ones, 0.0, 1.0)
 }
 
-fn unit_grid<T: Sample>() -> Grid<Real<T>> {
-    Grid {
-        x0: T::real_of(0.0),
-        delta: T::real_of(1.0),
-    }
-}
-
 /// Samples that are all one are the sum of one term, with the Prony root 1.
 /// Their Hankel matrix has rank one, and the Lanczos rank is two: the
 /// starting vector is not in its row space. These numbers of samples are
@@ -1249,18 +1065,6 @@ fn constant_samples_are_fitted_when_the_fft_is_zero_padded<T: Sample>() {
         let error = constant_fit_error::<T>(sum, n);
         assert!(error <= tolerance, "N = {n}: error {error:e}");
     }
-}
-
-/// `n` samples of the undamped mode `i^(q k)`, without a rounding error: the
-/// constant for `q = 0`, `i^k` for `q = 1` and `(-1)^k` for `q = 2`.
-fn undamped_mode<T: Sample>(quarter_turns: usize, n: usize) -> Vec<T> {
-    let powers = [(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)];
-    (0..n)
-        .map(|k| {
-            let (re, im) = powers[quarter_turns * k % 4];
-            T::of(re, im)
-        })
-        .collect()
 }
 
 /// The numbers of samples of the tests of a breakdown: FFT lengths of the
@@ -1436,56 +1240,9 @@ fn miss_threshold<T: Sample>() -> f64 {
     100.0 * eps::<T>().max(T::EPSILON.powf(0.75))
 }
 
-/// `n` real samples `sum_j c_j r_j^k cos(phi_j k)` for the terms
-/// `(c, r, phi)`.
-fn real_modes<T: Sample>(terms: &[(f64, f64, f64)], n: usize) -> Vec<T> {
-    (0..n)
-        .map(|k| {
-            let k = k as f64;
-            let value = terms
-                .iter()
-                .map(|&(c, r, phi)| c * r.powf(k) * (phi * k).cos())
-                .sum();
-            T::of(value, 0.0)
-        })
-        .collect()
-}
-
-/// The largest error of `sum` on the grid of [`unit_grid`], relative to the
-/// largest sample.
-fn relative_error<T: Sample>(sum: &Wide, samples: &[T]) -> f64 {
-    let wide = widened(samples);
-    let largest = wide.iter().map(|z| z.norm()).fold(0.0, f64::max);
-    sum.max_error(&wide, 0.0, 1.0) / largest
-}
-
-/// The residual a fit reports is `error`, that of the sum it returned as
-/// evaluated in double precision, up to the rounding errors of the residual.
+/// [`assert_residual_is`] for the residual in the [`FitInfo`] of a fit.
 fn assert_residual_reported<T: Sample>(info: &FitInfo, error: f64) {
-    assert!(
-        (info.residual - error).abs() <= 1000.0 * T::EPSILON,
-        "{info:?}, error {error:e}"
-    );
-}
-
-/// Runs the tests of the negative real roots of real samples, which a
-/// complex scalar has no part in.
-macro_rules! for_real_scalars {
-    ($($test:ident),* $(,)?) => {
-        mod real_scalars {
-            $(mod $test {
-                #[test]
-                fn f32() {
-                    super::super::$test::<f32>();
-                }
-
-                #[test]
-                fn f64() {
-                    super::super::$test::<f64>();
-                }
-            })*
-        }
-    };
+    assert_residual_is::<T>(info.residual, error, &format!("{info:?}"));
 }
 
 for_real_scalars!(
@@ -1911,22 +1668,6 @@ fn a_capped_fit_has_a_term_more_than_the_maximum_for_each_split_root<T: Sample>(
     }
 }
 
-/// `n` samples of the sum of the modes `z^k`, one for every modulus in
-/// `moduli`: real for a real scalar, with distinct arguments for a complex
-/// one.
-fn modes<T: Sample>(moduli: &[f64], n: usize) -> Vec<T> {
-    (0..n)
-        .map(|k| {
-            let mut value = C64::new(0.0, 0.0);
-            for (j, &modulus) in moduli.iter().enumerate() {
-                let argument = if T::COMPLEX { 0.3 + j as f64 } else { 0.0 };
-                value += C64::from_polar(modulus, argument).powi(k as i32);
-            }
-            T::of(value.re, value.im)
-        })
-        .collect()
-}
-
 /// The fast method fits `M` terms with the Hankel matrices the plain method
 /// needs: `window_len >= M` rows and `M + 1` columns or more. The Lanczos
 /// bidiagonalization, stopped by a dimension of the matrix before it
@@ -2067,13 +1808,6 @@ fn fit_at_scale<T: Sample>(scale: f64) -> (usize, f64) {
     (fitted.len(), fitted.max_error(&wide, 0.0, 1.0) / largest)
 }
 
-/// The 32 samples `scale * (0.5^k + 0.9^k)`, real for every scalar.
-fn two_modes<T: Sample>(scale: f64) -> Vec<T> {
-    (0..32)
-        .map(|k| T::of(scale * (0.5f64.powi(k) + 0.9f64.powi(k)), 0.0))
-        .collect()
-}
-
 /// A fit by the fast method does not depend on the size of the samples:
 /// samples whose squares underflow or overflow are fitted as well as the
 /// same samples of size one. The oracle, which does not scale the samples,
@@ -2141,32 +1875,6 @@ fn a_power_of_two_in_the_samples_changes_only_the_weights_and_those_exactly<T: S
         assert_eq!(fitted.len(), base.len(), "2^{p}");
         assert_weights_are_scaled_by_a_power_of_two::<T>(&fitted, &base, p);
         assert_eq!(*solver.last_fit().unwrap(), base_info, "2^{p}");
-    }
-}
-
-/// The weights of `fitted` are `2^p` times those of `base`, exactly, up to
-/// one smallest subnormal number for a component that is subnormal.
-fn assert_weights_are_scaled_by_a_power_of_two<T: Sample>(fitted: &Wide, base: &Wide, p: i32) {
-    let factor = 2.0f64.powi(p);
-    let smallest_normal = if T::SINGLE {
-        f64::from(f32::MIN_POSITIVE)
-    } else {
-        f64::MIN_POSITIVE
-    };
-    for (w, base_w) in fitted.weights.iter().zip(&base.weights) {
-        for (found, base) in [(w.re, base_w.re), (w.im, base_w.im)] {
-            // Rounded to the real type of the scalar.
-            let expected = T::of(base * factor, 0.0).to_c64().re;
-            let tolerance = if expected.abs() < smallest_normal {
-                smallest_normal * T::EPSILON
-            } else {
-                0.0
-            };
-            assert!(
-                (found - expected).abs() <= tolerance,
-                "2^{p}: {found:e} in place of {expected:e}"
-            );
-        }
     }
 }
 
