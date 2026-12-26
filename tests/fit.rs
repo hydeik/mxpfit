@@ -136,6 +136,9 @@ for_all_scalars!(
     fast_esprit_fits_samples_of_every_size,
     a_power_of_two_in_the_samples_changes_only_the_weights_and_those_exactly,
     subnormal_samples_are_fitted,
+    esprit_fits_samples_of_every_size,
+    a_power_of_two_in_the_samples_and_the_accuracy_changes_only_the_weights_of_esprit,
+    the_accuracy_of_esprit_refers_to_the_samples_as_they_are_given,
     a_spurious_negative_real_root_stays_discarded,
     a_negative_real_root_whose_term_grows_is_put_back_by_its_largest_value,
     a_growing_mode_of_a_short_signal_is_kept_by_both_methods,
@@ -2122,11 +2125,6 @@ fn a_power_of_two_in_the_samples_changes_only_the_weights_and_those_exactly<T: S
     } else {
         &[1, -1, 100, -100, 400, -400, 600, -600]
     };
-    let smallest_normal = if T::SINGLE {
-        f64::from(f32::MIN_POSITIVE)
-    } else {
-        f64::MIN_POSITIVE
-    };
     for &p in powers {
         let factor = 2.0f64.powi(p);
         let scaled: Vec<T> = samples
@@ -2141,23 +2139,140 @@ fn a_power_of_two_in_the_samples_changes_only_the_weights_and_those_exactly<T: S
 
         assert_eq!(fitted.exponents, base.exponents, "2^{p}");
         assert_eq!(fitted.len(), base.len(), "2^{p}");
-        for (w, base_w) in fitted.weights.iter().zip(&base.weights) {
-            for (found, base) in [(w.re, base_w.re), (w.im, base_w.im)] {
-                // Rounded to the real type of the scalar.
-                let expected = T::of(base * factor, 0.0).to_c64().re;
-                let tolerance = if expected.abs() < smallest_normal {
-                    smallest_normal * T::EPSILON
-                } else {
-                    0.0
-                };
-                assert!(
-                    (found - expected).abs() <= tolerance,
-                    "2^{p}: {found:e} in place of {expected:e}"
-                );
-            }
-        }
+        assert_weights_are_scaled_by_a_power_of_two::<T>(&fitted, &base, p);
         assert_eq!(*solver.last_fit().unwrap(), base_info, "2^{p}");
     }
+}
+
+/// The weights of `fitted` are `2^p` times those of `base`, exactly, up to
+/// one smallest subnormal number for a component that is subnormal.
+fn assert_weights_are_scaled_by_a_power_of_two<T: Sample>(fitted: &Wide, base: &Wide, p: i32) {
+    let factor = 2.0f64.powi(p);
+    let smallest_normal = if T::SINGLE {
+        f64::from(f32::MIN_POSITIVE)
+    } else {
+        f64::MIN_POSITIVE
+    };
+    for (w, base_w) in fitted.weights.iter().zip(&base.weights) {
+        for (found, base) in [(w.re, base_w.re), (w.im, base_w.im)] {
+            // Rounded to the real type of the scalar.
+            let expected = T::of(base * factor, 0.0).to_c64().re;
+            let tolerance = if expected.abs() < smallest_normal {
+                smallest_normal * T::EPSILON
+            } else {
+                0.0
+            };
+            assert!(
+                (found - expected).abs() <= tolerance,
+                "2^{p}: {found:e} in place of {expected:e}"
+            );
+        }
+    }
+}
+
+/// The plain method scales its samples as well: with an accuracy in
+/// proportion to them, samples close to the smallest and to the largest
+/// number of the scalar are fitted as well as those of size one (issue #96).
+fn esprit_fits_samples_of_every_size<T: Sample>() {
+    let mut solver = Esprit::<T>::new(32, 16, 6).unwrap();
+    let scales: &[f64] = if T::SINGLE {
+        &[1.0, 1.0e-30, 1.0e-21, 1.0e30, 1.0e38]
+    } else {
+        &[1.0, 1.0e-290, 1.0e-160, 1.0e200, 8.0e307]
+    };
+    for &scale in scales {
+        let samples = two_modes::<T>(scale);
+
+        let sum = solver
+            .fit(&samples, unit_grid::<T>(), T::real_of(scale * eps::<T>()))
+            .unwrap_or_else(|error| panic!("scale {scale:e}: {error:?}"));
+
+        let fitted = T::widen(sum);
+        assert_eq!(fitted.len(), 2, "scale {scale:e}");
+        let error = fitted.max_error(&widened(&samples), 0.0, 1.0) / scale;
+        assert!(
+            error <= 200.0 * T::EPSILON,
+            "scale {scale:e}: error {error:e}"
+        );
+    }
+
+    // The samples of the issue, with an accuracy far below their rounding
+    // errors.
+    let largest = if T::SINGLE { 1.0e38 } else { 1.0e308 };
+    let samples: Vec<T> = (0..16)
+        .map(|k| T::of(largest * 0.9f64.powi(k), 0.0))
+        .collect();
+    let sum = Esprit::<T>::new(16, 8, 1)
+        .unwrap()
+        .fit(&samples, unit_grid::<T>(), T::real_of(1.0e-4))
+        .unwrap();
+    let fitted = T::widen(sum);
+    assert_eq!(fitted.len(), 1);
+    let error = fitted.max_error(&widened(&samples), 0.0, 1.0) / largest;
+    assert!(error <= 200.0 * T::EPSILON, "error {error:e}");
+}
+
+/// Samples and an accuracy that are both `2^p` times larger have the same
+/// exponents, bit for bit, and weights that are `2^p` times larger.
+fn a_power_of_two_in_the_samples_and_the_accuracy_changes_only_the_weights_of_esprit<T: Sample>() {
+    let samples = known_samples::<T>();
+    let mut solver = Esprit::<T>::new(N, N / 2, 6).unwrap();
+    let base = T::widen(
+        solver
+            .fit(&samples, grid::<T>(), T::real_of(eps::<T>()))
+            .unwrap(),
+    );
+    assert!(base.len() >= 3);
+    let powers: &[i32] = if T::SINGLE {
+        &[1, -1, 30, -30, 100, -100]
+    } else {
+        &[1, -1, 100, -100, 600, -600]
+    };
+    for &p in powers {
+        let factor = 2.0f64.powi(p);
+        let scaled: Vec<T> = samples
+            .iter()
+            .map(|s| {
+                let z = s.to_c64() * factor;
+                T::of(z.re, z.im)
+            })
+            .collect();
+
+        let accuracy = T::real_of(factor * eps::<T>());
+        let fitted = T::widen(solver.fit(&scaled, grid::<T>(), accuracy).unwrap());
+
+        assert_eq!(fitted.exponents, base.exponents, "2^{p}");
+        assert_weights_are_scaled_by_a_power_of_two::<T>(&fitted, &base, p);
+    }
+}
+
+/// The accuracy of the plain method is absolute: it is compared with the
+/// singular values of the samples as they are given, not of the scaled ones.
+fn the_accuracy_of_esprit_refers_to_the_samples_as_they_are_given<T: Sample>() {
+    let mut solver = Esprit::<T>::new(32, 16, 2).unwrap();
+    let mut terms = |samples: &[T], accuracy: f64| {
+        let sum = solver.fit(samples, unit_grid::<T>(), T::real_of(accuracy));
+        T::widen(sum.unwrap()).len()
+    };
+    // The singular values are about 5.6 and 0.4 times the scale.
+    for scale in [1.0e-20, 1.0, 1.0e20] {
+        let samples = two_modes::<T>(scale);
+        assert_eq!(terms(&samples, 0.01 * scale), 2, "scale {scale:e}");
+        assert_eq!(terms(&samples, 2.0 * scale), 1, "scale {scale:e}");
+        assert_eq!(terms(&samples, 100.0 * scale), 0, "scale {scale:e}");
+    }
+
+    // An accuracy that would underflow if it was scaled with the samples
+    // does not let the singular values pass that are zero.
+    let (large, smallest) = if T::SINGLE {
+        (1.0e30, f64::from(f32::MIN_POSITIVE))
+    } else {
+        (1.0e300, f64::MIN_POSITIVE)
+    };
+    let mut impulse = vec![T::of(0.0, 0.0); 32];
+    assert_eq!(terms(&impulse, smallest), 0);
+    impulse[0] = T::of(large, 0.0);
+    assert_eq!(terms(&impulse, smallest), 1);
 }
 
 /// Subnormal samples are scaled like the others. They carry few digits, so

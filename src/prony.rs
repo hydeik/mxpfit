@@ -107,6 +107,30 @@ impl Dimensions {
     }
 }
 
+/// The power of two $p$ of the largest sample, by the larger of the moduli
+/// of its real and imaginary parts, which neither overflows nor underflows:
+/// that part is $m \\, 2^p$ with $1 \\le m < 2$. Zero for samples that are
+/// all zero, `None` when a sample is NaN or infinite.
+pub(crate) fn power_of_two_of_the_largest<T: Scalar>(samples: &[T]) -> Option<i32> {
+    let zero = Real::<T>::zero();
+    let mut largest = zero;
+    for x in samples {
+        // A maximum would pass over a NaN.
+        if !x.is_finite() {
+            return None;
+        }
+        largest = Float::max(
+            largest,
+            Float::max(Float::abs(x.real()), Float::abs(x.imag())),
+        );
+    }
+    Some(if largest == zero {
+        0
+    } else {
+        Field::ilogb(largest)
+    })
+}
+
 /// The checks of a fit that do not look at the samples: their number, `eps`
 /// and the grid.
 pub(crate) fn check_parameters<R: Float>(
