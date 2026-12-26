@@ -5,7 +5,9 @@
 # approximant with sum w = 0 is preferred when it meets eps (decided in #120).
 import sys; sys.path.insert(0,'examples/proto_espira_pairs')
 from par import setup,T,loew,null,poles
-import numpy as np, warnings; warnings.filterwarnings('ignore')
+import warnings; warnings.filterwarnings('ignore')
+# numpy comes from `uv run --with`, so ty cannot resolve it.
+import numpy as np  # ty: ignore[import-not-found]
 u=2.2e-16; SQ=np.sqrt
 def fit(f,M,eps,var,rule):
     real=not np.iscomplexobj(f); n,F,x,g=setup(f); gm=abs(g).max(); eps=max(eps,100*u)
