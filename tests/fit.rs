@@ -2545,3 +2545,27 @@ fn esprit_fits_the_sinc_function_with_a_short_window<T: Sample>() {
 
     assert!(error <= 8.0e-3, "error {error:e}");
 }
+
+/// The tail of the samples underflows in single precision. The singular
+/// values of their Hankel matrix then come out of faer in the wrong order,
+/// from the order 128 on, and the fit had a single term (issue #124).
+fn esprit_fits_samples_with_a_tail_of_very_small_values<T: Sample>() {
+    for (n, window_len) in [(256, 128), (256, 64), (512, 256), (512, 128)] {
+        let samples: Vec<T> = (0..n)
+            .map(|k| {
+                let x = 20.0 * k as f64 / n as f64;
+                T::of(x * x * (-x * x / 2.0).exp(), 0.0)
+            })
+            .collect();
+        let mut solver = Esprit::<T>::new(n, window_len, 16).unwrap();
+
+        let sum = solver
+            .fit(&samples, unit_grid::<T>(), T::real_of(1e-4))
+            .unwrap();
+
+        let error = relative_error(&T::widen(sum), &samples);
+        assert!(error < 1e-4, "N = {n}, window {window_len}: {error:e}");
+    }
+}
+
+for_all_scalars!(esprit_fits_samples_with_a_tail_of_very_small_values);
