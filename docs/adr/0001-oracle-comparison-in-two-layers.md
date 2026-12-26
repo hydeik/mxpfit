@@ -104,3 +104,12 @@ Measured on arm64 macOS with faer 0.24.4, over the 60 fits of the 40 fixtures `f
 
 - **Plain ESPRIT is reproducible only in double precision.** In single precision the accuracies of the fixtures are at the rounding level of the samples or below it (`eps = 1e-5` for samples of size 900 in `esprit_noisy_*_f32`, where one unit in the last place is `6e-5`), so that `0.1·eps` cannot be met: the port and the oracle differ by thousands of `eps` there, and by `1·eps` to `2·eps` on the two `esprit_complex_*_c32` fixtures.
 - The fixtures of Example 2 with a truncated Lanczos subspace (ADR 0003) are in the second tier in double precision: the SVD of the bidiagonal matrix by faer instead of Eigen's Jacobi SVD needs no exception.
+
+## Solvers the oracle does not have
+
+The oracle has no ESPIRA, so there is no fixture for `Espira` (ADR 0011). Such a solver is verified by sums whose Prony roots and weights are known, and by properties that must hold exactly, such as the conjugate symmetry of the roots of real samples, the maximum number of terms, and equal exponents for samples multiplied by a power of two. A few analytic functions are added with a bound on the residual.
+
+- **No fixtures of another implementation.** For real samples `Espira` selects its support points in pairs and tries two degrees in every step (ADR 0012), and for all samples its `eps` has its own meaning (ADR 0011), so its support points would not agree with those of another AAA code. The tables of the paper are not compared either; the signals of its examples are used.
+- **`Esprit` and `FastEsprit` are no reference in the tests.** Which solver is better depends on the samples. The comparison belongs to the benchmarks and the documentation.
+- **Tolerances.** The exact properties have none. Elsewhere a tolerance is about four times the largest value measured in the implementation, trials with samples moved by one unit in the last place included, as for the fixtures.
+- The tests are not called kernel-level or end-to-end cases, as those terms are defined by fixtures.

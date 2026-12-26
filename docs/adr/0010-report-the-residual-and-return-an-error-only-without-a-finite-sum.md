@@ -7,7 +7,7 @@ An `f32` fit of a long signal is less accurate than the `f64` fit, also with eve
 - It is `max_k |f_k - fit_k| / max_k |f_k|` on the grid, of the sum returned, computed in the scalar of the fit.
 - It is 0 for samples that are all zero, 1 for the empty sum of samples that are not (`eps >= 1`, for one), and `f64::INFINITY` when it is not finite.
 - A miss stays an `Ok`. There is no flag, and the solver does not act on the residual. The test of ADR 0007 stays as it is.
-- `Esprit` and the function `fast_esprit` report nothing. Their documentation names `eval_into` and `FastEsprit` for a caller who needs the residual.
+- `Esprit` and the function `fast_esprit` report nothing. Their documentation names `eval_into` and `FastEsprit` for a caller who needs the residual. (`Espira`, ADR 0011, reports the residual too, as `residual` in `EspiraFitInfo`.)
 
 **A fit of finite samples returns an `Err` only when no finite sum could be formed**, never because the fit is poor. This holds for `FastEsprit` and `Esprit`.
 
