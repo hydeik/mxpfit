@@ -143,6 +143,8 @@ for_all_scalars!(
     a_mode_whose_growth_exceeds_the_range_of_the_scalar_is_dropped_without_an_error,
     weights_that_overflow_when_scaled_back_are_a_breakdown,
     weights_in_the_range_of_the_scalar_are_returned_whatever_the_grid,
+    esprit_fits_noisy_undamped_modes_with_a_short_window,
+    esprit_fits_the_sinc_function_with_a_short_window,
 );
 
 /// The terms `(exponent, weight)` of the sum the recovery tests sample: free
@@ -2317,4 +2319,51 @@ fn long_samples_of_noisy_undamped_modes_are_fitted() {
 
     let error = relative_error(&f32::widen(sum), &samples);
     assert!(error <= 0.3, "error {error:e}");
+}
+
+/// The error of `Esprit` with a window of 64 rows on 16384 samples `f(k)`,
+/// relative to the largest sample. The Hankel matrix has 255 times as many
+/// columns as rows.
+fn error_with_a_short_window<T: Sample>(
+    f: impl FnMut(usize) -> f64,
+    max_terms: usize,
+    eps: f64,
+) -> f64 {
+    let n = 1 << 14;
+    let samples: Vec<T> = (0..n).map(f).map(|value| T::of(value, 0.0)).collect();
+
+    let sum = Esprit::<T>::new(n, 64, max_terms)
+        .unwrap()
+        .fit(&samples, unit_grid::<T>(), T::real_of(eps))
+        .unwrap();
+
+    relative_error(&T::widen(sum), &samples)
+}
+
+/// Example 2 of the paper, undamped modes in noise. The noise alone is an
+/// error of `5e-3`.
+fn esprit_fits_noisy_undamped_modes_with_a_short_window<T: Sample>() {
+    use std::f64::consts::PI;
+    let mut noise = Random(2001);
+    let samples = |k: usize| {
+        let k = k as f64;
+        let modes = 34.0 + 600.0 * (PI * k / 4.0).cos() + 2.0 * (PI * k / 2.0).cos();
+        modes + 3.0 * noise.real()
+    };
+
+    let error = error_with_a_short_window::<T>(samples, 5, 1.0e-5);
+
+    assert!(error <= 3.0e-2, "error {error:e}");
+}
+
+/// Example 1 of the paper, the samples `sin(x) / x` with the spacing 1/16.
+fn esprit_fits_the_sinc_function_with_a_short_window<T: Sample>() {
+    let samples = |k: usize| {
+        let x = k as f64 / 16.0;
+        if k == 0 { 1.0 } else { x.sin() / x }
+    };
+
+    let error = error_with_a_short_window::<T>(samples, 64, 1.0e-4);
+
+    assert!(error <= 8.0e-3, "error {error:e}");
 }

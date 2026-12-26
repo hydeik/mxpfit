@@ -7,8 +7,8 @@
 use std::fmt;
 
 use faer::diag::DiagMut;
-use faer::linalg::svd::{self, ComputeSvdVectors};
-use faer::{MatMut, MatRef, Par};
+use faer::linalg::svd::{self, ComputeSvdVectors, SvdParams};
+use faer::{MatMut, MatRef, Par, Spec};
 use num_complex::Complex;
 
 use crate::error::{Error, Stage};
@@ -139,8 +139,6 @@ impl<T: Scalar> Esprit<T> {
     fn storage(dimensions: &Dimensions) -> Storage {
         let Dimensions { rows, cols, .. } = *dimensions;
         let size = rows.min(cols);
-        // The ratio of the sides is above 11 / 6, the threshold of faer.
-        let elongated = rows.max(cols) > size / 6 * 11;
         dimensions
             .fit_storage::<T>()
             // The Hankel matrix and its right singular vectors.
@@ -157,9 +155,6 @@ impl<T: Scalar> Esprit<T> {
             // For a complex scalar, the singular vectors of the bidiagonal
             // matrix as real numbers.
             .matrices::<Real<T>>(if T::IS_REAL { 0 } else { 1 }, size, size)
-            // An elongated matrix is reduced to its triangular factor first,
-            // which is held twice.
-            .matrices::<T>(if elongated { 2 } else { 0 }, size, size)
     }
 
     /// The number of samples the solver fits.
@@ -290,9 +285,9 @@ impl<T: Scalar> Esprit<T> {
                 no,
                 thin,
                 par,
-                Default::default(),
+                svd_params::<T>(),
             )),
-            Default::default(),
+            svd_params::<T>(),
         );
         zero_upper();
         if decomposition.is_err() {
@@ -344,13 +339,27 @@ impl<T: Scalar> Esprit<T> {
     }
 }
 
+/// The parameters of the singular value decomposition of the Hankel matrix:
+/// the defaults of faer, without the QR factorization it puts before the
+/// decomposition of an elongated matrix.
+///
+/// That factorization (faer 0.24.4) skips a column whose remaining norm is
+/// below a threshold proportional to the machine epsilon and to the number of
+/// rows left. For a short window and a long signal in single precision the
+/// threshold is a few per cent of the norm of the column and more, and the
+/// directions dropped belong to the samples (issue #91).
+fn svd_params<T: Scalar>() -> Spec<SvdParams, T> {
+    let mut params = Spec::<SvdParams, T>::default();
+    params.config.qr_ratio_threshold = f64::INFINITY;
+    params
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::allocations;
 
-    /// Shapes of a Hankel matrix: square, tall and wide on both sides of the
-    /// ratio from which faer begins with a QR factorization, and elongated.
+    /// Shapes of a Hankel matrix: square, tall and wide, up to elongated.
     const SHAPES: [(usize, usize); 9] = [
         (2000, 2000),
         (2400, 2000),
@@ -370,7 +379,7 @@ mod tests {
         for (rows, cols) in SHAPES {
             let dimensions = Dimensions::new(rows + cols - 1, rows, 1).unwrap();
             let (no, thin) = (ComputeSvdVectors::No, ComputeSvdVectors::Thin);
-            let scratch = svd::svd_scratch::<T>(rows, cols, no, thin, Par::Seq, Default::default());
+            let scratch = svd::svd_scratch::<T>(rows, cols, no, thin, Par::Seq, svd_params::<T>());
             let needed =
                 (rows * cols + cols * rows.min(cols)) * size_of::<T>() + scratch.size_bytes();
 
