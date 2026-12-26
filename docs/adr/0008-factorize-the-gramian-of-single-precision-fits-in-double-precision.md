@@ -9,7 +9,7 @@ The iteration gives up after 5 iterations, whatever the number of terms and for 
 - The threshold `cbrt(eps)` of ADR 0004 keeps its form. Its `eps` is that of the precision the factorization runs in, so it is `6e-6` for single precision fits too.
 - A diagonal entry that is not positive is not detected. A value that is not finite already counts as an iteration that did not converge.
 
-The long sums of a fit (the norms of the Lanczos vectors and the inner products of the spectral matrix) stay in the scalar of the fit, in contrast: they lose their digits by the order of summation, which pairwise summation repairs, whereas no summation recovers the digits lost in `z^N` and `1 - |z|^2`.
+The long sums of a fit (the norms of the Lanczos vectors and the inner products of the spectral matrix) stay in the scalar of the fit, in contrast: they lose their digits by the order of summation, which pairwise summation repairs, whereas no summation recovers the digits lost in `z^N` and `1 - |z|^2`. (`Espira`, ADR 0011, computes in single precision throughout for single precision samples. Only constants of the grid, which do not depend on the samples, are computed in `f64` and rounded.)
 
 This is a departure: the C++ tree is retired and the oracle, which keeps the defect, is not changed. No fixture is large enough to check the repair.
 

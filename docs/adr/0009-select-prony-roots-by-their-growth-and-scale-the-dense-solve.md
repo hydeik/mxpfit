@@ -9,7 +9,7 @@ mxpfit keeps or drops a root by its growth alone, and the only bound is the rang
 
 The dense solve divides each column of the Vandermonde matrix by its largest modulus `max(1, g)` before the factorization, and the weights by the same factor at the end, so that a growing column no longer hides the others from the truncation of the singular values. Columns that do not grow are unchanged.
 
-`Esprit`, which dropped no root before, uses the same bound and the same dense solve. It keeps splitting every negative real root. The criteria of ADR 0007 stay, `max(1, |z|^(N-1))` included; growing negative real roots that the old bound removed now reach its test.
+`Esprit`, which dropped no root before, uses the same bound and the same dense solve. It keeps splitting every negative real root. The criteria of ADR 0007 stay, `max(1, |z|^(N-1))` included; growing negative real roots that the old bound removed now reach its test. (`Espira`, ADRs 0011 and 0012, uses the same rule for the growth and the same dense solve.)
 
 This is a departure, for all four scalars: the C++ tree is retired and the oracle is not changed.
 
