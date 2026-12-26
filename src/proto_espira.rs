@@ -21,6 +21,26 @@ use crate::weights_solve::WeightsWorkspace;
 
 type C64 = Complex<f64>;
 
+thread_local! {
+    /// Support points to take in this order instead of the greedy choice.
+    pub static FORCED: std::cell::RefCell<Option<Vec<usize>>> = const { std::cell::RefCell::new(None) };
+    /// `u` of the rank cut `2 m u` of ESPIRA-II (#117); the cut is at `tol` if zero.
+    pub static RANK_U: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) };
+}
+
+/// Weights in f64 for given roots; terms (exponent, weight).
+pub fn weights64(roots: &[C64], samples: &[C64]) -> Result<Vec<(C64, C64)>, String> {
+    let mut solve = WeightsWorkspace::<C64>::new();
+    solve
+        .dense_solve(roots, samples)
+        .map_err(|e| e.to_string())?;
+    Ok(roots
+        .iter()
+        .zip(solve.weights())
+        .map(|(z, w)| (-z.ln(), *w))
+        .collect())
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Variant {
     /// Poles of the barycentric rational function.
@@ -73,6 +93,7 @@ pub struct Fit<R> {
     pub dropped: usize,
     pub support: usize,
     pub steps: Vec<Step>,
+    pub set: Vec<usize>,
 }
 
 /// The generalized eigenvalue problem of faer, which has no common entry point
@@ -437,6 +458,7 @@ where
             dropped: 0,
             support: 0,
             steps: vec![],
+            set: vec![],
         });
     }
 
@@ -464,6 +486,10 @@ where
         if symmetric && count + 1 == target {
             // One place left: no room for a pair.
             pick = best(&|k| nodes.conj_index(k) == k);
+        }
+        let forced = FORCED.with_borrow(|f| f.as_ref().map(|f| f.get(set.len()).copied()));
+        if let Some(f) = forced {
+            pick = f;
         }
         let Some(k) = pick else { break };
         if symmetric {
@@ -533,6 +559,7 @@ where
         });
         match options.stop {
             Stop::Fixed(_) => {}
+            Stop::Residual { .. } if forced.is_some() => {}
             Stop::Residual { tol, .. } if worst <= tol * largest => break,
             Stop::Singular { tol, .. } if sigma < tol => break,
             _ => {}
@@ -571,11 +598,14 @@ where
         };
         let rank = match options.stop {
             Stop::Fixed(m) => m,
-            Stop::Residual { tol, max_terms } | Stop::Singular { tol, max_terms } => s
-                .iter()
-                .take_while(|&&x| x >= tol * s[0])
-                .count()
-                .min(max_terms),
+            Stop::Residual { tol, max_terms } | Stop::Singular { tol, max_terms } => {
+                // The rule of #117 when `RANK_U` is set.
+                let (cut, most) = match RANK_U.get() {
+                    0.0 => (tol, max_terms),
+                    u => (2.0 * count as f64 * u, max_terms.min(count - 1)),
+                };
+                s.iter().take_while(|&&x| x >= cut * s[0]).count().min(most)
+            }
         };
         v_roots(rank.min(count).min(s.len()))?
     } else if symmetric {
@@ -655,6 +685,7 @@ where
         roots: kept,
         support: count,
         steps,
+        set,
     })
 }
 
