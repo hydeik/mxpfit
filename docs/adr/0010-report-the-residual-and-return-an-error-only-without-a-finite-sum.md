@@ -23,7 +23,7 @@ This is a change of the interface. The oracle is no model for it: it returns zer
 | cause | example | error | advice |
 |---|---|---|---|
 | the spectral matrix does not exist, the last row of the basis having norm one | too few columns (`window_len = N`); samples concentrated in the last one | `NumericalBreakdown { PronyRoots }` | a shorter window, which gives more columns; look at the end of the samples |
-| a Prony root is exactly zero | `[1, 0, 0]` | `NumericalBreakdown { PronyRoots }` | documented as it is (issue #95) |
+| a Prony root is exactly zero | `[1, 0, 0]` | none any more; it was `NumericalBreakdown { PronyRoots }` | repaired (issue #95): a root with `\|z\| < MIN_POSITIVE` of the scalar is replaced by its `EPSILON` before the weights are solved for, unless the spectral matrix does not exist (the row above) |
 | a weight leaves the range of the scalar as it is scaled back or shifted by `x0` | samples close to the largest number, a large `x0` | `NumericalBreakdown { Weights }` | smaller samples, `x0` close to the grid, or `f64` |
 | `Esprit` does not scale its samples | `1e38 * 0.9^k` in `f32` | `NoConvergence { PronyRoots }` | documented as it is (issue #96) |
 

@@ -206,9 +206,6 @@ impl<T: Scalar> Esprit<T> {
     ///   `window_len = n_samples`, or the samples are concentrated in the
     ///   last one, as `[0, 0, 1]`. Use a shorter window, which gives more
     ///   columns, and look at the end of the samples.
-    /// - The same error when a Prony root is exactly zero, and its exponent
-    ///   infinite. Samples that are zero but for the first, as `[1, 0, 0]`,
-    ///   can have such a root.
     /// - [`Error::NumericalBreakdown`] at the stage [`Stage::Weights`]: a
     ///   weight leaves the range of the scalar, for samples close to its
     ///   largest number, or as the weight is shifted by a large `grid.x0`.

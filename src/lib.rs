@@ -348,6 +348,13 @@
 //!     from the truncation of the singular values. An iteration for the
 //!     weights whose norms overflow for such a term counts as not converged
 //!     (ADR 0009).
+//! 14. **Prony roots that are zero.** Samples that are zero but for the
+//!     first, as `[1, 0, 0]`, have a Prony root that is zero, whose exponent
+//!     is infinite, and the C++ version returned it so. Both methods of the
+//!     crate replace a root with $|z|$ below `MIN_POSITIVE` of the scalar by
+//!     `EPSILON` of the scalar before they solve for the weights. The term
+//!     leaves `EPSILON` times its weight in the second sample, the size of a
+//!     rounding error. A fit without such a root is unchanged.
 //!
 //! Where the C++ version owes its accuracy to the order of its operations,
 //! the crate reproduces the arithmetic of the C++ build its fixtures come

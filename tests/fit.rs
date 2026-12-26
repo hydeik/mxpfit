@@ -141,6 +141,8 @@ for_all_scalars!(
     a_growing_mode_of_a_short_signal_is_kept_by_both_methods,
     a_growing_negative_real_root_of_a_short_signal_is_kept_by_both_methods,
     a_mode_whose_growth_exceeds_the_range_of_the_scalar_is_dropped_without_an_error,
+    an_impulse_in_the_first_sample_is_fitted_wherever_the_grid_starts,
+    an_impulse_in_the_last_sample_is_a_breakdown_whatever_its_size,
     weights_that_overflow_when_scaled_back_are_a_breakdown,
     weights_in_the_range_of_the_scalar_are_returned_whatever_the_grid,
     esprit_fits_noisy_undamped_modes_with_a_short_window,
@@ -1775,6 +1777,67 @@ fn a_mode_whose_growth_exceeds_the_range_of_the_scalar_is_dropped_without_an_err
         // Measured: 0.62 to 0.90.
         let error = relative_error(&sum, &samples);
         assert!((0.1..1.5).contains(&error), "{method}: error {error:e}");
+    }
+}
+
+/// The one Prony root of the samples `[1, 0, 0]` is zero, and its exponent
+/// would be infinite. The fit takes a root of the size of a rounding error in
+/// its place, large enough that the weight stays in the range of the scalar
+/// when the grid does not start at zero.
+fn an_impulse_in_the_first_sample_is_fitted_wherever_the_grid_starts<T: Sample>() {
+    let samples = [T::of(1.0, 0.0), T::of(0.0, 0.0), T::of(0.0, 0.0)];
+    let delta = 0.5;
+    for x0 in [0.0, 2.0 * delta, -2.0 * delta] {
+        let grid = Grid {
+            x0: T::real_of(x0),
+            delta: T::real_of(delta),
+        };
+        let accuracy = T::real_of(eps::<T>());
+        let fast = FastEsprit::<T>::new(3, 1, 1)
+            .unwrap()
+            .fit(&samples, grid, accuracy);
+        let plain = Esprit::<T>::new(3, 1, 1)
+            .unwrap()
+            .fit(&samples, grid, accuracy);
+        for (method, sum) in [("FastEsprit", fast), ("Esprit", plain)] {
+            let what = format!("{method}, x0 {x0}");
+            let sum = T::widen(sum.unwrap_or_else(|error| panic!("{what}: {error:?}")));
+            assert_eq!(sum.len(), 1, "{what}");
+            let error = sum.max_error(&widened(&samples), x0, delta);
+            // The exponential of `x0 a`, with `|x0 a|` up to 72, amplifies
+            // the rounding error of its argument by that number.
+            assert!(error <= 100.0 * T::EPSILON, "{what}: error {error:e}");
+        }
+    }
+}
+
+/// The spectral matrix does not exist for the samples `[0, 0, c]`, nor for a
+/// Hankel matrix of one column: the last row of the basis has norm one.
+/// Rounding can make it zero instead of `0 / 0`, for a complex `c` most of
+/// all, and its root is then no root to replace.
+fn an_impulse_in_the_last_sample_is_a_breakdown_whatever_its_size<T: Sample>() {
+    let zero = T::of(0.0, 0.0);
+    let accuracy = T::real_of(eps::<T>());
+    let expected = Error::NumericalBreakdown {
+        stage: Stage::PronyRoots,
+    };
+    for size in [1.0, 0.3, -0.7] {
+        let value = T::of(size, 0.4 * size);
+        for (samples, window_len) in [([zero, zero, value], 1), ([value; 3], 3)] {
+            let what = format!("size {size}, window {window_len}");
+            let fast = FastEsprit::<T>::new(3, window_len, 1).unwrap().fit(
+                &samples,
+                unit_grid::<T>(),
+                accuracy,
+            );
+            assert_eq!(fast.unwrap_err(), expected, "FastEsprit, {what}");
+            let plain = Esprit::<T>::new(3, window_len, 1).unwrap().fit(
+                &samples,
+                unit_grid::<T>(),
+                accuracy,
+            );
+            assert_eq!(plain.unwrap_err(), expected, "Esprit, {what}");
+        }
     }
 }
 
