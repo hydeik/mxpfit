@@ -1,6 +1,6 @@
 .dir-locals.el
 compile_commands.json
 build/
-external/
+.claude/worktrees/
 context/
 /target/
