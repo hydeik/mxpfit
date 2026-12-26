@@ -508,6 +508,8 @@ mod lanczos;
 mod oracle_fits;
 mod pairwise;
 mod prony;
+#[doc(hidden)]
+pub mod proto_espira;
 mod quasi_cauchy_rrd;
 mod scalar;
 mod scratch;
