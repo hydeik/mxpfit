@@ -12,7 +12,7 @@ The paper on ESPIRA (Derevianko, Plonka, Petz, arXiv:2106.15140) selects the sup
 
 **No special treatment of roots with `z^N = 1`.** A support point whose weight in the approximant vanishes is itself a pole, so the root is there already, and the dense solve gives its weight. Roots on, near and off the DFT frequencies take the same path.
 
-**No removal of surplus roots**, neither by their residue nor by the size of their terms. The paper leaves the question open. A root is dropped by its growth only (ADR 0009).
+**No removal of surplus roots**, neither by their residue nor by the size of their terms. The paper leaves the question open. A root is dropped by its growth only (ADR 0009). The infinite eigenvalue that `sum_k w_k = 0` gives the pencil of ESPIRA-I is no root, and is removed by construction.
 
 ## Why two degrees
 
