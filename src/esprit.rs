@@ -6,8 +6,8 @@
 
 use std::fmt;
 
-use faer::linalg::svd::{self, ComputeSvdVectors, SvdParams};
-use faer::{MatMut, MatRef, Par, Spec};
+use faer::linalg::svd::{self, ComputeSvdVectors};
+use faer::{MatMut, MatRef, Par};
 use num_complex::Complex;
 
 use crate::error::{Error, Stage};
@@ -18,7 +18,7 @@ use crate::prony::{
 };
 use crate::scalar::{Field, Real, Scalar};
 use crate::scratch::Scratch;
-use crate::sorted_svd::sorted_svd;
+use crate::sorted_svd::{sorted_svd, svd_params_without_qr};
 use crate::storage::Storage;
 use crate::weights_solve::WeightsWorkspace;
 
@@ -305,9 +305,9 @@ impl<T: Scalar> Esprit<T> {
                 no,
                 thin,
                 par,
-                svd_params::<T>(),
+                svd_params_without_qr::<T>(),
             )),
-            svd_params::<T>(),
+            svd_params_without_qr::<T>(),
         );
         if decomposition.is_err() {
             return Err(Error::NoConvergence {
@@ -357,21 +357,6 @@ impl<T: Scalar> Esprit<T> {
     }
 }
 
-/// The parameters of the singular value decomposition of the Hankel matrix:
-/// the defaults of faer, without the QR factorization it puts before the
-/// decomposition of an elongated matrix.
-///
-/// That factorization (faer 0.24.4) skips a column whose remaining norm is
-/// below a threshold proportional to the machine epsilon and to the number of
-/// rows left. For a short window and a long signal in single precision the
-/// threshold is a few per cent of the norm of the column and more, and the
-/// directions dropped belong to the samples (issue #91).
-fn svd_params<T: Scalar>() -> Spec<SvdParams, T> {
-    let mut params = Spec::<SvdParams, T>::default();
-    params.config.qr_ratio_threshold = f64::INFINITY;
-    params
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -397,7 +382,8 @@ mod tests {
         for (rows, cols) in SHAPES {
             let dimensions = Dimensions::new(rows + cols - 1, rows, 1).unwrap();
             let (no, thin) = (ComputeSvdVectors::No, ComputeSvdVectors::Thin);
-            let scratch = svd::svd_scratch::<T>(rows, cols, no, thin, Par::Seq, svd_params::<T>());
+            let scratch =
+                svd::svd_scratch::<T>(rows, cols, no, thin, Par::Seq, svd_params_without_qr::<T>());
             let needed =
                 (rows * cols + cols * rows.min(cols)) * size_of::<T>() + scratch.size_bytes();
 
