@@ -7,7 +7,7 @@ mxpfit makes both variants public all the same, as the plain method that a later
 **One type, `Espira`, with the variant named by the caller**, `Espira::new(n_samples, max_terms, variant)` with `EspiraVariant::I` or `EspiraVariant::II`:
 
 - The variants share the DFT, the greedy selection, the Loewner matrix and the signature of a fit, and differ in how they obtain the Prony roots. The variant is an argument of the constructor and not of `fit`, since the buffers can depend on it.
-- There is no default, and `EspiraVariant` has no `Default`. The measurements favor neither variant, and a default would read as a recommendation.
+- There is no default, and `EspiraVariant` has no `Default`. The measurements favor neither variant throughout, and a default would read as a recommendation.
 - The name `FastEspira` is left free. The fast version will be a type of its own and not a third variant.
 
 **`eps` means the same in both variants: a bound on the approximant error.** The greedy selection stops when the approximant error is at most `eps`. One type for both variants rests on this: otherwise the value of an argument would change the meaning of `eps`.
@@ -26,7 +26,7 @@ On prototypes (issues #115, #117 and #121), before the solver was implemented. T
 `Espira` next to the other solvers:
 
 - **Terms.** In double precision both variants need as many terms as `FastEsprit` or one to three more, for six of seven functions. The exception is the Dirichlet kernel with support points selected one at a time, where ESPIRA-II needs about four fewer.
-- **Surplus terms.** ESPIRA-I mostly keeps its accuracy with them (sinc: `3e-15`, `FastEsprit` `2e-13`); ESPIRA-II gets worse.
+- **Surplus roots.** The residual of ESPIRA-I mostly stays small with them (sinc: `3e-15`, `FastEsprit` `2e-13`); that of ESPIRA-II grows.
 - **Noise.** ESPIRA-II, `Esprit` and `FastEsprit` are on a par, and ESPIRA-I is a little worse.
 - **Time.** `FastEsprit` is 3 to 18 times faster than the prototype of ESPIRA-I, and ESPIRA-II takes 1.15 to 1.35 times the time of ESPIRA-I.
 
@@ -46,6 +46,8 @@ Terms / residual in `f64` at `eps = 1e-16`, by the lower bound of `eps`, with th
 | II, sinc | 16 / `4.3e-6` | 18 / `1.3e-7` | 21 / `1.5e-10` | 21 / `6.3e-13` |
 | II, complex Gaussian | 19 / `1.9e-4` | 21 / `1.9e-7` | 21 / `2.3e-10` | 19 / `2.0e-11` |
 
+A numpy script gave `2e-3` with 22 terms for the last row at `eps = 1e-14`, which the lower bound raises to `100 u` (issue #120). The cause is not established.
+
 Terms / residual of ESPIRA-II by the bound on its rank, three of the cases that differ by more than rounding:
 
 | samples | `eps` | `m - 1` | number of poles of the approximant |
@@ -59,9 +61,9 @@ Terms / residual of ESPIRA-II by the bound on its rank, three of the cases that 
 - **Two types, one for each variant.** Rejected: they would repeat `fit`, `fit_unchecked` and their documentation, and with the variant as a value the same code compares both, which suits a reference.
 - **Descriptive names for the variants**, such as `MatrixPencil`. Rejected: the poles of ESPIRA-I come from a pencil as well, and the numbers of the paper lead directly to the literature.
 - **The stopping rules of the paper**, an absolute bound on the error of the approximant for ESPIRA-I and one relative to the largest singular value for ESPIRA-II. Rejected: two meanings in one type, and an absolute bound depends on the scale of the samples.
-- **The singular values for both variants.** Rejected: the selection stops far too early in single precision.
+- **A stopping rule on the singular values for both variants.** Rejected: the selection stops far too early in single precision.
 - **Cut the rank of ESPIRA-II at `eps` as well.** Rejected by the first table: it was the reason for the larger residuals of ESPIRA-II.
-- **`u^(3/4)` as the lower bound of `eps`**, as in the restart of `FastEsprit`. Rejected: it costs ESPIRA-I up to two more orders in double precision.
+- **`u^(3/4)` as the lower bound of `eps`**, as in the restart of `FastEsprit`. Rejected: it costs ESPIRA-I two orders in the residual or more in double precision (second table).
 - **An error for an `eps` below the rounding errors.** Rejected: neither `FastEsprit` nor `Esprit` returns one.
 - **Bound the rank of ESPIRA-II by the number of poles of the approximant.** For real samples that number can be `m - 2` (ADR 0012). Rejected: it saves at most one term and costs one to two orders in the residual.
 - **A test for stagnation in noise.** Rejected: it is an open question in the literature, and would complicate the reference for Fast ESPIRA.

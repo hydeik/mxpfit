@@ -4,9 +4,9 @@ The paper on ESPIRA (Derevianko, Plonka, Petz, arXiv:2106.15140) selects the sup
 
 **Support points in conjugate pairs, and real arithmetic.** For `f32` and `f64` samples the support points are chosen in pairs `{k, N - k}`, where 0 and `N/2` are their own partners, and both variants compute with a real form of the Loewner matrices. The Prony roots are therefore real or in exact conjugate pairs, without a tolerance or a matching of roots. The scalar type decides: samples of a complex type whose imaginary parts are all zero are treated as complex.
 
-**Two degrees in every step, for real samples.** With `|S|` support points the approximant is computed twice: with the weight vector `w` of the smallest singular value, which gives `|S| - 1` poles, and, from two points on, with the best `w` under `sum_k w_k = 0`, which gives `|S| - 2`. The one with the smaller largest error off the support points is taken, and its error steers the next choice. The last step has a rule of its own: the approximant with `sum_k w_k = 0` is taken whenever it meets `eps`, even if the other has the smaller error. As the selection ends in a step where either meets `eps`, the rule changes the last step only, and it changes the roots of ESPIRA-I only.
+**Two degrees in every step, for real samples.** With `|S|` support points, up to `M + 1` of them (next paragraph), the approximant is computed twice: with the weight vector `w` of the smallest singular value, which gives `|S| - 1` poles, and, from two points on, with the best `w` under `sum_k w_k = 0`, which gives `|S| - 2`. The one with the smaller largest error off the support points is taken, and its error steers the next choice. The last step has a rule of its own: the approximant with `sum_k w_k = 0` is taken whenever it meets `eps`, even if the other has the smaller error. As the selection ends in a step where either meets `eps`, the rule changes the last step only, and it changes the roots of ESPIRA-I only.
 
-**Up to `max_terms + 2` support points, for real samples.** `max_terms = M` bounds the Prony roots strictly. The selection ends at `M + 1` support points, or at `M + 2` when the last step adds a pair to `M`; for `M + 2` ESPIRA-I takes only the approximant with `sum_k w_k = 0`. So it has at most `M` poles, and no root has to be dropped to meet the maximum. ESPIRA-II cuts the rank of its pencil at `M`.
+**Up to `max_terms + 2` support points, for real samples.** `max_terms = M` bounds the Prony roots strictly. The selection ends at the latest at `M + 1` support points, or at `M + 2` when the last step adds a pair to `M`; for `M + 2` only the approximant with `sum_k w_k = 0` is computed, in the selection of both variants. So ESPIRA-I has at most `M` poles, and no root has to be dropped to meet the maximum. ESPIRA-II cuts the rank of its pencil at `M`. Every negative real root of real samples is split into two terms, as in `Esprit`, and counts once (ADR 0007), so a sum has at most `2 M` terms.
 
 **Weights from the scaled Vandermonde system.** Both variants always take the weights from the dense solve of the crate (ADRs 0004 and 0009), a least-squares solution in the time domain, and not from the Cauchy system.
 
@@ -16,7 +16,7 @@ The paper on ESPIRA (Derevianko, Plonka, Petz, arXiv:2106.15140) selects the sup
 
 ## Why two degrees
 
-A set of pairs alone has an even size, so that the approximant has an odd number of poles, and for real samples at least one of them is real. If the samples have no such root, it is a surplus root. The error near `z = 1` or `z = -1` is then large, and the selection can take the index 0 or `N/2`, away from the signal. With the second degree the number of poles can be even.
+A set of pairs alone has an even size, so that the approximant has an odd number of poles, and for real samples at least one of them is real. If the samples have no such root, it is a surplus root. The difference between the DFT values and the approximant is then large near `z = 1` or `z = -1`, and the selection can take the DFT frequency 0 or `N/2`, away from the signal. With the second degree the number of poles can be even.
 
 ## Measurements
 
@@ -48,12 +48,12 @@ The rule for the last step, ESPIRA-I, `eps = 1e-10` unless given, as Prony roots
 
 ## Considered options
 
-- **One support point at a time, with the pairs restored in the roots.** Rejected: it needs a rule and a tolerance for the matching, and surplus roots are up to `8e-1` away from symmetry.
+- **One support point at a time, with the pairs restored in the roots.** Rejected: it needs a rule and a tolerance for the matching, and surplus roots in noise are up to `8e-1` away from symmetry.
 - **Leave the symmetry to rounding.** Rejected: the sum keeps an imaginary part of the size of the residual.
 - **Always an even number of poles.** Rejected: harmful with an odd number of real roots (ESPIRA-I, one real root and two pairs: `1e-3` becomes `2e-1`).
 - **Stop at `M - 1` roots when a pair does not fit, or force 0 or `N/2` as the last support point.** Rejected: the first leaves the miss of `(-0.98)^k + 2 0.9^k`, the second fails when both are taken.
 - **The Cauchy system**, in both variants or in one. Rejected on the measurements: it mostly fails for roots with `z^N = 1`, loses `u / |1 - z^N|` near them, for the machine epsilon `u`, and would need a separate treatment of them.
-- **The conjugate gradient iteration first, and the dense solve as the fallback.** Rejected: a second path with a tolerance of its own, without a gain in the order of the cost. The dense solve costs `O(N M^2)` once, the selection `O(N M^3)`.
+- **The conjugate gradient iteration first, and the dense solve as the fallback.** Rejected: a second path with a tolerance of its own, without a gain in the order of the cost. The dense solve costs `O(N M^2)` once, the selection `O(N M^3)` with a new SVD in every step.
 - **The index sets of the paper for the roots with `z^N = 1`.** Rejected: thresholds and a special path for something the poles contain already.
 - **Drop small terms and solve again.** Rejected: it helps mainly when `eps` is about the noise, where a larger `eps` does the same, and not at all below it. It would add a second solve and a rule to a reference.
 - **The rule of Chebfun and SciPy for spurious poles**, the residue over the distance to the nearest sample point. Rejected: the distance is zero for roots with `z^N = 1`.
