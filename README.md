@@ -158,6 +158,13 @@ The programs under [`oracle/`](oracle/), which wrote the fixtures and time the C
 
 ## License
 
-Copyright (c) 2017-2018 Hidekazu Ikeno
+Copyright (c) 2017-2026 Hidekazu Ikeno
 
-Released under the [MIT license](LICENSE).
+Licensed under either of
+
+- the [Apache License, Version 2.0](LICENSE-APACHE)
+- the [MIT license](LICENSE-MIT)
+
+at your option.
+
+Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in the work by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.
