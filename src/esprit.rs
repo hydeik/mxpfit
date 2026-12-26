@@ -14,9 +14,10 @@ use num_complex::Complex;
 use crate::error::{Error, Stage};
 use crate::exponential_sum::ExponentialSum;
 use crate::prony::{
-    self, ComplexOf, Dimensions, Grid, PronyRoots, check_finite, check_parameters, to_complex,
+    self, ComplexOf, Dimensions, Grid, PronyRoots, check_finite, check_parameters,
+    power_of_two_of_the_largest, to_complex,
 };
-use crate::scalar::{Real, Scalar};
+use crate::scalar::{Field, Real, Scalar};
 use crate::scratch::Scratch;
 use crate::storage::Storage;
 use crate::vector_state::zero_upper;
@@ -31,6 +32,11 @@ use crate::weights_solve::WeightsWorkspace;
 /// `window_len`. The number of roots is the number of singular values that
 /// are at least `eps`, up to `max_terms`, and the weights come from a dense
 /// least-squares solve.
+///
+/// The samples may have any size: the solver scales them by a power of two
+/// that brings the largest to the size one, and the singular values and the
+/// weights by the inverse power. The products are exact unless a number is
+/// subnormal or overflows.
 ///
 /// Every Prony root $z$ is kept unless its growth over the samples,
 /// $|z|^{N-1}$, exceeds `1 / MIN_POSITIVE` of the scalar, `8.5e37` in single
@@ -80,13 +86,13 @@ use crate::weights_solve::WeightsWorkspace;
 /// [`ExponentialSumRef::eval_into`]: crate::ExponentialSumRef::eval_into
 pub struct Esprit<T: Scalar> {
     dimensions: Dimensions,
-    /// The Hankel matrix, column-major.
+    /// The Hankel matrix of the scaled samples, column-major.
     hankel: Vec<T>,
     singular_values: Vec<T>,
     /// The right singular vectors, `cols x min(rows, cols)`, column-major.
     v: Vec<T>,
     prony_roots: PronyRoots<T>,
-    /// The samples in the complex type.
+    /// The scaled samples in the complex type.
     complex_samples: Vec<ComplexOf<T>>,
     weights: WeightsWorkspace<ComplexOf<T>>,
     scratch: Scratch,
@@ -169,6 +175,13 @@ impl<T: Scalar> Esprit<T> {
     /// of terms, without the roots whose growth exceeds the range of the
     /// scalar (see [`Esprit`]). It is the empty sum when there is none.
     ///
+    /// Choose `eps` in proportion to the size of the samples. The solver
+    /// scales the samples, but `eps` refers to them as they are given, unlike
+    /// that of [`FastEsprit`](crate::FastEsprit), which is relative to their
+    /// size. With `eps` below the rounding errors of the singular values,
+    /// about the machine epsilon times the largest of them, a fit can take
+    /// spurious roots, up to the maximum number of terms.
+    ///
     /// The exponents and weights of the sum are complex also for real
     /// samples; the terms then come in conjugate pairs or are real. A
     /// negative real Prony root of real samples gives two terms, so the sum
@@ -198,11 +211,6 @@ impl<T: Scalar> Esprit<T> {
     ///
     /// The known causes, and what to do:
     ///
-    /// - [`Error::NoConvergence`] at the stage [`Stage::PronyRoots`]: the
-    ///   samples are close to the largest number of the scalar, as
-    ///   `1e38 * 0.9^k` in `f32`. The solver does not scale its samples, as
-    ///   [`FastEsprit`](crate::FastEsprit) does. Use smaller samples, with
-    ///   `eps` scaled along, or `f64`.
     /// - [`Error::NumericalBreakdown`] at the stage [`Stage::PronyRoots`]:
     ///   the Hankel matrix has too few columns, as with
     ///   `window_len = n_samples`, or the samples are concentrated in the
@@ -266,10 +274,25 @@ impl<T: Scalar> Esprit<T> {
         let par = Par::Seq;
 
         //
-        // The Hankel matrix and its singular value decomposition H = U S W^H.
+        // The samples are scaled by a power of two, so that the largest has
+        // the size one: the decomposition fails for samples close to the
+        // largest number of the scalar (issue #96).
+        //
+        let Some(power) = power_of_two_of_the_largest(samples) else {
+            // Samples that are not finite, in `fit_unchecked`.
+            return Err(Error::NumericalBreakdown {
+                stage: Stage::PronyRoots,
+            });
+        };
+
+        //
+        // The Hankel matrix of the scaled samples and its singular value
+        // decomposition H = U S W^H.
         //
         for (j, column) in self.hankel.chunks_exact_mut(rows).enumerate() {
-            column.copy_from_slice(&samples[j..j + rows]);
+            for (h, x) in column.iter_mut().zip(&samples[j..j + rows]) {
+                *h = x.scalbn(-power);
+            }
         }
         let (no, thin) = (ComputeSvdVectors::No, ComputeSvdVectors::Thin);
         let decomposition = svd::svd(
@@ -290,13 +313,8 @@ impl<T: Scalar> Esprit<T> {
         );
         zero_upper();
         if decomposition.is_err() {
-            // The decomposition fails on a matrix that is not finite, which
-            // `fit_unchecked` lets through.
-            let stage = Stage::PronyRoots;
-            return Err(if samples.iter().all(|x| x.is_finite()) {
-                Error::NoConvergence { stage }
-            } else {
-                Error::NumericalBreakdown { stage }
+            return Err(Error::NoConvergence {
+                stage: Stage::PronyRoots,
             });
         }
         if !self.singular_values.iter().all(|s| s.is_finite()) {
@@ -305,10 +323,14 @@ impl<T: Scalar> Esprit<T> {
             });
         }
 
-        // The number of terms: the singular values that are at least `eps`.
+        // The number of terms: the singular values of the samples as they
+        // were given that are at least `eps`. The singular values are scaled
+        // back, not `eps` along: one that overflows is still above `eps` and
+        // one that underflows below it, while a scaled `eps` that underflows
+        // would let singular values of zero pass.
         let n_terms = self.singular_values[..max_terms]
             .iter()
-            .take_while(|s| s.real() >= eps)
+            .take_while(|s| Field::scalbn(s.real(), power) >= eps)
             .count();
         if n_terms == 0 {
             return Ok(prony::empty_sum::<T>());
@@ -330,11 +352,11 @@ impl<T: Scalar> Esprit<T> {
         //
         self.complex_samples.clear();
         self.complex_samples
-            .extend(samples.iter().map(|&x| to_complex(x)));
+            .extend(samples.iter().map(|x| to_complex(x.scalbn(-power))));
         self.weights.dense_solve(roots, &self.complex_samples)?;
 
-        // The plain method does not scale its samples.
-        prony::exponential_sum::<T>(roots, self.weights.weights(), 0, grid, T::IS_REAL)
+        // The weights are scaled back to the samples as they were given.
+        prony::exponential_sum::<T>(roots, self.weights.weights(), power, grid, T::IS_REAL)
     }
 }
 

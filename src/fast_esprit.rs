@@ -22,10 +22,10 @@ use crate::hankel::HankelOperator;
 use crate::lanczos::PartialLanczosBidiagonalization;
 use crate::pairwise::squared_norm;
 use crate::prony::{
-    self, ComplexOf, Dimensions, Grid, PronyRoots, check_finite, check_parameters, real_of,
-    to_complex,
+    self, ComplexOf, Dimensions, Grid, PronyRoots, check_finite, check_parameters,
+    power_of_two_of_the_largest, real_of, to_complex,
 };
-use crate::scalar::{Field, Real, Scalar};
+use crate::scalar::{Real, Scalar};
 use crate::scratch::{Scratch, refill};
 use crate::storage::Storage;
 use crate::vector_state::zero_upper;
@@ -1047,30 +1047,6 @@ fn default_start_vector<T: Scalar>(len: usize) -> Vec<T> {
             T::from_re_im(re, im)
         })
         .collect()
-}
-
-/// The power of two $p$ of the largest sample, by the larger of the moduli
-/// of its real and imaginary parts, which neither overflows nor underflows:
-/// that part is $m \\, 2^p$ with $1 \\le m < 2$. Zero for samples that are
-/// all zero, `None` when a sample is NaN or infinite.
-fn power_of_two_of_the_largest<T: Scalar>(samples: &[T]) -> Option<i32> {
-    let zero = Real::<T>::zero();
-    let mut largest = zero;
-    for x in samples {
-        // A maximum would pass over a NaN.
-        if !x.is_finite() {
-            return None;
-        }
-        largest = Float::max(
-            largest,
-            Float::max(Float::abs(x.real()), Float::abs(x.imag())),
-        );
-    }
-    Some(if largest == zero {
-        0
-    } else {
-        Field::ilogb(largest)
-    })
 }
 
 /// [`FitInfo::residual`] of a sum that is not empty: `largest_residual`, the
