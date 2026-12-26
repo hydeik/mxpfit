@@ -26,12 +26,12 @@ use crate::vector_state::zero_upper;
 /// `Complex<Real<T>>`.
 pub(crate) type ComplexOf<T> = <T as Field>::Complex;
 
-/// How many times the machine epsilon $1 - \\| \nu \\|^2$ can be, for the last
-/// row $\nu^{\ast}$ of the basis, and count as a rounding error of zero, when a
-/// Prony root is zero. In 5800 fits of short samples with such a root, in all
-/// four scalars, it was at most 52 times the machine epsilon or more than
-/// `1e5` times (issue #95).
-const SINGULAR_FACTOR: f64 = 1000.0;
+/// When a Prony root is zero, the spectral matrix counts as not existing if
+/// $1 - \\| \nu \\|^2$, with $\nu^{\ast}$ the last row of the basis, is at most
+/// this many times the machine epsilon. In 5800 fits of short samples with
+/// such a root, in all four scalars, that number was at most 52 or more than
+/// `1e5` (measured for issue #95).
+const NO_SPECTRAL_MATRIX_FACTOR: f64 = 1000.0;
 
 /// The uniform sampling grid $x_k = x_0 + k \\, \delta$, $k = 0, 1, \dots$,
 /// of the samples of a fit.
@@ -376,9 +376,9 @@ impl<T: Scalar> PronyRoots<T> {
         // With a last row of norm one the spectral matrix does not exist, but
         // rounding can leave it finite, and zero: that is no root of the
         // samples to replace.
-        let singular = Real::<T>::one() - nu_norm2
-            <= real_of::<T>(SINGULAR_FACTOR) * <Real<T> as Float>::epsilon();
-        if singular && self.roots.iter().any(|&z| is_zero_root::<T>(z)) {
+        let no_spectral_matrix = Real::<T>::one() - nu_norm2
+            <= real_of::<T>(NO_SPECTRAL_MATRIX_FACTOR) * <Real<T> as Float>::epsilon();
+        if no_spectral_matrix && self.roots.iter().any(|&z| is_below_normal::<T>(z)) {
             return Err(Error::NumericalBreakdown {
                 stage: Stage::PronyRoots,
             });
@@ -397,12 +397,15 @@ impl<T: Scalar> PronyRoots<T> {
     /// $e^{x_0 a}$ with $a = -\ln |z| / \delta$, and would leave the range of
     /// the scalar from $x_0$ of about $\pm \delta$ on.
     ///
+    /// [`compute`](Self::compute) has rejected the zero roots of a spectral
+    /// matrix that does not exist before.
+    ///
     /// A departure from the oracle, whose exponent is infinite.
     fn replace_zero_roots(&mut self) {
         let replacement =
             <ComplexOf<T> as Field>::from_re_im(<Real<T> as Float>::epsilon(), Real::<T>::zero());
         for z in &mut self.roots {
-            if is_zero_root::<T>(*z) {
+            if is_below_normal::<T>(*z) {
                 *z = replacement;
             }
         }
@@ -481,7 +484,7 @@ impl<T: Scalar> PronyRoots<T> {
 }
 
 /// Whether the Prony root `z` is zero or below the normal numbers.
-fn is_zero_root<T: Scalar>(z: ComplexOf<T>) -> bool {
+fn is_below_normal<T: Scalar>(z: ComplexOf<T>) -> bool {
     z.abs() < Real::<T>::min_positive_value()
 }
 

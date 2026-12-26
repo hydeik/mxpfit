@@ -354,7 +354,11 @@
 //!     crate replace a root with $|z|$ below `MIN_POSITIVE` of the scalar by
 //!     `EPSILON` of the scalar before they solve for the weights. The term
 //!     leaves `EPSILON` times its weight in the second sample, the size of a
-//!     rounding error. A fit without such a root is unchanged.
+//!     rounding error. Samples with a repeated zero root, as `[0, 1, 0, 0, 0]`,
+//!     are no sum of exponentials, and the fit is an `Ok` that misses them.
+//!     Where the spectral matrix does not exist, as for `[0, 0, 1]`, a zero
+//!     root is a rounding error of it and not replaced: the fit is an
+//!     [`Error::NumericalBreakdown`]. A fit without such a root is unchanged.
 //!
 //! Where the C++ version owes its accuracy to the order of its operations,
 //! the crate reproduces the arithmetic of the C++ build its fixtures come

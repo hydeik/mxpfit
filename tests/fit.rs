@@ -142,7 +142,7 @@ for_all_scalars!(
     a_growing_negative_real_root_of_a_short_signal_is_kept_by_both_methods,
     a_mode_whose_growth_exceeds_the_range_of_the_scalar_is_dropped_without_an_error,
     an_impulse_in_the_first_sample_is_fitted_wherever_the_grid_starts,
-    an_impulse_in_the_last_sample_is_a_breakdown_whatever_its_size,
+    samples_without_a_spectral_matrix_are_an_error,
     weights_that_overflow_when_scaled_back_are_a_breakdown,
     weights_in_the_range_of_the_scalar_are_returned_whatever_the_grid,
     esprit_fits_noisy_undamped_modes_with_a_short_window,
@@ -1815,7 +1815,7 @@ fn an_impulse_in_the_first_sample_is_fitted_wherever_the_grid_starts<T: Sample>(
 /// Hankel matrix of one column: the last row of the basis has norm one.
 /// Rounding can make it zero instead of `0 / 0`, for a complex `c` most of
 /// all, and its root is then no root to replace.
-fn an_impulse_in_the_last_sample_is_a_breakdown_whatever_its_size<T: Sample>() {
+fn samples_without_a_spectral_matrix_are_an_error<T: Sample>() {
     let zero = T::of(0.0, 0.0);
     let accuracy = T::real_of(eps::<T>());
     let expected = Error::NumericalBreakdown {
