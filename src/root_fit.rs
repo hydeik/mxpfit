@@ -102,7 +102,8 @@ pub(crate) struct RootFit<T: Scalar> {
     /// Their weights, for the scaled samples.
     weights: Vec<ComplexOf<T>>,
     /// The roots of the refit after a miss: those of `roots` and the negative
-    /// real ones, in their order. Empty when none was discarded.
+    /// real ones, in their order, without those the refit has dropped. Empty
+    /// when none was discarded.
     refit_roots: Vec<ComplexOf<T>>,
     solve: WeightsWorkspace<ComplexOf<T>>,
 }
@@ -266,12 +267,15 @@ impl<T: Scalar> RootFit<T> {
         }
         let samples = &self.complex_samples[..];
         let is_kept = |z: ComplexOf<T>, weight: ComplexOf<T>| {
-            !is_negative_real::<T>(z) || largest_value::<T>(z, weight, samples.len()) >= threshold
+            !is_negative_real::<T>(z)
+                || largest_modulus_of_term::<T>(z, weight, samples.len()) >= threshold
         };
         let mut solved = self
             .solve
             .solve(&self.refit_roots, samples, eps, MAX_WEIGHTS_ITERATIONS)
             .ok()?;
+        debug_assert_eq!(solved.weights().len(), self.refit_roots.len());
+        // This solve is the last one unless a root is dropped.
         let mut terms = self.refit_roots.iter().zip(solved.weights());
         if !terms.all(|(&z, &weight)| is_kept(z, weight)) {
             let mut weights = solved.into_weights().iter();
@@ -322,7 +326,11 @@ fn count_negative_real<T: Scalar>(roots: &[ComplexOf<T>]) -> usize {
 /// The largest modulus of the term of the root `z` with `weight` on a grid of
 /// `n_samples` points, $|w| \max(1, |z|^{N-1})$: that of the last value, for a
 /// root outside the unit circle.
-fn largest_value<T: Scalar>(z: ComplexOf<T>, weight: ComplexOf<T>, n_samples: usize) -> Real<T> {
+fn largest_modulus_of_term<T: Scalar>(
+    z: ComplexOf<T>,
+    weight: ComplexOf<T>,
+    n_samples: usize,
+) -> Real<T> {
     let last = real_of::<T>((n_samples - 1) as f64);
     weight.abs() * Float::max(Real::<T>::one(), Float::powf(z.abs(), last))
 }

@@ -417,8 +417,8 @@ impl<'w, T: Scalar> SolvedWeights<'w, '_, T> {
         self.weights
     }
 
-    /// The weights without the borrow of the roots, which can be changed
-    /// then.
+    /// The weights alone. They still borrow the workspace, but no longer the
+    /// roots, which the caller can then change.
     pub(crate) fn into_weights(self) -> &'w [T] {
         self.weights
     }
@@ -470,6 +470,8 @@ struct IterationWork<T> {
     normal_residual: Vec<T>,
     p: Vec<T>,
     z: Vec<T>,
+    /// The product of the Vandermonde matrix and `p`; after a solve, that
+    /// with the weights, for the largest residual.
     tmp: Vec<T>,
 }
 
