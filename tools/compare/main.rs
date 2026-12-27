@@ -31,38 +31,55 @@ type C64 = Complex<f64>;
 /// The number of differences that are shown.
 const SHOWN: usize = 10;
 
-/// The number of samples, the window length and the maximum number of terms.
-type Shape = (usize, usize, usize);
+/// The dimensions of a solver.
+#[derive(Clone, Copy, Debug)]
+struct Shape {
+    n_samples: usize,
+    /// `Espira` has none and ignores it.
+    window_len: usize,
+    max_terms: usize,
+}
 
-/// `Espira` has no window length. The last shape is invalid for every solver.
+const fn shape(n_samples: usize, window_len: usize, max_terms: usize) -> Shape {
+    Shape {
+        n_samples,
+        window_len,
+        max_terms,
+    }
+}
+
+/// The last shape is invalid for every solver, and a few others are for
+/// `Espira`, which needs `2 max_terms + 2` samples.
 const SHAPES: [Shape; 17] = [
-    (4, 2, 1),
-    (5, 3, 2),
-    (8, 4, 3),
-    (8, 2, 2),
-    (16, 8, 7),
-    (16, 5, 1),
-    (31, 15, 14),
-    (32, 28, 5),
-    (33, 16, 3),
-    (64, 32, 30),
-    (64, 32, 2),
-    (64, 6, 6),
-    (100, 50, 10),
-    (127, 40, 20),
-    (128, 64, 5),
-    (200, 100, 12),
-    (8, 4, 5),
+    shape(4, 2, 1),
+    shape(5, 3, 2),
+    shape(8, 4, 3),
+    shape(8, 2, 2),
+    shape(16, 8, 7),
+    shape(16, 5, 1),
+    shape(31, 15, 14),
+    shape(32, 28, 5),
+    shape(33, 16, 3),
+    shape(64, 32, 30),
+    shape(64, 32, 2),
+    shape(64, 6, 6),
+    shape(100, 50, 10),
+    shape(127, 40, 20),
+    shape(128, 64, 5),
+    shape(200, 100, 12),
+    shape(8, 4, 5),
 ];
 
 /// The four scalars.
 ///
 /// A name of a method must not be one the crate uses on its scalars.
-trait Element: Copy + PartialEq + 'static {
+trait Element: Copy + 'static {
     const NAME: &'static str;
-    /// The largest modulus of a sample: subnormal, small, one, and close to
-    /// the largest number of the scalar.
-    const MAGNITUDES: [f64; 4];
+    const IS_REAL: bool;
+    /// The size of the samples: subnormal, small, two for which the accuracy
+    /// of `Esprit`, which is absolute, separates the singular values, and
+    /// close to the largest number of the scalar.
+    const MAGNITUDES: [f64; 5];
     /// `z` rounded to the scalar; a real scalar drops the imaginary part.
     fn of(z: C64) -> Self;
     /// The solver of the baseline, or the outcome of the failure to make it.
@@ -77,7 +94,7 @@ trait Solver<T> {
 }
 
 /// `f32` and `f64`.
-trait Part: Copy {
+trait RealScalar: Copy {
     fn round(x: f64) -> Self;
     fn number(self) -> Number;
 }
@@ -101,9 +118,9 @@ impl fmt::Debug for Number {
     }
 }
 
-macro_rules! impl_element {
-    ($real:ident, $complex:literal, $magnitudes:expr) => {
-        impl Part for $real {
+macro_rules! impl_real_scalar {
+    ($($real:ident),*) => {$(
+        impl RealScalar for $real {
             fn round(x: f64) -> Self {
                 x as $real
             }
@@ -114,26 +131,18 @@ macro_rules! impl_element {
                 }
             }
         }
+    )*};
+}
+impl_real_scalar!(f32, f64);
 
-        impl Element for $real {
-            const NAME: &'static str = stringify!($real);
-            const MAGNITUDES: [f64; 4] = $magnitudes;
-            fn of(z: C64) -> Self {
-                z.re as $real
-            }
-            fn baseline(method: Method, shape: Shape) -> Result<Box<dyn Solver<Self>>, Outcome> {
-                versions::baseline::solver(method, shape)
-            }
-            fn candidate(method: Method, shape: Shape) -> Result<Box<dyn Solver<Self>>, Outcome> {
-                versions::candidate::solver(method, shape)
-            }
-        }
-
-        impl Element for Complex<$real> {
-            const NAME: &'static str = $complex;
-            const MAGNITUDES: [f64; 4] = $magnitudes;
-            fn of(z: C64) -> Self {
-                Complex::new(z.re as $real, z.im as $real)
+macro_rules! impl_element {
+    ($scalar:ty, $is_real:literal, $magnitudes:expr, $z:ident => $rounded:expr) => {
+        impl Element for $scalar {
+            const NAME: &'static str = stringify!($scalar);
+            const IS_REAL: bool = $is_real;
+            const MAGNITUDES: [f64; 5] = $magnitudes;
+            fn of($z: C64) -> Self {
+                $rounded
             }
             fn baseline(method: Method, shape: Shape) -> Result<Box<dyn Solver<Self>>, Outcome> {
                 versions::baseline::solver(method, shape)
@@ -144,8 +153,12 @@ macro_rules! impl_element {
         }
     };
 }
-impl_element!(f32, "Complex<f32>", [1.0e-42, 1.0e-20, 1.0, 3.0e38]);
-impl_element!(f64, "Complex<f64>", [1.0e-320, 1.0e-170, 1.0, 1.0e308]);
+const SINGLE: [f64; 5] = [1.0e-42, 1.0e-20, 1.0e-5, 1.0, 3.0e38];
+const DOUBLE: [f64; 5] = [1.0e-320, 1.0e-170, 1.0e-5, 1.0, 1.0e308];
+impl_element!(f32, true, SINGLE, z => z.re as f32);
+impl_element!(Complex<f32>, false, SINGLE, z => Complex::new(z.re as f32, z.im as f32));
+impl_element!(f64, true, DOUBLE, z => z.re);
+impl_element!(Complex<f64>, false, DOUBLE, z => z);
 
 /// Numbers in `[-1, 1)` from a linear congruential generator.
 struct Random(u64);
@@ -167,8 +180,8 @@ impl Random {
 
 #[derive(Clone, Copy, Debug)]
 enum Signal {
-    /// Three decaying terms: a real one and a conjugate pair for a real
-    /// scalar, three without a symmetry for a complex one.
+    /// Three decaying terms for a complex scalar, one of them real. Their real
+    /// part, for a real scalar, has five: a real one and two conjugate pairs.
     Decaying,
     /// `Decaying` with noise of the relative size `1e-3`.
     DecayingWithNoise,
@@ -188,10 +201,14 @@ enum Signal {
     ImpulseLast,
     Zeros,
     Noise,
-    /// `Decaying` with one or two samples that are not finite.
-    Nan,
-    NanImaginary,
-    Infinity,
+    /// `Decaying` with a NaN inside.
+    NanInside,
+    /// `Decaying` with a NaN at the end, for a complex scalar in the imaginary
+    /// part alone.
+    NanLast,
+    /// `Decaying` with infinity in place of the first sample.
+    InfinityFirst,
+    /// `Decaying` with negative infinity and, after it, a NaN.
     InfinityAndNan,
 }
 
@@ -210,21 +227,20 @@ impl Signal {
         Self::ImpulseLast,
         Self::Zeros,
         Self::Noise,
-        Self::Nan,
-        Self::NanImaginary,
-        Self::Infinity,
+        Self::NanInside,
+        Self::NanLast,
+        Self::InfinityFirst,
         Self::InfinityAndNan,
     ];
 
-    /// `n` samples whose largest modulus, over those that are finite, is
-    /// `magnitude` unless all are zero.
+    /// `n` samples, scaled so that the largest modulus is `magnitude` unless
+    /// all are zero. The values that are not finite are put in after that.
     fn samples<T: Element>(self, n: usize, magnitude: f64) -> Vec<T> {
-        let real_scalar = T::of(C64::i()) == T::of(C64::new(0.0, 0.0));
         let mut random = Random(n as u64);
         let mut values: Vec<C64> = (0..n)
             .map(|k| {
                 let value = self.value(k, n, &mut random);
-                C64::new(value.re, if real_scalar { 0.0 } else { value.im })
+                C64::new(value.re, if T::IS_REAL { 0.0 } else { value.im })
             })
             .collect();
         let largest = values.iter().map(|z| z.norm()).fold(0.0, f64::max);
@@ -234,9 +250,10 @@ impl Signal {
             }
         }
         match self {
-            Self::Nan => values[n / 2].re = f64::NAN,
-            Self::NanImaginary => values[n - 1].im = f64::NAN,
-            Self::Infinity => values[0].re = f64::INFINITY,
+            Self::NanInside => values[n / 2].re = f64::NAN,
+            Self::NanLast if T::IS_REAL => values[n - 1].re = f64::NAN,
+            Self::NanLast => values[n - 1].im = f64::NAN,
+            Self::InfinityFirst => values[0].re = f64::INFINITY,
             Self::InfinityAndNan => {
                 values[1].re = f64::NEG_INFINITY;
                 values[n - 1].re = f64::NAN;
@@ -278,9 +295,9 @@ impl Signal {
             Self::Zeros => real(0.0),
             Self::Noise => random.complex(),
             Self::Decaying
-            | Self::Nan
-            | Self::NanImaginary
-            | Self::Infinity
+            | Self::NanInside
+            | Self::NanLast
+            | Self::InfinityFirst
             | Self::InfinityAndNan => decaying(),
         }
     }
@@ -391,10 +408,10 @@ macro_rules! impl_solver {
                 checked: bool,
             ) -> Outcome {
                 let grid = $version::Grid {
-                    x0: Part::round(parameters.x0),
-                    delta: Part::round(parameters.delta),
+                    x0: RealScalar::round(parameters.x0),
+                    delta: RealScalar::round(parameters.delta),
                 };
-                let eps = Part::round(parameters.eps);
+                let eps = RealScalar::round(parameters.eps);
                 let sum = if checked {
                     self.fit(samples, grid, eps)
                 } else {
@@ -407,14 +424,14 @@ macro_rules! impl_solver {
                             let (exponents, weights) = sum.into_parts();
                             let terms = exponents.iter().zip(&weights);
                             Ok(terms
-                                .map(|(a, w)| [a.re, a.im, w.re, w.im].map(Part::number))
+                                .map(|(a, w)| [a.re, a.im, w.re, w.im].map(RealScalar::number))
                                 .collect())
                         }
                         Err(error) => Err(format!("{error:?}")),
                     },
                     last_fit: format!("{last_fit:?}"),
                     last_fit_numbers: last_fit
-                        .map_or(Vec::new(), |$info| $numbers.map(Part::number).into()),
+                        .map_or(Vec::new(), |$info| $numbers.map(RealScalar::number).into()),
                 }
             }
         }
@@ -426,12 +443,12 @@ macro_rules! impl_solver {
 macro_rules! version {
     ($version:ident) => {
         pub mod $version {
-            use super::super::{Complex, Element, Method, Outcome, Parameters, Part, Shape, Solver};
+            use super::super::{Complex, Element, Method, Outcome, Parameters, RealScalar, Shape, Solver};
             use $version::{Error, Espira, EspiraVariant, Esprit, FastEsprit, Scalar};
 
             pub fn solver<T: Element + Scalar>(
                 method: Method,
-                (n_samples, window_len, max_terms): Shape,
+                Shape { n_samples, window_len, max_terms }: Shape,
             ) -> Result<Box<dyn Solver<T>>, Outcome>
             where
                 FastEsprit<T>: Solver<T>,
@@ -559,14 +576,7 @@ impl<F: Fn() -> String> Drop for NameOnPanic<F> {
 
 /// All calls of one method for one shape.
 fn compare<T: Element>(method: Method, shape: Shape) -> Tally {
-    let (n_samples, window_len, max_terms) = shape;
-    let solver = || {
-        format!(
-            "{method:?} in {}, n_samples = {n_samples}, window_len = {window_len}, \
-             max_terms = {max_terms}",
-            T::NAME
-        )
-    };
+    let solver = || format!("{method:?} in {}, {shape:?}", T::NAME);
     let mut tally = Tally::default();
     let _guard = NameOnPanic(solver);
     let (mut baseline, mut candidate) =
@@ -587,7 +597,7 @@ fn compare<T: Element>(method: Method, shape: Shape) -> Tally {
     let parameters = parameters();
     for signal in Signal::ALL {
         for magnitude in T::MAGNITUDES {
-            let samples = signal.samples::<T>(n_samples, magnitude);
+            let samples = signal.samples::<T>(shape.n_samples, magnitude);
             for &parameters in &parameters {
                 for checked in [true, false] {
                     let input = || {
