@@ -391,6 +391,63 @@ pub(crate) enum WeightsPath {
     },
 }
 
+/// The weights of a solve, with what their residual is computed from.
+///
+/// It borrows the roots and the right-hand side of the solve, and the
+/// workspace, whose next solve overwrites the weights.
+#[derive(Debug)]
+pub(crate) struct SolvedWeights<'w, 'a, T> {
+    path: WeightsPath,
+    roots: &'a [T],
+    rhs: &'a [T],
+    weights: &'w [T],
+    /// Storage for the values of the sum.
+    fitted: &'w mut Vec<T>,
+    scratch: &'w mut Scratch,
+}
+
+impl<'w, T: Scalar> SolvedWeights<'w, '_, T> {
+    /// The path that produced the weights.
+    pub(crate) fn path(&self) -> WeightsPath {
+        self.path
+    }
+
+    /// The weights, in the order of the roots.
+    pub(crate) fn weights(&self) -> &[T] {
+        self.weights
+    }
+
+    /// The weights without the borrow of the roots, which can be changed
+    /// then.
+    pub(crate) fn into_weights(self) -> &'w [T] {
+        self.weights
+    }
+
+    /// The largest modulus of an entry of `rhs - V w`; `None` when an entry is
+    /// not finite.
+    pub(crate) fn largest_residual(&mut self) -> Option<Real<T>> {
+        let vandermonde = Vandermonde::new(self.rhs.len(), self.roots);
+        let par = Par::Seq;
+        refill(self.fitted, self.rhs.len(), T::zero_impl());
+        vandermonde.apply(
+            ColMut::from_slice_mut(self.fitted).as_mat_mut(),
+            ColRef::from_slice(self.weights).as_mat(),
+            par,
+            self.scratch.stack(vandermonde.apply_scratch(1, par)),
+        );
+        let mut largest = <Real<T> as num_traits::Zero>::zero();
+        for (&b, &value) in self.rhs.iter().zip(self.fitted.iter()) {
+            let residual = (b - value).abs();
+            // A maximum would pass over a NaN.
+            if !Float::is_finite(residual) {
+                return None;
+            }
+            largest = Float::max(largest, residual);
+        }
+        Some(largest)
+    }
+}
+
 /// The storage of a weights solve, kept by a solver between its fits.
 ///
 /// Every buffer grows to the size the largest solve so far needed and is
@@ -473,69 +530,72 @@ impl<T: Scalar> WeightsWorkspace<T> {
         }
     }
 
-    /// The weights of the last solve, in the order of its roots.
-    pub(crate) fn weights(&self) -> &[T] {
-        &self.weights
-    }
-
     /// Solves the Vandermonde system in `roots` for the weights in the
     /// least-squares sense: the conjugate gradient iteration with tolerance
     /// `eps` and at most `max_iterations` iterations, and the dense solve
-    /// when it does not converge. The weights are left in
-    /// [`weights`](Self::weights).
+    /// when it does not converge.
     ///
     /// Port of `solve_overdetermined_vandermonde`. Fails with
     /// [`Error::NoConvergence`] at the stage [`Stage::Weights`] when the
     /// singular value decomposition of the dense solve does not converge, and
     /// with [`Error::NumericalBreakdown`] at that stage when its matrix or its
     /// result is not finite.
-    pub(crate) fn solve(
+    pub(crate) fn solve<'a>(
         &mut self,
-        roots: &[T],
-        rhs: &[T],
+        roots: &'a [T],
+        rhs: &'a [T],
         eps: Real<T>,
         max_iterations: usize,
-    ) -> Result<WeightsPath, Error> {
+    ) -> Result<SolvedWeights<'_, 'a, T>, Error> {
         let iteration = self.conjugate_gradient(roots, rhs, eps, max_iterations);
         if iteration.converged {
-            return Ok(WeightsPath::ConjugateGradient {
+            let path = WeightsPath::ConjugateGradient {
                 iterations: iteration.iterations,
-            });
+            };
+            return Ok(self.solved(path, roots, rhs));
         }
-        let rank = self.dense_solve(roots, rhs)?;
-        Ok(WeightsPath::Dense { rank })
+        self.dense_solve(roots, rhs)
     }
 
-    /// The largest modulus of an entry of `rhs - V w`, for the weights `w` of
-    /// the last solve, whose arguments `roots` and `rhs` were; `None` when an
-    /// entry is not finite.
-    pub(crate) fn largest_residual(&mut self, roots: &[T], rhs: &[T]) -> Option<Real<T>> {
-        let vandermonde = Vandermonde::new(rhs.len(), roots);
-        let par = Par::Seq;
-        let fitted = &mut self.iteration.tmp;
-        refill(fitted, rhs.len(), T::zero_impl());
-        vandermonde.apply(
-            ColMut::from_slice_mut(fitted).as_mat_mut(),
-            ColRef::from_slice(&self.weights).as_mat(),
-            par,
-            self.scratch.stack(vandermonde.apply_scratch(1, par)),
-        );
-        let mut largest = <Real<T> as num_traits::Zero>::zero();
-        for (&b, &value) in rhs.iter().zip(fitted.iter()) {
-            let residual = (b - value).abs();
-            // A maximum would pass over a NaN.
-            if !Float::is_finite(residual) {
-                return None;
-            }
-            largest = Float::max(largest, residual);
+    /// The dense solve for the weights. It fails as [`solve`](Self::solve)
+    /// does; see [`dense_solve_in`].
+    pub(crate) fn dense_solve<'a>(
+        &mut self,
+        roots: &'a [T],
+        rhs: &'a [T],
+    ) -> Result<SolvedWeights<'_, 'a, T>, Error> {
+        let rank = dense_solve_in(
+            roots,
+            rhs,
+            &mut self.weights,
+            &mut self.dense,
+            &mut self.scratch,
+        )?;
+        Ok(self.solved(WeightsPath::Dense { rank }, roots, rhs))
+    }
+
+    /// The weights in the workspace, as those of a solve for `roots` and
+    /// `rhs` by `path`.
+    fn solved<'a>(
+        &mut self,
+        path: WeightsPath,
+        roots: &'a [T],
+        rhs: &'a [T],
+    ) -> SolvedWeights<'_, 'a, T> {
+        SolvedWeights {
+            path,
+            roots,
+            rhs,
+            weights: &self.weights,
+            fitted: &mut self.iteration.tmp,
+            scratch: &mut self.scratch,
         }
-        Some(largest)
     }
 
     /// The conjugate gradient iteration for the weights, preconditioned with
     /// the factorization of the Gramian. The last iterate is left in
-    /// [`weights`](Self::weights).
-    pub(crate) fn conjugate_gradient(
+    /// `weights`.
+    fn conjugate_gradient(
         &mut self,
         roots: &[T],
         rhs: &[T],
@@ -556,28 +616,15 @@ impl<T: Scalar> WeightsWorkspace<T> {
             &mut self.scratch,
         )
     }
-
-    /// The dense solve for the weights, which are left in
-    /// [`weights`](Self::weights); returns the number of singular values
-    /// retained. See [`dense_solve_in`].
-    pub(crate) fn dense_solve(&mut self, roots: &[T], rhs: &[T]) -> Result<usize, Error> {
-        dense_solve_in(
-            roots,
-            rhs,
-            &mut self.weights,
-            &mut self.dense,
-            &mut self.scratch,
-        )
-    }
 }
 
 /// How the conjugate gradient iteration ended.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct IterationOutcome {
+struct IterationOutcome {
     /// The number of completed iterations.
-    pub(crate) iterations: usize,
+    iterations: usize,
     /// Whether the error estimate reached the tolerance.
-    pub(crate) converged: bool,
+    converged: bool,
 }
 
 /// The sum of the squared moduli of the entries.
@@ -928,10 +975,10 @@ mod tests {
         max_iterations: usize,
     ) -> Result<WeightsSolution<T>, Error> {
         let mut workspace = WeightsWorkspace::new();
-        let path = workspace.solve(roots, rhs, eps, max_iterations)?;
+        let solved = workspace.solve(roots, rhs, eps, max_iterations)?;
         Ok(WeightsSolution {
-            weights: workspace.weights,
-            path,
+            path: solved.path(),
+            weights: solved.weights().to_vec(),
         })
     }
 
@@ -953,9 +1000,12 @@ mod tests {
     /// [`WeightsWorkspace::dense_solve`] in a workspace of its own.
     fn dense_solve<T: Scalar>(roots: &[T], rhs: &[T]) -> Result<DenseSolution<T>, Error> {
         let mut workspace = WeightsWorkspace::new();
-        let rank = workspace.dense_solve(roots, rhs)?;
+        let solved = workspace.dense_solve(roots, rhs)?;
+        let WeightsPath::Dense { rank } = solved.path() else {
+            panic!("the dense solve reports {:?}", solved.path());
+        };
         Ok(DenseSolution {
-            weights: workspace.weights,
+            weights: solved.weights().to_vec(),
             rank,
         })
     }
@@ -1421,7 +1471,8 @@ mod tests {
             let roots = [T::from_parts(8.0, 0.0), T::from_parts(9.0, 0.0)];
             workspace.weights = weights.iter().map(|&w| T::from_parts(w, 0.0)).collect();
 
-            let residual = workspace.largest_residual(&roots, &rhs);
+            let path = WeightsPath::Dense { rank: 2 };
+            let residual = workspace.solved(path, &roots, &rhs).largest_residual();
 
             assert_eq!(residual.is_some(), finite, "{}: {weights:?}", T::TAG);
         }
@@ -1437,20 +1488,26 @@ mod tests {
         let expected = known_weights::<T>(roots.len());
         let rhs = samples(ROWS, &roots, &expected);
         let mut workspace = WeightsWorkspace::<T>::new();
-        let first = workspace
+        let solved = workspace
             .solve(&roots, &rhs, tolerance::<T>(), 100)
             .unwrap();
-        let weights = workspace.weights().to_vec();
+        let (first, weights) = (solved.path(), solved.weights().to_vec());
         assert!(matches!(first, WeightsPath::ConjugateGradient { .. }));
 
-        let mut path = None;
+        let mut again = None;
         let allocations = crate::allocations::count(|| {
-            path = Some(workspace.solve(&roots, &rhs, tolerance::<T>(), 100));
+            again = Some(workspace.solve(&roots, &rhs, tolerance::<T>(), 100));
         });
 
         assert_eq!(allocations, 0, "{}", T::TAG);
-        assert_eq!(path.unwrap().unwrap(), first);
-        assert_eq!(workspace.weights(), &weights[..]);
+        let mut again = again.unwrap().unwrap();
+        assert_eq!(again.path(), first);
+        assert_eq!(again.weights(), &weights[..]);
+        // Neither does the residual, in the storage of the iteration.
+        let allocations = crate::allocations::count(|| {
+            again.largest_residual();
+        });
+        assert_eq!(allocations, 0, "{}", T::TAG);
         // A smaller system fits in the storage of the larger one.
         let allocations = crate::allocations::count(|| {
             let _ = workspace.solve(&roots[..2], &rhs[..50], tolerance::<T>(), 100);
@@ -1461,14 +1518,12 @@ mod tests {
         // gives the same weights again. It is not free of allocations: the
         // matrix products inside the QR factorization and the singular value
         // decomposition of faer allocate packing buffers of their own.
-        let dense = workspace.solve(&roots, &rhs, tolerance::<T>(), 0).unwrap();
-        let weights = workspace.weights().to_vec();
+        let solved = workspace.solve(&roots, &rhs, tolerance::<T>(), 0).unwrap();
+        let (dense, weights) = (solved.path(), solved.weights().to_vec());
         assert_eq!(dense, WeightsPath::Dense { rank: roots.len() });
-        assert_eq!(
-            workspace.solve(&roots, &rhs, tolerance::<T>(), 0).unwrap(),
-            dense
-        );
-        assert_eq!(workspace.weights(), &weights[..]);
+        let again = workspace.solve(&roots, &rhs, tolerance::<T>(), 0).unwrap();
+        assert_eq!(again.path(), dense);
+        assert_eq!(again.weights(), &weights[..]);
     }
 
     #[test]

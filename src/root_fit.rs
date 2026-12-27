@@ -212,14 +212,12 @@ impl<T: Scalar> RootFit<T> {
 
     /// The fit of [`RootPolicy::SplitAll`]; leaves its weights in `weights`.
     fn split_all(&mut self) -> Result<Candidate<Real<T>>, Error> {
-        let rank = self.solve.dense_solve(&self.roots, &self.complex_samples)?;
-        copy_into(&mut self.weights, self.solve.weights());
+        let mut solved = self.solve.dense_solve(&self.roots, &self.complex_samples)?;
+        copy_into(&mut self.weights, solved.weights());
         Ok(Candidate {
-            path: WeightsPath::Dense { rank },
+            path: solved.path(),
             split_roots: count_negative_real::<T>(&self.roots),
-            largest_residual: self
-                .solve
-                .largest_residual(&self.roots, &self.complex_samples),
+            largest_residual: solved.largest_residual(),
         })
     }
 
@@ -234,70 +232,71 @@ impl<T: Scalar> RootFit<T> {
             self.roots.retain(|&z| !is_negative_real::<T>(z));
         }
 
-        let path = self.solve.solve(
+        let mut solved = self.solve.solve(
             &self.roots,
             &self.complex_samples,
             eps,
             MAX_WEIGHTS_ITERATIONS,
         )?;
-        copy_into(&mut self.weights, self.solve.weights());
-        let largest_residual = self
-            .solve
-            .largest_residual(&self.roots, &self.complex_samples);
-
-        if let Some(refit) = largest_residual.and_then(|residual| self.refit(eps, residual)) {
-            copy_into(&mut self.roots, &self.refit_roots);
-            copy_into(&mut self.weights, self.solve.weights());
-            return Ok(refit);
-        }
-        Ok(Candidate {
-            path,
+        copy_into(&mut self.weights, solved.weights());
+        let without = Candidate {
+            path: solved.path(),
             split_roots: 0,
-            largest_residual,
-        })
+            largest_residual: solved.largest_residual(),
+        };
+        let refit = without
+            .largest_residual
+            .and_then(|residual| self.refit(eps, residual));
+        Ok(refit.unwrap_or(without))
     }
 
     /// The fit with negative real roots put back, when the fit without them,
     /// whose largest residual is `residual`, is a miss (ADR 0007). The
     /// residuals and the terms are those of the scaled samples.
     ///
-    /// `Some` when it is to be taken: its roots are `refit_roots`, and its
-    /// weights are those of the last solve. `None` when no root was discarded,
-    /// when the fit is no miss, when no term of a root put back is large
-    /// enough, when the residual does not fall enough, and when a solve fails.
+    /// `Some` when it is taken: its roots are then in `roots` and its weights
+    /// in `weights`. `None`, with `roots` and `weights` as they were, when no
+    /// root was discarded, when the fit is no miss, when no term of a root put
+    /// back is large enough, when the residual does not fall enough, and when a
+    /// solve fails.
     fn refit(&mut self, eps: Real<T>, residual: Real<T>) -> Option<Candidate<Real<T>>> {
         let threshold = real_of::<T>(MISS_FACTOR) * restart_accuracy::<T>(eps);
         if self.refit_roots.is_empty() || residual <= threshold {
             return None;
         }
         let samples = &self.complex_samples[..];
-        let n_roots = self.refit_roots.len();
-        let mut path = self
+        let is_kept = |z: ComplexOf<T>, weight: ComplexOf<T>| {
+            !is_negative_real::<T>(z) || largest_value::<T>(z, weight, samples.len()) >= threshold
+        };
+        let mut solved = self
             .solve
             .solve(&self.refit_roots, samples, eps, MAX_WEIGHTS_ITERATIONS)
             .ok()?;
-        discard_small_terms::<T>(
-            &mut self.refit_roots,
-            self.solve.weights(),
-            samples.len(),
-            threshold,
-        );
-        let split_roots = count_negative_real::<T>(&self.refit_roots);
-        if split_roots == 0 {
-            return None;
-        }
-        if self.refit_roots.len() < n_roots {
-            path = self
+        let mut terms = self.refit_roots.iter().zip(solved.weights());
+        if !terms.all(|(&z, &weight)| is_kept(z, weight)) {
+            let mut weights = solved.into_weights().iter();
+            self.refit_roots
+                .retain(|&z| is_kept(z, *weights.next().expect("a weight for every root")));
+            if count_negative_real::<T>(&self.refit_roots) == 0 {
+                return None;
+            }
+            solved = self
                 .solve
                 .solve(&self.refit_roots, samples, eps, MAX_WEIGHTS_ITERATIONS)
                 .ok()?;
         }
-        let refit_residual = self.solve.largest_residual(&self.refit_roots, samples)?;
-        (refit_residual <= real_of::<T>(ACCEPTED_RESIDUAL_RATIO) * residual).then_some(Candidate {
-            path,
-            split_roots,
-            largest_residual: Some(refit_residual),
-        })
+        let refit_residual = solved.largest_residual()?;
+        if refit_residual <= real_of::<T>(ACCEPTED_RESIDUAL_RATIO) * residual {
+            copy_into(&mut self.roots, &self.refit_roots);
+            copy_into(&mut self.weights, solved.weights());
+            Some(Candidate {
+                path: solved.path(),
+                split_roots: count_negative_real::<T>(&self.roots),
+                largest_residual: Some(refit_residual),
+            })
+        } else {
+            None
+        }
     }
 }
 
@@ -320,25 +319,12 @@ fn count_negative_real<T: Scalar>(roots: &[ComplexOf<T>]) -> usize {
     roots.iter().filter(|&&z| is_negative_real::<T>(z)).count()
 }
 
-/// Discards the negative real roots whose term is below `threshold` on a grid
-/// of `n_samples` points; `weights` holds the weights of the roots. The
-/// largest value of a term is $|w| \max(1, |z|^{N-1})$: the last one, for a
+/// The largest modulus of the term of the root `z` with `weight` on a grid of
+/// `n_samples` points, $|w| \max(1, |z|^{N-1})$: that of the last value, for a
 /// root outside the unit circle.
-fn discard_small_terms<T: Scalar>(
-    roots: &mut Vec<ComplexOf<T>>,
-    weights: &[ComplexOf<T>],
-    n_samples: usize,
-    threshold: Real<T>,
-) {
-    debug_assert_eq!(weights.len(), roots.len());
-    let one = Real::<T>::one();
+fn largest_value<T: Scalar>(z: ComplexOf<T>, weight: ComplexOf<T>, n_samples: usize) -> Real<T> {
     let last = real_of::<T>((n_samples - 1) as f64);
-    let mut weights = weights.iter();
-    roots.retain(|&z| {
-        let weight = weights.next().expect("a weight for every root").abs();
-        !is_negative_real::<T>(z)
-            || weight * Float::max(one, Float::powf(z.abs(), last)) >= threshold
-    });
+    weight.abs() * Float::max(Real::<T>::one(), Float::powf(z.abs(), last))
 }
 
 /// The buffers every solver needs in a fit of `max_terms` terms to
