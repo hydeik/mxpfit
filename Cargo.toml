@@ -19,6 +19,7 @@ exclude = [
     "/docs/adr/",
     "/docs/agents/",
     "/scripts/",
+    "/tools/",
     "/.github/",
     "/.githooks/",
     "/.claude/",
