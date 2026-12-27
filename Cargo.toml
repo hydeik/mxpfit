@@ -22,6 +22,8 @@ exclude = [
     "/.claude/",
     "/.clang-format",
     "/AGENTS.md",
+    "/scripts/",
+    "/.githooks/",
 ]
 
 [dependencies]

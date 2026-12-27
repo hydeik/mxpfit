@@ -1,0 +1,4 @@
+#!/bin/sh
+# Run the checks of CI before a push. Enable once per clone with:
+#   git config core.hooksPath .githooks
+exec "$(git rev-parse --show-toplevel)/scripts/check.sh"

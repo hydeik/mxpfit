@@ -5,4 +5,6 @@
 # dependencies, whose documentation is built from their own directories, where
 # the relative path does not exist: a plain `cargo doc` fails on them.
 [build]
-rustdocflags = ["--html-in-header", "docs/katex-header.html"]
+# -D warnings: a broken intra-doc link fails a local `cargo doc --no-deps`
+# the way it fails CI, instead of exiting with 0.
+rustdocflags = ["-D", "warnings", "--html-in-header", "docs/katex-header.html"]

@@ -27,7 +27,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
-      - run: cargo fmt --check
+      - run: scripts/check.sh fmt
 
   test:
     name: Lint, test and document (${{ matrix.os }})
@@ -46,17 +46,13 @@ jobs:
           components: clippy
       - uses: Swatinem/rust-cache@v2
       - name: Clippy
-        run: cargo clippy --all-targets --locked -- -D warnings
+        run: scripts/check.sh clippy
       - name: Tests
-        run: cargo test --locked
+        run: scripts/check.sh test
       - name: Documentation
-        run: cargo doc --no-deps --locked
-        env:
-          # The environment variable replaces the flags of .cargo/config.toml,
-          # so the KaTeX header is repeated here.
-          RUSTDOCFLAGS: -D warnings --html-in-header docs/katex-header.html
+        run: scripts/check.sh doc
       - name: Compile the benchmarks
-        run: cargo bench --no-run --locked
+        run: scripts/check.sh bench
 
   msrv:
     name: Minimum supported Rust version (${{ matrix.os }})
@@ -70,7 +66,7 @@ jobs:
       # Keep in step with `rust-version` in Cargo.toml.
       - uses: dtolnay/rust-toolchain@1.85
       - uses: Swatinem/rust-cache@v2
-      - run: cargo check --lib --locked
+      - run: scripts/check.sh msrv
 
   package:
     name: Package

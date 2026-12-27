@@ -144,6 +144,12 @@ cargo test                  # unit tests, oracle comparisons, doctests (this fil
 cargo bench --bench fit     # Examples 1 and 3 of the paper, and Espira next to FastEsprit
 ```
 
+`scripts/check.sh` runs the checks of CI locally with the same flags: the format, clippy, the tests, the documentation, the compilation of the benchmarks and the minimum supported Rust version. CI calls the script too, so the two lists cannot drift apart. A pre-push hook runs it before every push; enable it once per clone with
+
+```text
+git config core.hooksPath .githooks
+```
+
 The head of [`benches/fit.rs`](benches/fit.rs) tells how to run a part of the benchmarks, and the one case that does not run by default. The group `espira` is there for a later fast version of ESPIRA, which is to be compared with it.
 
 The crate is tested against the results of the C++ implementation, stored as fixtures under `tests/fixtures/` (see [`tests/fixtures/README.md`](tests/fixtures/README.md)). The fixtures are not part of the package on crates.io; the tests that need them are skipped there.
