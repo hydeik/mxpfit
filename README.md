@@ -144,7 +144,7 @@ cargo test                  # unit tests, oracle comparisons, doctests (this fil
 cargo bench --bench fit     # Examples 1 and 3 of the paper, and Espira next to FastEsprit
 ```
 
-`scripts/check.sh` runs the checks of CI: the format, clippy, the tests, the documentation, the benchmarks (compiled only) and the minimum supported Rust version. To run it before every push, enable the hook once per clone:
+`scripts/check.sh` runs the checks of CI, except for that of the package: the format, clippy, the tests, the documentation, the benchmarks (compiled only) and the minimum supported Rust version, which is skipped if its toolchain is not installed. To run it before every push, enable the hook once per clone:
 
 ```text
 git config core.hooksPath .githooks

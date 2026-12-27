@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 #
-# Run the checks of CI. The jobs `fmt`, `test` and `msrv` of
-# .github/workflows/ci.yml call this script, so the commands and their flags
-# are written down here only.
+# Run the checks of CI, except for the job `package`. The jobs `fmt`, `test` and
+# `msrv` of .github/workflows/ci.yml call this script, so the commands and their
+# flags are written down here only.
 #
 #   scripts/check.sh            all three groups
 #   scripts/check.sh GROUP...   the named groups: fmt, test, msrv
@@ -67,7 +67,7 @@ group_msrv() {
     if [ -z "$version" ]; then
         echo "FAILED   msrv: no rust-version in Cargo.toml"
         failed+=("msrv")
-    elif [ "$all" = no ] || rustup run "$version" cargo --version >/dev/null 2>&1; then
+    elif [ "$msrv_may_skip" = no ] || rustup run "$version" cargo --version >/dev/null 2>&1; then
         check "msrv" rustup run "$version" cargo check --lib --locked
     else
         echo "skipped  msrv: install the toolchain with" \
@@ -75,9 +75,9 @@ group_msrv() {
     fi
 }
 
-all=no
+msrv_may_skip=no
 if [ $# -eq 0 ]; then
-    all=yes
+    msrv_may_skip=yes
     set -- fmt test msrv
 fi
 
