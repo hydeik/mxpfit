@@ -4,5 +4,7 @@
 # Build the documentation with `cargo doc --no-deps`. The flag also reaches the
 # dependencies, whose documentation is built from their own directories, where
 # the relative path does not exist: a plain `cargo doc` fails on them.
+#
+# A warning of rustdoc, such as a broken intra-doc link, is an error.
 [build]
-rustdocflags = ["--html-in-header", "docs/katex-header.html"]
+rustdocflags = ["-D", "warnings", "--html-in-header", "docs/katex-header.html"]

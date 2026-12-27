@@ -1,0 +1,8 @@
+#!/bin/sh
+#
+# Run the checks of CI before a push, and stop the push if one of them fails.
+# They run on the working tree, not on the commits that are pushed.
+#
+# Enable the hook once per clone with `git config core.hooksPath .githooks`.
+
+exec scripts/check.sh
