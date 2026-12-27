@@ -84,27 +84,27 @@ impl Dimensions {
             max_terms,
         })
     }
+}
 
-    /// The buffers every solver of these dimensions needs in a fit of
-    /// `max_terms` terms, beside those of its own: the complex samples, the
-    /// Prony roots and the weights. A solver adds its own buffers and checks
-    /// the sum before it allocates anything.
-    pub(crate) fn fit_storage<T: Scalar>(&self) -> Storage {
-        let (n, m) = (self.n_samples, self.max_terms);
-        Storage::new()
-            // The samples, the two residuals of that length of the conjugate
-            // gradient iteration, and the right-hand side of the dense solve.
-            .vectors::<ComplexOf<T>>(4, n)
-            // The spectral matrix, and two more for its eigenvalues.
-            .matrices::<T>(3, m, m)
-            // The factorization of the Gramian, in double precision.
-            .matrices::<Complex<f64>>(1, m, m)
-            // Of the dense solve, the Vandermonde matrix, then the
-            // triangular factor, its singular vectors on both sides and six
-            // matrices for their computation.
-            .matrices::<ComplexOf<T>>(3 + 6, m, m)
-            .matrices::<ComplexOf<T>>(1, n, m)
-    }
+/// The buffers every solver needs in a fit of `max_terms` terms to
+/// `n_samples` samples, beside those of its own: the complex samples, the
+/// Prony roots and the weights. A solver adds its own buffers and checks the
+/// sum before it allocates anything.
+pub(crate) fn fit_storage<T: Scalar>(n_samples: usize, max_terms: usize) -> Storage {
+    let (n, m) = (n_samples, max_terms);
+    Storage::new()
+        // The samples, the two residuals of that length of the conjugate
+        // gradient iteration, and the right-hand side of the dense solve.
+        .vectors::<ComplexOf<T>>(4, n)
+        // The spectral matrix, and two more for its eigenvalues.
+        .matrices::<T>(3, m, m)
+        // The factorization of the Gramian, in double precision.
+        .matrices::<Complex<f64>>(1, m, m)
+        // Of the dense solve, the Vandermonde matrix, then the triangular
+        // factor, its singular vectors on both sides and six matrices for
+        // their computation.
+        .matrices::<ComplexOf<T>>(3 + 6, m, m)
+        .matrices::<ComplexOf<T>>(1, n, m)
 }
 
 /// The power of two $p$ of the largest sample, by the larger of the moduli
@@ -411,50 +411,16 @@ impl<T: Scalar> PronyRoots<T> {
         Ok(())
     }
 
-    /// Replaces the Prony roots with $|z| < \mathrm{MIN\_POSITIVE}$ of the
-    /// scalar, zero included, by its machine epsilon. The exponent of a zero
-    /// root is infinite. Whether such a root comes out as zero or as a
-    /// rounding error is chance, and the term of the replacement leaves a
-    /// rounding error of its weight in the second sample.
-    ///
-    /// The replacement is not `MIN_POSITIVE`: the weights are multiplied by
-    /// $e^{x_0 a}$ with $a = -\ln |z| / \delta$, and would leave the range of
-    /// the scalar from $x_0$ of about $\pm \delta$ on.
-    ///
+    /// [`replace_zero_roots`] on the roots of the last computation.
     /// [`compute`](Self::compute) has rejected the zero roots of a spectral
     /// matrix that does not exist before.
-    ///
-    /// A departure from the oracle, whose exponent is infinite.
     fn replace_zero_roots(&mut self) {
-        let replacement =
-            <ComplexOf<T> as Field>::from_re_im(<Real<T> as Float>::epsilon(), Real::<T>::zero());
-        for z in &mut self.roots {
-            if is_below_normal::<T>(*z) {
-                *z = replacement;
-            }
-        }
+        replace_zero_roots::<T>(&mut self.roots);
     }
 
-    /// Drops the Prony roots whose growth $|z|^{N-1}$ over the $N$ samples,
-    /// `n_samples`, exceeds $1 / \mathrm{MIN\_POSITIVE}$ of the scalar, and
-    /// keeps the others in their order. The bound is that of the range of the
-    /// scalar, about a quarter of its largest number, and nothing else
-    /// decides: not the modulus of a root alone, nor the accuracy of the fit
-    /// (ADR 0009). The growth is compared by its logarithm $(N-1) \ln |z|$,
-    /// which cannot overflow.
-    ///
-    /// A departure from `prony_roots_on_unit_disk` of the oracle, which keeps
-    /// the roots with $|z| \le 1 + \sqrt{\varepsilon}$.
+    /// [`retain_representable_growth`] on the roots of the last computation.
     pub(crate) fn retain_representable_growth(&mut self, n_samples: usize) {
-        let last = real_of::<T>((n_samples - 1) as f64);
-        let bound = -Float::ln(Real::<T>::min_positive_value());
-        self.roots.retain(|z| {
-            // A product that is NaN keeps the root: that of a root that is
-            // NaN, whose exponent is a breakdown and not a term to leave out
-            // in silence. No root is zero here, see `replace_zero_roots`.
-            let exceeds = last * Float::ln(z.abs()) > bound;
-            !exceeds
-        });
+        retain_representable_growth::<T>(&mut self.roots, n_samples);
     }
 
     /// Discards the negative real roots of real samples: their exponents have
@@ -507,13 +473,59 @@ impl<T: Scalar> PronyRoots<T> {
     }
 }
 
+/// Replaces the Prony roots with $|z| < \mathrm{MIN\_POSITIVE}$ of the
+/// scalar, zero included, by its machine epsilon. The exponent of a zero
+/// root is infinite. Whether such a root comes out as zero or as a
+/// rounding error is chance, and the term of the replacement leaves a
+/// rounding error of its weight in the second sample.
+///
+/// The replacement is not `MIN_POSITIVE`: the weights are multiplied by
+/// $e^{x_0 a}$ with $a = -\ln |z| / \delta$, and would leave the range of
+/// the scalar from $x_0$ of about $\pm \delta$ on.
+///
+/// A departure from the oracle, whose exponent is infinite.
+pub(crate) fn replace_zero_roots<T: Scalar>(roots: &mut [ComplexOf<T>]) {
+    let replacement =
+        <ComplexOf<T> as Field>::from_re_im(<Real<T> as Float>::epsilon(), Real::<T>::zero());
+    for z in roots {
+        if is_below_normal::<T>(*z) {
+            *z = replacement;
+        }
+    }
+}
+
+/// Drops the Prony roots whose growth $|z|^{N-1}$ over the $N$ samples,
+/// `n_samples`, exceeds $1 / \mathrm{MIN\_POSITIVE}$ of the scalar, and
+/// keeps the others in their order. The bound is that of the range of the
+/// scalar, about a quarter of its largest number, and nothing else
+/// decides: not the modulus of a root alone, nor the accuracy of the fit
+/// (ADR 0009). The growth is compared by its logarithm $(N-1) \ln |z|$,
+/// which cannot overflow. A root that is infinite is dropped too.
+///
+/// A departure from `prony_roots_on_unit_disk` of the oracle, which keeps
+/// the roots with $|z| \le 1 + \sqrt{\varepsilon}$.
+pub(crate) fn retain_representable_growth<T: Scalar>(
+    roots: &mut Vec<ComplexOf<T>>,
+    n_samples: usize,
+) {
+    let last = real_of::<T>((n_samples - 1) as f64);
+    let bound = -Float::ln(Real::<T>::min_positive_value());
+    roots.retain(|z| {
+        // A product that is NaN keeps the root: that of a root that is
+        // NaN, whose exponent is a breakdown and not a term to leave out
+        // in silence. No root is zero here, see `replace_zero_roots`.
+        let exceeds = last * Float::ln(z.abs()) > bound;
+        !exceeds
+    });
+}
+
 /// Whether the Prony root `z` is zero or below the normal numbers.
 fn is_below_normal<T: Scalar>(z: ComplexOf<T>) -> bool {
     z.abs() < Real::<T>::min_positive_value()
 }
 
 /// Whether the Prony root `z` of real samples is a negative real number.
-fn is_negative_real<T: Scalar>(z: ComplexOf<T>) -> bool {
+pub(crate) fn is_negative_real<T: Scalar>(z: ComplexOf<T>) -> bool {
     z.real() < Real::<T>::zero() && Float::abs(z.imag()) < <Real<T> as Float>::epsilon()
 }
 
@@ -633,6 +645,23 @@ pub(crate) fn empty_sum<T: Scalar>() -> ExponentialSum<Complex<Real<T>>> {
     ExponentialSum::from_finite_parts(Vec::new(), Vec::new())
 }
 
+/// The residual a solver reports for a sum that is not empty:
+/// `largest_residual`, the largest modulus of the difference between the
+/// samples and the sum, or `None` when a difference is not finite, relative
+/// to the largest modulus of `samples`. These are the scaled samples of the fit, not all zero.
+pub(crate) fn relative_residual<T: Scalar>(
+    largest_residual: Option<Real<T>>,
+    samples: &[T],
+) -> f64 {
+    let largest_sample = samples
+        .iter()
+        .fold(Real::<T>::zero(), |largest, x| Float::max(largest, x.abs()));
+    largest_residual
+        .and_then(|residual| <f64 as num_traits::NumCast>::from(residual / largest_sample))
+        .filter(|residual| residual.is_finite())
+        .unwrap_or(f64::INFINITY)
+}
+
 /// The number `value` in the real type of the scalar `T`.
 pub(crate) fn real_of<T: Scalar>(value: f64) -> Real<T> {
     <Real<T> as num_traits::NumCast>::from(value).expect("a finite number converts")
@@ -746,5 +775,47 @@ mod tests {
         the_eigenvalue_solve_fails_on_a_matrix_that_is_not_finite::<Complex<f32>>();
         the_eigenvalue_solve_fails_on_a_matrix_that_is_not_finite::<f64>();
         the_eigenvalue_solve_fails_on_a_matrix_that_is_not_finite::<Complex<f64>>();
+    }
+
+    /// A sum whose values overflow on the grid has the residual infinity. So
+    /// has one whose quotient by the largest sample overflows, which the
+    /// scaled samples of a fit do not lead to.
+    fn a_residual_that_is_not_finite_is_infinite<T: TestScalar>() {
+        let samples = [T::from_parts(0.0, 0.0), T::from_parts(-0.5, 0.0)];
+        let largest = Real::<T>::max_value();
+
+        assert_eq!(relative_residual(None, &samples), f64::INFINITY);
+        assert_eq!(relative_residual(Some(largest), &samples), f64::INFINITY);
+        let residual = T::real_from_f64(0.125);
+        assert_eq!(relative_residual(Some(residual), &samples), 0.25);
+    }
+
+    #[test]
+    fn a_residual_that_is_not_finite_is_infinite_in_all_scalars() {
+        a_residual_that_is_not_finite_is_infinite::<f32>();
+        a_residual_that_is_not_finite_is_infinite::<Complex<f32>>();
+        a_residual_that_is_not_finite_is_infinite::<f64>();
+        a_residual_that_is_not_finite_is_infinite::<Complex<f64>>();
+    }
+
+    /// An infinite root, which ESPIRA-I can give, has a growth beyond every
+    /// bound, whatever its angle.
+    fn an_infinite_root_is_dropped<T: TestScalar>() {
+        let (infinity, zero) = (Real::<T>::infinity(), Real::<T>::zero());
+        let root = |re, im| <ComplexOf<T> as Field>::from_re_im(re, im);
+        let one = root(Real::<T>::one(), zero);
+        let mut roots = vec![root(infinity, zero), one, root(-infinity, infinity)];
+
+        retain_representable_growth::<T>(&mut roots, 4);
+
+        assert_eq!(roots, [one]);
+    }
+
+    #[test]
+    fn an_infinite_root_is_dropped_in_all_scalars() {
+        an_infinite_root_is_dropped::<f32>();
+        an_infinite_root_is_dropped::<Complex<f32>>();
+        an_infinite_root_is_dropped::<f64>();
+        an_infinite_root_is_dropped::<Complex<f64>>();
     }
 }

@@ -142,10 +142,14 @@ impl<T: Scalar> Esprit<T> {
     /// The large buffers of a solver of these dimensions, in a fit of
     /// `max_terms` terms.
     fn storage(dimensions: &Dimensions) -> Storage {
-        let Dimensions { rows, cols, .. } = *dimensions;
+        let Dimensions {
+            n_samples,
+            rows,
+            cols,
+            max_terms,
+        } = *dimensions;
         let size = rows.min(cols);
-        dimensions
-            .fit_storage::<T>()
+        prony::fit_storage::<T>(n_samples, max_terms)
             // The Hankel matrix and its right singular vectors.
             .matrices::<T>(1, rows, cols)
             .matrices::<T>(1, cols, size)

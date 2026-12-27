@@ -22,7 +22,7 @@ use crate::lanczos::PartialLanczosBidiagonalization;
 use crate::pairwise::squared_norm;
 use crate::prony::{
     self, ComplexOf, Dimensions, Grid, PronyRoots, check_finite, check_parameters,
-    power_of_two_of_the_largest, real_of, to_complex,
+    power_of_two_of_the_largest, real_of, relative_residual, to_complex,
 };
 use crate::scalar::{Real, Scalar};
 use crate::scratch::{Scratch, refill};
@@ -431,8 +431,7 @@ impl<T: Scalar> FastEsprit<T> {
             max_terms,
         } = *dimensions;
         let nsteps = Self::max_steps(dimensions);
-        dimensions
-            .fit_storage::<T>()
+        prony::fit_storage::<T>(n_samples, max_terms)
             // The samples, scaled and, in this function, zero; two vectors
             // as long as a row of the Hankel matrix and one as long as a
             // column.
@@ -1047,20 +1046,6 @@ fn default_start_vector<T: Scalar>(len: usize) -> Vec<T> {
         .collect()
 }
 
-/// [`FitInfo::residual`] of a sum that is not empty: `largest_residual`, the
-/// largest modulus of the difference between the samples and the sum, or
-/// `None` when a difference is not finite, relative to the largest modulus
-/// of `samples`. These are the scaled samples of the fit, not all zero.
-fn relative_residual<T: Scalar>(largest_residual: Option<Real<T>>, samples: &[T]) -> f64 {
-    let largest_sample = samples
-        .iter()
-        .fold(Real::<T>::zero(), |largest, x| Float::max(largest, x.abs()));
-    largest_residual
-        .and_then(|residual| <f64 as NumCast>::from(residual / largest_sample))
-        .filter(|residual| residual.is_finite())
-        .unwrap_or(f64::INFINITY)
-}
-
 /// Whether the right vectors of a finished bidiagonalization of `hankel`
 /// may not span the row space of the matrix, although the bidiagonalization
 /// took all the steps the matrix allows: as many as it has rows or columns.
@@ -1221,27 +1206,6 @@ mod tests {
         a_long_starting_vector_is_scaled_to_norm_one::<Complex<f32>>();
         a_long_starting_vector_is_scaled_to_norm_one::<f64>();
         a_long_starting_vector_is_scaled_to_norm_one::<Complex<f64>>();
-    }
-
-    /// A sum whose values overflow on the grid has the residual infinity. So
-    /// has one whose quotient by the largest sample overflows, which the
-    /// scaled samples of a fit do not lead to.
-    fn a_residual_that_is_not_finite_is_infinite<T: TestScalar>() {
-        let samples = [T::from_parts(0.0, 0.0), T::from_parts(-0.5, 0.0)];
-        let largest = Real::<T>::max_value();
-
-        assert_eq!(relative_residual(None, &samples), f64::INFINITY);
-        assert_eq!(relative_residual(Some(largest), &samples), f64::INFINITY);
-        let residual = T::real_from_f64(0.125);
-        assert_eq!(relative_residual(Some(residual), &samples), 0.25);
-    }
-
-    #[test]
-    fn a_residual_that_is_not_finite_is_infinite_in_all_scalars() {
-        a_residual_that_is_not_finite_is_infinite::<f32>();
-        a_residual_that_is_not_finite_is_infinite::<Complex<f32>>();
-        a_residual_that_is_not_finite_is_infinite::<f64>();
-        a_residual_that_is_not_finite_is_infinite::<Complex<f64>>();
     }
 
     /// The generator is SplitMix64: the first outputs for the seed 0 are

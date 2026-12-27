@@ -32,9 +32,6 @@
 //!
 //! For complex samples the coordinates are the weights $w_k$ themselves.
 
-// The module is not used before the solver is added (issue #131).
-#![cfg_attr(not(test), allow(dead_code))]
-
 use faer::linalg::svd::{self, ComputeSvdVectors};
 use faer::traits::ComplexField;
 use faer::{MatMut, MatRef, Par};

@@ -1,0 +1,603 @@
+//! The ESPIRA methods: a fit of samples on a uniform grid by an exponential
+//! sum, through a rational approximation of their DFT (ADRs 0011 and 0012).
+
+use std::fmt;
+
+use num_complex::Complex;
+use num_traits::{NumCast, One};
+
+use crate::error::Error;
+use crate::espira_roots::EspiraRoots;
+use crate::exponential_sum::ExponentialSum;
+use crate::prony::{
+    self, ComplexOf, Grid, check_finite, check_parameters, is_negative_real,
+    power_of_two_of_the_largest, relative_residual, replace_zero_roots,
+    retain_representable_growth, to_complex,
+};
+use crate::scalar::{Real, Scalar};
+use crate::storage::Storage;
+use crate::support_points::{BREAKDOWN, SupportPoints};
+use crate::weights_solve::WeightsWorkspace;
+
+/// How an [`Espira`] obtains the Prony roots from the support points.
+///
+/// Both variants select the same support points, and solve for the weights of
+/// the sum in the same way. The measurements favor neither throughout, so
+/// there is no default.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum EspiraVariant {
+    /// ESPIRA-I: the roots are the poles of the approximant.
+    ///
+    /// In double precision the residual mostly stays small with more terms
+    /// than the samples need. In noise the roots are a little less accurate
+    /// than those of the other variant.
+    I,
+    /// ESPIRA-II: the roots are the eigenvalues of a matrix pencil, formed by
+    /// the Loewner matrices of the DFT for the support points.
+    ///
+    /// The rank of the pencil is cut at the rounding errors, one below the
+    /// number of support points, and at the maximum number of terms. In noise
+    /// the roots are as accurate as those of [`Esprit`](crate::Esprit) and
+    /// [`FastEsprit`](crate::FastEsprit). The residual can grow with more
+    /// terms than the samples need, and a fit takes a little longer than with
+    /// the other variant.
+    II,
+}
+
+/// What the last fit of an [`Espira`] did; see [`Espira::last_fit`].
+///
+/// The empty sum that a fit returns without a selection, for samples that are
+/// all zero and with `eps >= 1`, has no support point and is not capped. Its
+/// approximant error and its residual are equal: 0 for samples that are all
+/// zero, and 1 for others.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct EspiraFitInfo {
+    /// The number of support points: the DFT frequencies the greedy selection
+    /// has chosen. At most `max_terms + 1`, or `max_terms + 2` for real
+    /// samples, whose support points come in pairs.
+    pub support_points: usize,
+    /// The approximant error, which `eps` bounds: the largest modulus of the
+    /// difference between the DFT values of the samples and the approximant,
+    /// relative to the largest modulus of a DFT value. For real samples it is
+    /// that of the approximant taken in the last step, of the two computed.
+    ///
+    /// It is infinite when the approximant has a pole at a DFT frequency that
+    /// is no support point, which only a selection that is
+    /// [`capped`](Self::capped) can end with.
+    pub approximant_error: f64,
+    /// `true` when the selection ended without reaching the accuracy `eps`,
+    /// after `eps` was raised to 100 times the machine epsilon: the maximum
+    /// number of terms left no room for another support point.
+    ///
+    /// With `n_samples = 2 max_terms + 2` real samples a selection can reach
+    /// `eps` for any samples, also for noise. The [`residual`](Self::residual)
+    /// then tells a fit from a miss, and this field does not.
+    pub capped: bool,
+    /// The number of negative real Prony roots of real samples in the sum
+    /// returned, each split into two terms with conjugate exponents. Zero for
+    /// a complex scalar.
+    ///
+    /// The maximum number of terms bounds the Prony roots, and a split root
+    /// counts once: the sum has at most `max_terms + split_roots` terms. The
+    /// two terms of a split root oscillate between the points of the grid.
+    pub split_roots: usize,
+    /// The residual of the sum returned: the largest modulus of the
+    /// difference between the samples and the sum on the grid, relative to
+    /// the largest modulus of a sample.
+    ///
+    /// - It is 0 for samples that are all zero.
+    /// - It is 1 for the empty sum of samples that are not, as with
+    ///   `eps >= 1`, or when every Prony root was dropped.
+    /// - It is `f64::INFINITY` when it is not finite: the exponents and
+    ///   weights of the sum are finite, and its values overflow on the grid.
+    ///
+    /// The solver does not act on it: a fit that misses the samples is an
+    /// `Ok`. It is computed in the scalar of the fit, as
+    /// [`FitInfo::residual`](crate::FitInfo::residual), and carries rounding
+    /// errors itself.
+    pub residual: f64,
+}
+
+/// The ESPIRA methods for a fixed number of samples: a reference, next to the
+/// recommended solver [`FastEsprit`](crate::FastEsprit).
+///
+/// The solver fits samples $f_k = f(x_0 + k \\, \delta)$, $k = 0, \dots, N - 1$,
+/// by an exponential sum
+///
+/// $$ f(x) \approx \sum_{j=1}^{M} w_j \\, e^{-a_j x} $$
+///
+/// with at most `max_terms` Prony roots $z_j = e^{-a_j \delta}$. For samples
+/// that are such a sum the DFT values
+/// $F_k = \sum_l f_l \\, e^{-2 \pi i k l / N}$ are the values of a rational
+/// function with the poles $z_j$ at the roots of unity. The method therefore
+/// approximates the DFT by a rational function, the approximant, with the
+/// greedy algorithm AAA: it takes the DFT value of the samples at the support
+/// points, and the next support point is the DFT frequency where it is off
+/// the most, until it is within `eps` everywhere. The [`EspiraVariant`] says
+/// how the Prony roots follow from the support points. The weights are the
+/// least-squares solution of the Vandermonde system in the roots.
+///
+/// # When to use it
+///
+/// Use [`FastEsprit`](crate::FastEsprit), unless the ESPIRA method itself is
+/// wanted: to compare with the literature, with another solver, or with a
+/// faster version of the method. In measurements on prototypes `FastEsprit`
+/// was several times faster and needed as many terms or fewer for almost all
+/// functions, and in noise neither variant was more accurate. A fit by
+/// `Espira` costs $O(N M^3)$ operations for $M$ terms: a new singular value
+/// decomposition for every support point.
+///
+/// # The accuracy `eps`
+///
+/// `eps` bounds the approximant error, relative to the largest DFT value
+/// ([`EspiraFitInfo::approximant_error`]). It is **not a bound on the
+/// residual** of the fit, for which look at [`EspiraFitInfo::residual`]. The
+/// residual was measured for nine functions, among them $\sin(x) / x$,
+/// $1/(1+t)$, a Bessel function and several Gaussians, on arm64:
+///
+/// - In double precision, with `eps` from `1e-4` to `1e-10`, it was up to 30
+///   times `eps` with ESPIRA-I. With ESPIRA-II it was up to 26 times `eps` for
+///   seven of the functions, up to 63 times for $e^{-x^2/2}$, and up to 1500
+///   times for $e^{-x^2/2} \cos(1.3 x)$.
+/// - In single precision, with `eps` from `1e-2` to `1e-4`, it was up to 22
+///   times `eps` with ESPIRA-I and up to 17 times with ESPIRA-II for eight of
+///   the functions. The ninth, a Dirichlet kernel with 101 modes, was
+///   missed.
+///
+/// An `eps` below 100 times the machine epsilon of the scalar, `2.2e-14` in
+/// double and `1.2e-5` in single precision, is raised to that.
+///
+/// For samples with noise choose `eps` clearly above the noise, ten times for
+/// example, or a small `max_terms`. With an `eps` below the noise the
+/// selection runs to the maximum number of terms or close to it, and the fit
+/// has surplus roots, which belong to no term of the samples. The solver does
+/// not look for them.
+///
+/// # The terms of a fit
+///
+/// Every Prony root gives one term, except that each negative real root of
+/// real samples is split into two terms with conjugate exponents and half the
+/// weight, so that the sum is real on the grid: a sum has at most
+/// `2 max_terms` terms.
+///
+/// A root is kept unless its growth over the samples, $|z|^{N-1}$, exceeds
+/// `1 / MIN_POSITIVE` of the scalar, `8.5e37` in single and `4.5e307` in
+/// double precision; such a root is dropped without an error. Surplus roots
+/// can grow strongly over the samples. The sum therefore serves on the grid
+/// only: beyond it, and between its points, it can be far from the function.
+///
+/// For **real samples** (`f32` and `f64`) the exponents are real or in exact
+/// conjugate pairs, and the weights of a pair are conjugate up to rounding
+/// errors. The type of the scalar decides, and not the values: samples of a
+/// complex type whose imaginary parts are zero have no such symmetry.
+/// The support points of real samples are chosen in pairs. With an odd number
+/// of real roots in noisy samples this has a price: the roots can be about
+/// one order less accurate than with support points chosen one at a time. The
+/// two variants can differ by one term for real samples, as ESPIRA-II bounds
+/// the number of roots by that of the support points and not by that of the
+/// poles.
+///
+/// A fit does not depend on the size of the samples: they are multiplied by a
+/// power of two that brings the largest to the size one, and the weights by
+/// the inverse power. Both products are exact unless a number is subnormal or
+/// overflows.
+///
+/// # Accuracy in single precision
+///
+/// No accuracy is promised for a fit in `f32` or `Complex<f32>`; look at
+/// [`EspiraFitInfo::residual`]. Convert the samples to `f64` where the accuracy
+/// counts.
+///
+/// # Differences from the paper
+///
+/// - **Two degrees of the approximant.** The support points of real samples
+///   come in pairs, and an approximant with an even number of them has an odd
+///   number of poles, at least one of them real, whether the samples have a real
+///   root or not. In every step the solver therefore computes a second
+///   approximant, whose weights add up to zero and which has one pole less.
+///   It takes the one with the smaller error, and the second one whenever
+///   that is within `eps`.
+/// - **Weights.** Both variants solve the Vandermonde system in the time
+///   domain, with scaled columns, and not the Cauchy system of the paper in
+///   the DFT of the samples. The Cauchy system does not cover roots with
+///   $z^N = 1$ and loses accuracy near them. The better condition the paper
+///   finds for it is one over the Vandermonde matrix without the scaling.
+/// - **Roots with $z^N = 1$** are treated like all others. The paper finds
+///   them by index sets with thresholds; here such a root is a support point
+///   whose weight in the approximant vanishes, and so a pole already.
+/// - **A misprint.** Step 4 of Algorithm 6 of the paper (ESPIRA-II) is
+///   misprinted. With the singular value decomposition
+///   $U \Sigma W$ of the Loewner matrices $[L(0), L(1)]$ for $m$ support points
+///   the roots are the eigenvalues of
+///   $(W_{1:M,\\,1:m}^T)^{+} \\, W_{1:M,\\,m+1:2m}^T$, with plain transposes.
+///
+/// # Reference
+///
+/// N. Derevianko, G. Plonka and M. Petz, "From ESPRIT to ESPIRA: estimation
+/// of signal parameters by iterative rational approximation", IMA J. Numer.
+/// Anal. **43** (2023) 789-827,
+/// [arXiv:2106.15140](https://arxiv.org/abs/2106.15140).
+///
+/// Y. Nakatsukasa, O. Sète and L. N. Trefethen, "The AAA algorithm for
+/// rational approximation", SIAM J. Sci. Comput. **40** (2018) A1494-A1522.
+///
+/// # Example
+///
+/// ```
+/// use mxpfit::{Espira, EspiraVariant, Grid};
+///
+/// // 64 samples of 2 exp(-x) + exp(-3 x) on the grid x_k = 0.1 k.
+/// let samples: Vec<f64> = (0..64)
+///     .map(|k| {
+///         let x = 0.1 * k as f64;
+///         2.0 * (-x).exp() + (-3.0 * x).exp()
+///     })
+///     .collect();
+///
+/// let mut solver = Espira::new(64, 8, EspiraVariant::I)?;
+/// let grid = Grid { x0: 0.0, delta: 0.1 };
+/// let sum = solver.fit(&samples, grid, 1e-10)?;
+///
+/// assert_eq!(sum.as_ref().len(), 2);
+/// assert!(solver.last_fit().unwrap().residual < 1e-9);
+/// # Ok::<(), mxpfit::Error>(())
+/// ```
+pub struct Espira<T: Scalar> {
+    n_samples: usize,
+    max_terms: usize,
+    variant: EspiraVariant,
+    support: SupportPoints<T>,
+    kernel: EspiraRoots<T>,
+    /// The samples of the fit times a power of two, the largest of size one.
+    scaled_samples: Vec<T>,
+    /// The scaled samples in the complex type.
+    complex_samples: Vec<ComplexOf<T>>,
+    /// The Prony roots of the fit.
+    roots: Vec<ComplexOf<T>>,
+    weights: WeightsWorkspace<ComplexOf<T>>,
+    last_fit: Option<EspiraFitInfo>,
+}
+
+impl<T: Scalar> fmt::Debug for Espira<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Espira")
+            .field("n_samples", &self.n_samples)
+            .field("max_terms", &self.max_terms)
+            .field("variant", &self.variant)
+            .field("last_fit", &self.last_fit)
+            .finish_non_exhaustive()
+    }
+}
+
+impl<T: Scalar> Espira<T> {
+    /// Creates the solver for `n_samples` samples and at most `max_terms`
+    /// Prony roots in a fit, each of which gives one term, or two when it is
+    /// split.
+    ///
+    /// The condition on `max_terms` is the same for the four scalars. The
+    /// solver plans the FFT here; the other work buffers grow to the size the
+    /// fits need and are kept.
+    ///
+    /// # Errors
+    ///
+    /// - [`Error::InvalidMaxTerms`] unless `1 <= max_terms` and
+    ///   `2 max_terms + 2 <= n_samples`;
+    /// - [`Error::StorageTooLarge`] when an upper estimate of the storage of
+    ///   the solver, for the largest fit of `max_terms` terms, exceeds
+    ///   `isize::MAX` bytes. The bound is on the address space: without the
+    ///   memory for a storage within it, this function or a fit aborts the
+    ///   process, see [Memory](crate#memory).
+    pub fn new(n_samples: usize, max_terms: usize, variant: EspiraVariant) -> Result<Self, Error> {
+        // `2 max_terms + 2 <= n_samples`, which overflows as it stands.
+        if max_terms < 1 || n_samples < 4 || max_terms > (n_samples - 2) / 2 {
+            return Err(Error::InvalidMaxTerms {
+                n_samples,
+                max_terms,
+            });
+        }
+        Self::storage(n_samples, max_terms, variant).check()?;
+        Ok(Self {
+            n_samples,
+            max_terms,
+            variant,
+            support: SupportPoints::new(n_samples, max_terms),
+            kernel: EspiraRoots::new(),
+            scaled_samples: Vec::with_capacity(n_samples),
+            complex_samples: Vec::new(),
+            roots: Vec::new(),
+            weights: WeightsWorkspace::new(),
+            last_fit: None,
+        })
+    }
+
+    /// The large buffers of a solver in a fit with the most support points,
+    /// unless `max_terms` violates the condition of [`new`](Self::new).
+    fn storage(n_samples: usize, max_terms: usize, variant: EspiraVariant) -> Storage {
+        // The largest number of support points. It does not overflow, as
+        // `2 max_terms + 2 <= n_samples`.
+        let points = max_terms + if T::IS_REAL { 2 } else { 1 };
+        let storage = prony::fit_storage::<T>(n_samples, max_terms)
+            // The scaled samples and the input of the FFT.
+            .vectors::<T>(2, n_samples)
+            // The DFT, as it comes from the FFT and in the type of the crate,
+            // and the values the approximant takes.
+            .vectors::<ComplexOf<T>>(3, n_samples)
+            // The FFT of any length: the scratch buffer, and the twiddle
+            // factors of two plans.
+            .vectors::<ComplexOf<T>>(8 + 2 * 10, n_samples)
+            // The roots of unity.
+            .vectors::<Complex<f64>>(1, n_samples)
+            // The DFT frequencies that are no support points, and the
+            // differences between the DFT and three approximants.
+            .vectors::<usize>(1, n_samples)
+            .vectors::<Real<T>>(3, n_samples)
+            // The matrix of the unit roots and that of the eigenvalue solve.
+            .matrices::<T>(2, points, points);
+        let storage = Self::decomposition(storage, n_samples, points);
+        match variant {
+            EspiraVariant::I => storage,
+            // Both Loewner matrices, then the upper half of their singular
+            // vectors.
+            EspiraVariant::II => Self::decomposition(
+                Self::decomposition(storage, n_samples, points.saturating_mul(2)),
+                points,
+                points,
+            )
+            .matrices::<T>(1, points, points),
+        }
+    }
+
+    /// Adds a matrix with at most `rows` rows, its right singular vectors and
+    /// the buffers of its singular value decomposition, counted as in
+    /// `Esprit::storage`. The matrix grows with the support points: its
+    /// buffer can have twice the size needed, and the one it replaces is held
+    /// until the entries are moved.
+    fn decomposition(storage: Storage, rows: usize, cols: usize) -> Storage {
+        storage
+            .matrices::<T>(4, rows, cols)
+            .matrices::<T>(2, cols, cols)
+            .matrices::<Real<T>>(if T::IS_REAL { 3 } else { 4 }, cols, cols)
+    }
+
+    /// The number of samples the solver fits.
+    pub fn n_samples(&self) -> usize {
+        self.n_samples
+    }
+
+    /// Fits `samples`, taken on `grid`, by an exponential sum whose
+    /// approximant error is at most `eps`.
+    ///
+    /// `eps` is relative to the size of the samples and does not bound the
+    /// residual of the fit (see [`Espira`]). With `eps >= 1` the fit is the
+    /// empty sum, as it is for samples that are all zero. A selection that
+    /// the maximum number of terms ends before it reaches `eps` gives the fit
+    /// it has, as an `Ok` ([`EspiraFitInfo::capped`]).
+    ///
+    /// The exponents and weights of the sum are complex also for real
+    /// samples; the terms then come in conjugate pairs or are real. A negative
+    /// real Prony root of real samples gives two terms, so the sum can have
+    /// more terms than the maximum, up to twice as many.
+    ///
+    /// # Errors
+    ///
+    /// - [`Error::LengthMismatch`] when `samples` does not have the length
+    ///   the solver was created for;
+    /// - [`Error::InvalidParameter`] when `eps` or `grid.delta` is not
+    ///   positive and finite, or `grid.x0` is not finite;
+    /// - [`Error::NonFinite`] when a sample is NaN or infinite, with the
+    ///   index of the first;
+    /// - [`Error::NoConvergence`] when a singular value decomposition or the
+    ///   eigenvalue solve does not converge: at the stage
+    ///   [`Stage::PronyRoots`](crate::Stage::PronyRoots) in the selection of
+    ///   the support points or for the Prony roots, at the stage
+    ///   [`Stage::Weights`](crate::Stage::Weights) for the weights. This is
+    ///   not expected for finite samples, and not guaranteed against, the
+    ///   decompositions being iterative;
+    /// - [`Error::NumericalBreakdown`] when the computation leaves the finite
+    ///   numbers, so that there is no sum to return. The known cause is a
+    ///   weight, at the stage [`Stage::Weights`](crate::Stage::Weights), that
+    ///   leaves the range of the scalar as it is scaled back to the size of
+    ///   the samples or shifted by `grid.x0`. Use smaller samples, an origin
+    ///   of $x$ close to the grid, so that `grid.x0` is small, or `f64`.
+    ///
+    /// A fit of finite samples is never an error because it is poor: a sum
+    /// that misses the samples is an `Ok`, and [`EspiraFitInfo::residual`]
+    /// tells.
+    ///
+    /// The solver stays usable after an error.
+    pub fn fit(
+        &mut self,
+        samples: &[T],
+        grid: Grid<Real<T>>,
+        eps: Real<T>,
+    ) -> Result<ExponentialSum<Complex<Real<T>>>, Error> {
+        self.last_fit = None;
+        check_parameters(self.n_samples, samples.len(), grid, eps)?;
+        check_finite(samples)?;
+        self.fit_with_checked_parameters(samples, grid, eps)
+    }
+
+    /// [`fit`](Self::fit) without the check of the samples for values that
+    /// are NaN or infinite.
+    ///
+    /// The length of `samples`, `eps` and `grid` are checked as in `fit`.
+    /// With a sample that is not finite the call neither panics nor fails to
+    /// return; it ends with [`Error::NumericalBreakdown`], and does not say
+    /// which sample it was. A sum that is returned has finite exponents and
+    /// weights. The samples are read once all the same, for their size.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`fit`](Self::fit), except [`Error::NonFinite`].
+    pub fn fit_unchecked(
+        &mut self,
+        samples: &[T],
+        grid: Grid<Real<T>>,
+        eps: Real<T>,
+    ) -> Result<ExponentialSum<Complex<Real<T>>>, Error> {
+        self.last_fit = None;
+        check_parameters(self.n_samples, samples.len(), grid, eps)?;
+        self.fit_with_checked_parameters(samples, grid, eps)
+    }
+
+    /// What the last call of [`fit`](Self::fit) or
+    /// [`fit_unchecked`](Self::fit_unchecked) did; `None` before the first
+    /// call and after a call that failed.
+    pub fn last_fit(&self) -> Option<&EspiraFitInfo> {
+        self.last_fit.as_ref()
+    }
+
+    /// The fit proper. The length of the samples, `eps` and the grid have
+    /// been checked; the samples have been scanned for values that are not
+    /// finite by `fit` only, not by `fit_unchecked`.
+    fn fit_with_checked_parameters(
+        &mut self,
+        samples: &[T],
+        grid: Grid<Real<T>>,
+        eps: Real<T>,
+    ) -> Result<ExponentialSum<Complex<Real<T>>>, Error> {
+        // The samples are scaled by a power of two, so that the largest has
+        // the size one, and the weights are scaled back at the end. The
+        // scaling is exact unless a sample is subnormal.
+        let Some(power) = power_of_two_of_the_largest(samples) else {
+            // Samples that are not finite, in `fit_unchecked`.
+            return Err(BREAKDOWN);
+        };
+        let all_zero = samples.iter().all(|&x| x == T::zero_impl());
+        if all_zero || eps >= Real::<T>::one() {
+            // The zero function is within `eps` of the samples, and the
+            // approximant without a support point within `eps` of the DFT.
+            let error = if all_zero { 0.0 } else { 1.0 };
+            self.last_fit = Some(EspiraFitInfo {
+                support_points: 0,
+                approximant_error: error,
+                capped: false,
+                split_roots: 0,
+                residual: error,
+            });
+            return Ok(prony::empty_sum::<T>());
+        }
+        self.scaled_samples.clear();
+        self.scaled_samples
+            .extend(samples.iter().map(|x| x.scalbn(-power)));
+
+        //
+        // The support points, and the Prony roots from them.
+        //
+        let selection = self.support.select(&self.scaled_samples, eps)?;
+        let roots = match self.variant {
+            EspiraVariant::I => self.kernel.poles_of_the_approximant(&self.support)?,
+            EspiraVariant::II => self.kernel.roots_of_the_loewner_pencil(&self.support)?,
+        };
+        self.roots.clear();
+        self.roots.extend_from_slice(roots);
+        // The kernels return the roots as they are computed: one can be zero
+        // or infinite. None is NaN.
+        replace_zero_roots::<T>(&mut self.roots);
+        retain_representable_growth::<T>(&mut self.roots, samples.len());
+        debug_assert!(self.roots.len() <= self.max_terms);
+
+        //
+        // The weights: the least-squares solution of the Vandermonde system,
+        // always by the dense solve.
+        //
+        self.complex_samples.clear();
+        self.complex_samples
+            .extend(self.scaled_samples.iter().map(|&x| to_complex(x)));
+        self.weights
+            .dense_solve(&self.roots, &self.complex_samples)?;
+        let largest_residual = self
+            .weights
+            .largest_residual(&self.roots, &self.complex_samples);
+
+        // The weights are scaled back to the samples as they were given, and
+        // every negative real root of real samples is split.
+        let sum = prony::exponential_sum::<T>(
+            &self.roots,
+            self.weights.weights(),
+            power,
+            grid,
+            T::IS_REAL,
+        )?;
+        let split_roots = if T::IS_REAL {
+            let negative = |&&z: &&ComplexOf<T>| is_negative_real::<T>(z);
+            self.roots.iter().filter(negative).count()
+        } else {
+            0
+        };
+        self.last_fit = Some(EspiraFitInfo {
+            support_points: self.support.points().len(),
+            approximant_error: <f64 as NumCast>::from(selection.approximant_error)
+                .expect("a real scalar converts to `f64`"),
+            capped: selection.capped,
+            split_roots,
+            residual: relative_residual(largest_residual, &self.scaled_samples),
+        });
+        Ok(sum)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use faer::Par;
+    use faer::linalg::svd::{self, ComputeSvdVectors};
+
+    use super::*;
+    use crate::allocations;
+    use crate::sorted_svd::svd_params_without_qr;
+
+    /// A fit of one term holds less than 150 numbers for each sample; with
+    /// that many, the storage would fill the largest allocation.
+    fn dimensions_below_the_bound_are_accepted<T: Scalar>() {
+        let n_samples = isize::MAX as usize / (150 * size_of::<T>());
+        for variant in [EspiraVariant::I, EspiraVariant::II] {
+            let allocations = allocations::count(|| {
+                let storage = Espira::<T>::storage(n_samples, 1, variant);
+                assert_eq!(storage.check(), Ok(()));
+            });
+
+            assert_eq!(allocations, 0);
+        }
+    }
+
+    #[test]
+    fn dimensions_below_the_bound_are_accepted_in_all_scalars() {
+        dimensions_below_the_bound_are_accepted::<f32>();
+        dimensions_below_the_bound_are_accepted::<Complex<f32>>();
+        dimensions_below_the_bound_are_accepted::<f64>();
+        dimensions_below_the_bound_are_accepted::<Complex<f64>>();
+    }
+
+    /// The buffers counted are not below the largest Loewner matrix, its
+    /// right singular vectors and the scratch space faer asks for, for the
+    /// selection and, with twice the columns, for ESPIRA-II.
+    fn the_storage_is_not_below_what_the_decompositions_need<T: Scalar>() {
+        for (n_samples, max_terms) in [(1000, 1), (1000, 100), (1000, 499), (100_000, 50)] {
+            let points = max_terms + if T::IS_REAL { 2 } else { 1 };
+            let rows = n_samples - points;
+            let needed = |cols: usize, vectors| {
+                let (no, params) = (ComputeSvdVectors::No, svd_params_without_qr::<T>());
+                let scratch = svd::svd_scratch::<T>(rows, cols, no, vectors, Par::Seq, params);
+                (rows * cols + cols * cols) * size_of::<T>() + scratch.size_bytes()
+            };
+            let selection = needed(points, ComputeSvdVectors::Full);
+            let pencil = needed(2 * points, ComputeSvdVectors::Thin);
+            let counted = |variant| {
+                let storage = Espira::<T>::storage(n_samples, max_terms, variant);
+                storage.bytes().unwrap()
+            };
+
+            assert!(counted(EspiraVariant::I) >= selection);
+            assert!(counted(EspiraVariant::II) >= selection + pencil);
+        }
+    }
+
+    #[test]
+    fn the_storage_is_not_below_what_the_decompositions_need_in_all_scalars() {
+        the_storage_is_not_below_what_the_decompositions_need::<f32>();
+        the_storage_is_not_below_what_the_decompositions_need::<Complex<f32>>();
+        the_storage_is_not_below_what_the_decompositions_need::<f64>();
+        the_storage_is_not_below_what_the_decompositions_need::<Complex<f64>>();
+    }
+}

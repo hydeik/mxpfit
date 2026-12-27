@@ -346,7 +346,7 @@ fn retain_keeps_the_terms_the_predicate_accepts<T: Literal>() {
 
 #[test]
 fn errors_describe_themselves() {
-    let cases: [(Error, &str); 11] = [
+    let cases: [(Error, &str); 12] = [
         (
             Error::StorageTooLarge,
             "the storage of the computation has more bytes than an allocation can have",
@@ -372,6 +372,14 @@ fn errors_describe_themselves() {
             },
             "invalid dimensions (n_samples = 10, window_len = 5, max_terms = 7): \
              1 <= max_terms <= min(window_len, n_samples - window_len + 1) is required",
+        ),
+        (
+            Error::InvalidMaxTerms {
+                n_samples: 10,
+                max_terms: 5,
+            },
+            "invalid maximum number of terms (n_samples = 10, max_terms = 5): \
+             1 <= max_terms and 2 max_terms + 2 <= n_samples are required",
         ),
         (
             Error::LengthMismatch {

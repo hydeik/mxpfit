@@ -12,7 +12,10 @@ use std::sync::OnceLock;
 
 use faer::linalg::matmul::matmul;
 use faer::{Accum, Mat, Par};
-use mxpfit::{BalancedTruncation, Complex, Error, Esprit, ExponentialSum, FastEsprit, Grid, Real};
+use mxpfit::{
+    BalancedTruncation, Complex, Error, Espira, EspiraVariant, Esprit, ExponentialSum, FastEsprit,
+    Grid, Real,
+};
 
 #[macro_use]
 mod common;
@@ -22,6 +25,8 @@ for_all_scalars!(
     fast_esprit_leaves_the_upper_parts_clear,
     esprit_leaves_the_upper_parts_clear,
     esprit_leaves_the_upper_parts_clear_after_a_failed_decomposition,
+    espira_leaves_the_upper_parts_clear,
+    espira_leaves_the_upper_parts_clear_after_an_error,
     balanced_truncation_leaves_the_upper_parts_clear,
 );
 
@@ -227,6 +232,40 @@ fn esprit_leaves_the_upper_parts_clear_after_a_failed_decomposition<T: Literal>(
     let fit = assert_clear_after(|| solver.fit_unchecked(&samples, grid::<T>(), eps::<T>()));
 
     assert!(matches!(fit, Err(Error::NumericalBreakdown { .. })));
+}
+
+fn espira_leaves_the_upper_parts_clear<T: Literal>() {
+    if !state_is_reported() {
+        return;
+    }
+    let samples = samples::<T>();
+    for variant in [EspiraVariant::I, EspiraVariant::II] {
+        let mut solver = Espira::<T>::new(N, 20, variant).unwrap();
+
+        let fit = assert_clear_after(|| solver.fit(&samples, grid::<T>(), eps::<T>()));
+
+        assert!(fit.is_ok());
+    }
+}
+
+/// The weights overflow for a grid far to the right: the error comes after
+/// every decomposition of the fit.
+fn espira_leaves_the_upper_parts_clear_after_an_error<T: Literal>() {
+    if !state_is_reported() {
+        return;
+    }
+    let samples = samples::<T>();
+    let far_right = Grid {
+        x0: T::real_of(1.0e30),
+        ..grid::<T>()
+    };
+    for variant in [EspiraVariant::I, EspiraVariant::II] {
+        let mut solver = Espira::<T>::new(N, 20, variant).unwrap();
+
+        let fit = assert_clear_after(|| solver.fit(&samples, far_right, eps::<T>()));
+
+        assert!(matches!(fit, Err(Error::NumericalBreakdown { .. })));
+    }
 }
 
 fn balanced_truncation_leaves_the_upper_parts_clear<T: Literal>() {
