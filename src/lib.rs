@@ -394,11 +394,12 @@
 //!   `truncate_unchecked`.
 //! - The solver [`Espira`] is new; the C++ version has no ESPIRA.
 //! - What a call did is reported by [`FastEsprit::last_fit`]
-//!   ([`FastEspritFitInfo`]), [`Esprit::last_fit`] ([`EspritFitInfo`]) and
-//!   [`BalancedTruncation::last_truncation`] ([`TruncationInfo`]).
-//!   [`FastEspritFitInfo::residual`] and [`EspritFitInfo::residual`] are the
-//!   residual of the sum returned, relative to the largest sample, for every
-//!   fit; the C++ version did not compute it (ADR 0010).
+//!   ([`FastEspritFitInfo`]), [`Esprit::last_fit`] ([`EspritFitInfo`]),
+//!   [`Espira::last_fit`] ([`EspiraFitInfo`]) and
+//!   [`BalancedTruncation::last_truncation`] ([`TruncationInfo`]). The field
+//!   `residual` of the first three is the residual of the sum returned,
+//!   relative to the largest sample, for every fit; the C++ version did not
+//!   compute it (ADR 0010).
 //! - `ExponentialSum` and its view `ExponentialSumWrapper` are
 //!   [`ExponentialSum`] and [`ExponentialSumRef`]. A sum holds finite
 //!   exponents and weights of one scalar type and equal number; the
