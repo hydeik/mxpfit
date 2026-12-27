@@ -2,39 +2,25 @@
 //! exponential sum, through the partial Lanczos bidiagonalization of their
 //! Hankel matrix.
 //!
-//! Port of `fast_esprit.hpp`.
+//! Port of `fast_esprit.hpp`, together with the
+//! [signal subspace](crate::signal_subspace) and the
+//! [root fit](crate::root_fit), which hold the steps before and after the
+//! Prony roots.
 
 use std::fmt;
 
-use faer::dyn_stack::MemStack;
-use faer::linalg::matmul::matmul;
-use faer::linalg::svd::{self, ComputeSvdVectors};
-use faer::matrix_free::{BiLinOp, LinOp};
-use faer::reborrow::ReborrowMut;
-use faer::{Accum, ColMut, ColRef, MatMut, MatRef, Par};
 use num_complex::Complex;
-use num_traits::{Float, NumCast, One, Zero};
+use num_traits::One;
 
-use crate::error::{Error, Parameter, Stage};
+use crate::error::{Error, Stage};
 use crate::exponential_sum::ExponentialSum;
-use crate::hankel::HankelOperator;
-use crate::lanczos::PartialLanczosBidiagonalization;
-use crate::pairwise::squared_norm;
 use crate::prony::{Dimensions, Grid, PronyRoots, check_finite, check_parameters};
-use crate::root_fit::{self, RootFit, RootPolicy, restart_accuracy};
+use crate::root_fit::{self, RootFit, RootPolicy};
 use crate::scalar::{Real, Scalar};
-use crate::scratch::{Scratch, refill};
-use crate::sorted_svd::sorted_svd;
+use crate::scratch::Scratch;
+use crate::signal_subspace::SignalSubspace;
 use crate::storage::Storage;
-use crate::vector_state::zero_upper;
 use crate::weights_solve::WeightsPath;
-
-/// The Lanczos bidiagonalization runs for at most this many steps more than
-/// the maximum number of terms (ADR 0003).
-const EXTRA_LANCZOS_STEPS: usize = 5;
-
-/// The seed of the default starting vector of the Lanczos bidiagonalization.
-const START_VECTOR_SEED: u64 = 0x6d78_7066_6974_5f31;
 
 /// How the weights of a fit were obtained.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -293,36 +279,11 @@ pub struct FastEspritFitInfo {
 /// ```
 pub struct FastEsprit<T: Scalar> {
     dimensions: Dimensions,
-    hankel: HankelOperator<T>,
-    lanczos: PartialLanczosBidiagonalization<T>,
-    /// The starting vector of the solver, of norm one.
-    start_vector: Vec<T>,
-    /// The starting vector of a restarted bidiagonalization, in the row
-    /// space of the Hankel matrix of the fit and of norm one; before the
-    /// restart, the work space of the test whether to restart.
-    row_space_start: Vec<T>,
-    /// The sum of the left Lanczos vectors, of norm one: the product of the
-    /// adjoint of the Hankel matrix with it is `row_space_start`.
-    left_start: Vec<T>,
-    truncation: SubspaceTruncation<T>,
+    signal_subspace: SignalSubspace<T>,
     prony_roots: PronyRoots<T>,
     root_fit: RootFit<T>,
     scratch: Scratch,
     last_fit: Option<FastEspritFitInfo>,
-}
-
-/// The storage of the truncation of the Lanczos subspace.
-#[derive(Debug)]
-struct SubspaceTruncation<T: Scalar> {
-    /// The bidiagonal matrix, dense and column-major.
-    bidiagonal: Vec<Real<T>>,
-    singular_values: Vec<Real<T>>,
-    /// Its right singular vectors.
-    v: Vec<Real<T>>,
-    /// The dominant ones in the type of the samples.
-    v_dominant: Vec<T>,
-    /// The basis of the truncated subspace.
-    basis: Vec<T>,
 }
 
 impl<T: Scalar> fmt::Debug for FastEsprit<T> {
@@ -359,27 +320,10 @@ impl<T: Scalar> FastEsprit<T> {
     ///   process, see [Memory](crate#memory).
     pub fn new(n_samples: usize, window_len: usize, max_terms: usize) -> Result<Self, Error> {
         let dimensions = Dimensions::new(n_samples, window_len, max_terms)?;
-        let Dimensions { rows, cols, .. } = dimensions;
-        let zero = T::from_real(Real::<T>::zero());
-        let nsteps = Self::max_steps(&dimensions);
         Self::storage(&dimensions).check()?;
-        let mut start_vector = default_start_vector::<T>(cols);
-        let normalized = normalize(&mut start_vector);
-        debug_assert!(normalized, "the default starting vector is not zero");
         Ok(Self {
             dimensions,
-            hankel: HankelOperator::new(rows, cols, &vec![zero; n_samples]),
-            lanczos: PartialLanczosBidiagonalization::new(rows, cols, nsteps),
-            start_vector,
-            row_space_start: vec![zero; cols],
-            left_start: vec![zero; rows],
-            truncation: SubspaceTruncation {
-                bidiagonal: Vec::new(),
-                singular_values: Vec::new(),
-                v: Vec::new(),
-                v_dominant: Vec::new(),
-                basis: Vec::new(),
-            },
+            signal_subspace: SignalSubspace::new(&dimensions),
             prony_roots: PronyRoots::new(),
             root_fit: RootFit::new(),
             scratch: Scratch::new(),
@@ -387,49 +331,12 @@ impl<T: Scalar> FastEsprit<T> {
         })
     }
 
-    /// The number of steps the Lanczos bidiagonalization is allowed.
-    fn max_steps(dimensions: &Dimensions) -> usize {
-        let Dimensions {
-            rows,
-            cols,
-            max_terms,
-            ..
-        } = *dimensions;
-        rows.min(cols)
-            .min(max_terms.saturating_add(EXTRA_LANCZOS_STEPS))
-    }
-
     /// The large buffers of a solver of these dimensions, in a fit of
     /// `max_terms` terms whose Lanczos subspace is truncated and whose
     /// weights come from the dense solve.
     fn storage(dimensions: &Dimensions) -> Storage {
-        let Dimensions {
-            n_samples,
-            rows,
-            cols,
-            max_terms,
-        } = *dimensions;
-        let nsteps = Self::max_steps(dimensions);
-        root_fit::fit_storage::<T>(n_samples, max_terms)
-            // The zero samples of `new`; two vectors as long as a row of the
-            // Hankel matrix and one as long as a column.
-            .vectors::<T>(1, n_samples)
-            .vectors::<T>(2, cols)
-            .vectors::<T>(1, rows)
-            // The FFTs, whose length is less than twice the number of
-            // samples but for the smallest: the signal, two spectra, the
-            // scratch buffer and the twiddle factors of two plans.
-            .vectors::<T>(2, n_samples)
-            .vectors::<Complex<Real<T>>>(2 * 5, n_samples)
-            // The Lanczos vectors.
-            .matrices::<T>(1, rows, nsteps)
-            .matrices::<T>(1, cols, nsteps)
-            // The truncation of the Lanczos subspace: the bidiagonal matrix,
-            // its singular vectors and four matrices for their computation;
-            // the dominant ones and the basis.
-            .matrices::<Real<T>>(2 + 4, nsteps, nsteps)
-            .matrices::<T>(1, nsteps, max_terms)
-            .matrices::<T>(1, cols, max_terms)
+        root_fit::fit_storage::<T>(dimensions.n_samples, dimensions.max_terms)
+            .and(SignalSubspace::<T>::storage(dimensions))
     }
 
     /// The number of samples the solver fits.
@@ -465,26 +372,13 @@ impl<T: Scalar> FastEsprit<T> {
     /// - [`Error::LengthMismatch`] when the vector has another length;
     /// - [`Error::NonFinite`] when an entry is NaN or infinite, with the
     ///   index of the first;
-    /// - [`Error::InvalidParameter`] with [`Parameter::StartVector`] when
+    /// - [`Error::InvalidParameter`] with
+    ///   [`Parameter::StartVector`](crate::Parameter::StartVector) when
     ///   every entry is zero.
     ///
     /// The starting vector of the solver is unchanged after an error.
     pub fn set_start_vector(&mut self, start_vector: &[T]) -> Result<(), Error> {
-        let expected = self.dimensions.cols;
-        if start_vector.len() != expected {
-            return Err(Error::LengthMismatch {
-                expected,
-                found: start_vector.len(),
-            });
-        }
-        check_finite(start_vector)?;
-        if start_vector.iter().all(|&x| x == T::zero_impl()) {
-            return Err(Error::InvalidParameter(Parameter::StartVector));
-        }
-        self.start_vector.copy_from_slice(start_vector);
-        let normalized = normalize(&mut self.start_vector);
-        debug_assert!(normalized, "a finite nonzero vector can be normalized");
-        Ok(())
+        self.signal_subspace.set_start_vector(start_vector)
     }
 
     /// Fits `samples`, taken on `grid`, by an exponential sum to the
@@ -595,12 +489,6 @@ impl<T: Scalar> FastEsprit<T> {
         grid: Grid<Real<T>>,
         eps: Real<T>,
     ) -> Result<ExponentialSum<Complex<Real<T>>>, Error> {
-        let Dimensions {
-            cols, max_terms, ..
-        } = self.dimensions;
-        let prony_breakdown = Error::NumericalBreakdown {
-            stage: Stage::PronyRoots,
-        };
         let empty = |lanczos_rank: usize| FastEspritFitInfo {
             lanczos_rank,
             capped: false,
@@ -614,7 +502,9 @@ impl<T: Scalar> FastEsprit<T> {
             // finite would break, so they are looked for here: an `Ok` of
             // `fit_unchecked` is a fit of finite samples.
             if !samples.iter().all(|x| x.is_finite()) {
-                return Err(prony_breakdown);
+                return Err(Error::NumericalBreakdown {
+                    stage: Stage::PronyRoots,
+                });
             }
             self.last_fit = Some(empty(0));
             return Ok(root_fit::empty_sum::<T>());
@@ -622,122 +512,24 @@ impl<T: Scalar> FastEsprit<T> {
 
         let scaled_samples = self.root_fit.scale(samples)?;
 
-        //
-        // Partial Lanczos bidiagonalization of the Hankel matrix, H = P B Q^H.
-        //
-        let stack = self.scratch.stack(self.hankel.set_coeffs_scratch());
-        self.hankel.set_coeffs(scaled_samples, stack);
-        let stack = self
-            .scratch
-            .stack(PartialLanczosBidiagonalization::<T>::compute_scratch(
-                &self.hankel,
-            ));
-        self.lanczos
-            .compute(&self.hankel, eps, &self.start_vector, stack);
-        let (alpha, beta) = (self.lanczos.alpha(), self.lanczos.beta());
-        if !alpha.iter().chain(beta).all(|x| Float::is_finite(*x)) {
-            // Samples that are not finite, in `fit_unchecked`.
-            return Err(prony_breakdown);
-        }
-        if alpha[0] == Real::<T>::zero() {
-            // The Hankel matrix maps the starting vector to zero: for the
-            // default vector, the samples are all zero. A vector of the
-            // caller can lie in the null space of the matrix of samples that
-            // are not zero; the fit is the empty sum then as well, as in the
-            // oracle (see `set_start_vector`).
-            self.last_fit = Some(empty(self.lanczos.rank()));
+        let subspace = self.signal_subspace.compute(scaled_samples, eps)?;
+        if subspace.basis.ncols() == 0 {
+            // The samples are all zero, or a starting vector of the caller
+            // hides them (see `set_start_vector`).
+            self.last_fit = Some(empty(subspace.lanczos_rank));
             return Ok(root_fit::empty_sum::<T>());
         }
-
-        //
-        // A bidiagonalization that took as many steps as the Hankel matrix
-        // has rows or columns was stopped by the matrix (it stops one step
-        // short of its limit when it reaches the accuracy). From the vector
-        // `v` of the solver, which has a part outside the row space of the
-        // matrix, the right Lanczos vectors span that space one step after
-        // the number of terms of the samples, a step such a matrix may have
-        // no room for. The bidiagonalization is then restarted from a vector
-        // in the row space, from which the right vectors stay in it and
-        // span it at the number of terms (ADR 0005).
-        //
-        // A bidiagonalization that stopped on a breakdown is not restarted
-        // for it: its right vectors span the row space, and it has taken
-        // fewer steps than the matrix has rows and columns (ADR 0006). The
-        // one stop that has not is that of a left vector in the last step
-        // the matrix allows, which the number of steps does not tell from
-        // a bidiagonalization that ran out of them; the test of ADR 0005
-        // decides as for any other. With more columns than rows the
-        // coefficient of the step that would follow is exactly zero, the
-        // left vector being zero, and there is no restart. With as many
-        // steps as columns the right vectors span every vector, breakdown
-        // or not, and the restart is needed.
-        //
-        if lanczos_spans_too_little(
-            &mut self.lanczos,
-            &self.hankel,
-            eps,
-            &mut self.row_space_start,
-            stack,
-        ) {
-            // `H^H u`, where `u` is the sum of the left Lanczos vectors: a
-            // vector with a part along every direction they found.
-            let p = self.lanczos.p();
-            for (i, u) in self.left_start.iter_mut().enumerate() {
-                *u = (0..p.ncols()).fold(T::zero_impl(), |sum, j| sum + p[(i, j)]);
-            }
-            let restarted = self.left_start.iter().all(|x| x.is_finite())
-                && normalize(&mut self.left_start)
-                && {
-                    self.hankel.adjoint_apply(
-                        ColMut::from_slice_mut(&mut self.row_space_start).as_mat_mut(),
-                        ColRef::from_slice(&self.left_start).as_mat(),
-                        Par::Seq,
-                        stack,
-                    );
-                    self.row_space_start.iter().all(|x| x.is_finite())
-                        && normalize(&mut self.row_space_start)
-                };
-            // A vector that overflowed, or underflowed to zero, leaves the
-            // first bidiagonalization in place.
-            if restarted {
-                self.lanczos.compute(
-                    &self.hankel,
-                    restart_accuracy::<T>(eps),
-                    &self.row_space_start,
-                    stack,
-                );
-            }
-        }
-        let lanczos_rank = self.lanczos.rank();
-        let (alpha, beta) = (self.lanczos.alpha(), self.lanczos.beta());
-        if !alpha.iter().chain(beta).all(|x| Float::is_finite(*x)) {
-            return Err(prony_breakdown);
-        }
-
-        //
-        // The Prony roots, from the basis Q of the Lanczos subspace. If the
-        // Lanczos rank exceeds the maximum number of terms the subspace is
-        // truncated to its dominant directions first: with the SVD of the
-        // bidiagonal matrix, B = U S V^T, the Hankel matrix is
-        // H = (P U) S (Q V)^H, and the first `max_terms` columns of Q V are
-        // its approximate dominant right singular vectors (ADR 0003).
-        //
-        let capped = lanczos_rank > max_terms;
-        let basis = if capped {
-            self.truncation
-                .compute(self.lanczos.q(), alpha, beta, max_terms, &mut self.scratch)?
-        } else {
-            self.lanczos.q()
-        };
-        let roots = self.prony_roots.compute(basis, &mut self.scratch)?;
-        debug_assert!(roots.len() <= max_terms && cols >= roots.len());
+        let roots = self
+            .prony_roots
+            .compute(subspace.basis, &mut self.scratch)?;
+        debug_assert!(roots.len() <= self.dimensions.max_terms);
 
         let fitted = self
             .root_fit
             .fit(roots, grid, RootPolicy::RefitAfterMiss { eps })?;
         self.last_fit = Some(FastEspritFitInfo {
-            lanczos_rank,
-            capped,
+            lanczos_rank: subspace.lanczos_rank,
+            capped: subspace.capped,
             weights_solve: match fitted.weights_path {
                 WeightsPath::ConjugateGradient { iterations } => {
                     WeightsSolve::Iterative { iterations }
@@ -748,79 +540,6 @@ impl<T: Scalar> FastEsprit<T> {
             residual: fitted.residual,
         });
         Ok(fitted.sum)
-    }
-}
-
-impl<T: Scalar> SubspaceTruncation<T> {
-    /// The basis `Q V_M` of the truncated Lanczos subspace: `q` holds the
-    /// right Lanczos vectors, `alpha` and `beta` the bidiagonal matrix, and
-    /// `V_M` its `max_terms` dominant right singular vectors.
-    fn compute(
-        &mut self,
-        q: MatRef<'_, T>,
-        alpha: &[Real<T>],
-        beta: &[Real<T>],
-        max_terms: usize,
-        scratch: &mut Scratch,
-    ) -> Result<MatRef<'_, T>, Error> {
-        let k = alpha.len();
-        let zero = Real::<T>::zero();
-        let par = Par::Seq;
-
-        refill(&mut self.bidiagonal, k * k, zero);
-        for (i, &a) in alpha.iter().enumerate() {
-            self.bidiagonal[i + i * k] = a;
-        }
-        for (i, &b) in beta.iter().enumerate() {
-            self.bidiagonal[i + (i + 1) * k] = b;
-        }
-        refill(&mut self.singular_values, k, zero);
-        refill(&mut self.v, k * k, zero);
-        let (no, full) = (ComputeSvdVectors::No, ComputeSvdVectors::Full);
-        let decomposition = sorted_svd(
-            MatRef::from_column_major_slice(&self.bidiagonal, k, k),
-            &mut self.singular_values,
-            None,
-            Some(MatMut::from_column_major_slice_mut(&mut self.v, k, k)),
-            scratch.stack(svd::svd_scratch::<Real<T>>(
-                k,
-                k,
-                no,
-                full,
-                par,
-                Default::default(),
-            )),
-            Default::default(),
-        );
-        decomposition.map_err(|_| Error::NoConvergence {
-            stage: Stage::PronyRoots,
-        })?;
-
-        self.v_dominant.clear();
-        self.v_dominant
-            .extend(self.v[..k * max_terms].iter().map(|&x| T::from_real(x)));
-        refill(&mut self.basis, q.nrows() * max_terms, T::zero_impl());
-        // Column by column: a product of two matrices goes through a kernel of
-        // faer that allocates its packing buffers, a product with a vector
-        // does not.
-        let v_dominant = MatRef::from_column_major_slice(&self.v_dominant, k, max_terms);
-        let mut basis = MatMut::from_column_major_slice_mut(&mut self.basis, q.nrows(), max_terms);
-        for j in 0..max_terms {
-            matmul(
-                basis.rb_mut().get_mut(.., j..j + 1),
-                Accum::Replace,
-                q,
-                v_dominant.get(.., j..j + 1),
-                T::one_impl(),
-                par,
-            );
-            zero_upper();
-        }
-        Ok(MatRef::from_column_major_slice(
-            &self.basis,
-            q.nrows(),
-            max_terms,
-        ))
     }
 }
 
@@ -852,115 +571,10 @@ pub fn fast_esprit<T: Scalar>(
     FastEsprit::new(samples.len(), window_len, window_len)?.fit(samples, grid, eps)
 }
 
-/// The generator SplitMix64 (Steele, Lea and Flood 2014).
-struct SplitMix64(u64);
-
-impl SplitMix64 {
-    fn next(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut z = self.0;
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        z ^ (z >> 31)
-    }
-
-    /// A number uniform in `[-1, 1)`, from the 24 high bits of one draw, so
-    /// that it is exact in single precision as well.
-    fn uniform<R: Float>(&mut self) -> R {
-        let k = (self.next() >> 40) as f64;
-        <R as NumCast>::from(k / 8_388_608.0 - 1.0).expect("a number in [-1, 1) converts")
-    }
-}
-
-/// The default starting vector, before it is normalized: every component,
-/// the real and the imaginary part of a complex one apart, uniform in
-/// `[-1, 1)`.
-fn default_start_vector<T: Scalar>(len: usize) -> Vec<T> {
-    let mut generator = SplitMix64(START_VECTOR_SEED);
-    (0..len)
-        .map(|_| {
-            let re = generator.uniform();
-            let im = if T::IS_REAL {
-                Real::<T>::zero()
-            } else {
-                generator.uniform()
-            };
-            T::from_re_im(re, im)
-        })
-        .collect()
-}
-
-/// Whether the right vectors of a finished bidiagonalization of `hankel`
-/// may not span the row space of the matrix, although the bidiagonalization
-/// took all the steps the matrix allows: as many as it has rows or columns.
-///
-/// With as many steps as columns the right vectors span every vector, the
-/// row space and a part outside it, and are of no use to the Prony roots.
-/// With as many steps as rows, and more columns, they span the row space
-/// when the step that would follow has a coefficient $\\beta$ within the
-/// accuracy of a restart ([`restart_accuracy`]), by the stopping test of
-/// the bidiagonalization. `work` holds one entry per column.
-///
-/// A stop on a breakdown is not asked for: the number of steps decides, and
-/// a bidiagonalization that stopped has taken fewer than the matrix has rows
-/// and columns unless the breakdown is that of its last left vector.
-fn lanczos_spans_too_little<T: Scalar>(
-    lanczos: &mut PartialLanczosBidiagonalization<T>,
-    hankel: &HankelOperator<T>,
-    eps: Real<T>,
-    work: &mut [T],
-    stack: &mut MemStack,
-) -> bool {
-    let (rows, cols) = (hankel.nrows(), hankel.ncols());
-    if lanczos.rank() < rows.min(cols) {
-        return false;
-    }
-    if rows >= cols {
-        return true;
-    }
-    let next_beta = lanczos.next_beta(hankel, work, stack);
-    let tolerance = restart_accuracy::<T>(eps);
-    let tol2 = tolerance * tolerance;
-    let norm2 = lanczos
-        .alpha()
-        .iter()
-        .chain(lanczos.beta())
-        .fold(next_beta * next_beta, |sum, &x| sum + x * x);
-    // A coefficient that is not finite does not span the row space either.
-    let spans_row_space = next_beta * next_beta <= tol2 * norm2;
-    !spans_row_space
-}
-
-/// Scales the finite vector `v` to norm one; `false`, with `v` unchanged,
-/// when it is zero.
-fn normalize<T: Scalar>(v: &mut [T]) -> bool {
-    let zero = Real::<T>::zero();
-    // Scaled by the largest component first: the sum of squares of a finite
-    // vector can overflow or underflow.
-    let largest = v.iter().fold(zero, |largest, x| {
-        Float::max(
-            largest,
-            Float::max(Float::abs(x.real()), Float::abs(x.imag())),
-        )
-    });
-    if largest == zero {
-        return false;
-    }
-    for x in v.iter_mut() {
-        *x = x.div_real(largest);
-    }
-    let scale = Real::<T>::one() / Float::sqrt(squared_norm(v));
-    for x in v.iter_mut() {
-        *x = x.mul_real(scale);
-    }
-    true
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::allocations;
-    use crate::test_support::{TestScalar, unit_norm_defect};
 
     /// A fit of one term by six Lanczos steps holds less than 50 numbers for
     /// each sample; with that many, the storage would fill the largest
@@ -982,73 +596,5 @@ mod tests {
         dimensions_below_the_bound_are_accepted::<Complex<f32>>();
         dimensions_below_the_bound_are_accepted::<f64>();
         dimensions_below_the_bound_are_accepted::<Complex<f64>>();
-    }
-
-    fn the_default_starting_vector_is_uniform_and_fixed<T: Scalar>() {
-        let n = 4096;
-        let vector = default_start_vector::<T>(n);
-
-        assert_eq!(vector, default_start_vector::<T>(n));
-        // A shorter vector is the head of a longer one.
-        assert_eq!(default_start_vector::<T>(10), vector[..10]);
-        let one = Real::<T>::one();
-        let components: Vec<Real<T>> = if T::IS_REAL {
-            vector.iter().map(|x| x.real()).collect()
-        } else {
-            vector.iter().flat_map(|x| [x.real(), x.imag()]).collect()
-        };
-        assert!(components.iter().all(|&x| -one <= x && x < one));
-        // Mean about 0, mean square about 1/3: within five standard errors.
-        let count = components.len() as f64;
-        let widen = |x: Real<T>| <f64 as NumCast>::from(x).unwrap();
-        let mean = components.iter().map(|&x| widen(x)).sum::<f64>() / count;
-        let mean_square = components.iter().map(|&x| widen(x).powi(2)).sum::<f64>() / count;
-        assert!(mean.abs() < 5.0 * (1.0 / 3.0 / count).sqrt(), "{mean}");
-        assert!(
-            (mean_square - 1.0 / 3.0).abs() < 5.0 * (4.0 / 45.0 / count).sqrt(),
-            "{mean_square}"
-        );
-        if !T::IS_REAL {
-            // The real and the imaginary parts are drawn apart.
-            assert!(vector.iter().all(|x| x.real() != x.imag()));
-        }
-    }
-
-    #[test]
-    fn the_default_starting_vector_is_uniform_and_fixed_in_all_scalars() {
-        the_default_starting_vector_is_uniform_and_fixed::<f32>();
-        the_default_starting_vector_is_uniform_and_fixed::<Complex<f32>>();
-        the_default_starting_vector_is_uniform_and_fixed::<f64>();
-        the_default_starting_vector_is_uniform_and_fixed::<Complex<f64>>();
-    }
-
-    /// A long starting vector, too, has norm one up to a few rounding errors.
-    fn a_long_starting_vector_is_scaled_to_norm_one<T: TestScalar>() {
-        let mut vector = default_start_vector::<T>(1 << 17);
-
-        assert!(normalize(&mut vector));
-
-        let defect = unit_norm_defect(&vector);
-        assert!(defect <= 8.0, "{}: {defect:.1} eps", T::TAG);
-    }
-
-    #[test]
-    fn a_long_starting_vector_is_scaled_to_norm_one_in_all_scalars() {
-        a_long_starting_vector_is_scaled_to_norm_one::<f32>();
-        a_long_starting_vector_is_scaled_to_norm_one::<Complex<f32>>();
-        a_long_starting_vector_is_scaled_to_norm_one::<f64>();
-        a_long_starting_vector_is_scaled_to_norm_one::<Complex<f64>>();
-    }
-
-    /// The generator is SplitMix64: the first outputs for the seed 0 are
-    /// those of `splitmix64.c` by Vigna, the published source of the
-    /// generator.
-    #[test]
-    fn the_generator_is_splitmix64() {
-        let mut generator = SplitMix64(0);
-
-        assert_eq!(generator.next(), 0xe220_a839_7b1d_cdaf);
-        assert_eq!(generator.next(), 0x6e78_9e6a_a1b9_65f4);
-        assert_eq!(generator.next(), 0x06c4_5d18_8009_454f);
     }
 }

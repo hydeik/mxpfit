@@ -543,6 +543,7 @@ mod reflector;
 mod root_fit;
 mod scalar;
 mod scratch;
+mod signal_subspace;
 mod sorted_svd;
 mod storage;
 mod support_points;
