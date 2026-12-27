@@ -59,7 +59,7 @@ pub enum WeightsSolve {
 /// What the last fit of a [`FastEsprit`] did; see [`FastEsprit::last_fit`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
-pub struct FitInfo {
+pub struct FastEspritFitInfo {
     /// The Lanczos rank: the number of steps the partial Lanczos
     /// bidiagonalization of the Hankel matrix took until it reached the
     /// accuracy `eps` or stopped on a breakdown (see the limits of
@@ -138,8 +138,8 @@ pub struct FitInfo {
 /// fit without them misses the samples (see the limits below); each is then
 /// split into two terms with conjugate exponents and half the weight, so
 /// that the sum is real on the grid. A split root adds one term: a sum has
-/// at most `max_terms` terms plus [`FitInfo::split_roots`], and never more
-/// than `2 max_terms`.
+/// at most `max_terms` terms plus [`FastEspritFitInfo::split_roots`], and
+/// never more than `2 max_terms`.
 ///
 /// A fit does not depend on the size of the samples. They are multiplied by
 /// a power of two that brings the largest to the size one, and the weights
@@ -180,13 +180,14 @@ pub struct FitInfo {
 /// root, and so does the fast method with the same samples in a complex
 /// scalar. A miss can remain as well, where the roots put back do not
 /// improve the fit enough; the fit without them is returned then. A fit
-/// does not report the roots that stay discarded, but [`FitInfo::residual`]
-/// shows what the sum misses. The C++ version never puts a root back.
+/// does not report the roots that stay discarded, but
+/// [`FastEspritFitInfo::residual`] shows what the sum misses. The C++ version
+/// never puts a root back.
 ///
 /// The two terms of a split root oscillate between the points of the grid.
 /// They fit the samples on the grid and say nothing about the function
-/// between its points; [`FitInfo::split_roots`] tells whether a sum has
-/// such terms.
+/// between its points; [`FastEspritFitInfo::split_roots`] tells whether a sum
+/// has such terms.
 ///
 /// A new Lanczos vector is made orthogonal to those before it by one pass
 /// of the classical Gram-Schmidt process, as in the C++ version. Where that
@@ -205,10 +206,10 @@ pub struct FitInfo {
 /// in which no pass leaves a vector below $1 / \sqrt{2}$ of its norm is
 /// that of the C++ version up to rounding.
 ///
-/// After a breakdown [`FitInfo::lanczos_rank`] counts the steps taken, the
-/// last of which may have a left Lanczos vector that is zero: a fit of one
-/// term has the Lanczos rank 2, as it has without a breakdown, or 1 after
-/// a restart (see below).
+/// After a breakdown [`FastEspritFitInfo::lanczos_rank`] counts the steps
+/// taken, the last of which may have a left Lanczos vector that is zero: a
+/// fit of one term has the Lanczos rank 2, as it has without a breakdown, or
+/// 1 after a restart (see below).
 ///
 /// The Hankel matrix has to hold the terms of the samples: for $M$ terms
 /// it needs `window_len >= M` rows and `n_samples - window_len + 1 >= M + 1`
@@ -239,16 +240,16 @@ pub struct FitInfo {
 ///
 /// Samples whose own growth exceeds the bound on that of a root (see above)
 /// lose the term that grows: the fit is an `Ok` that misses them, with a
-/// [`FitInfo::residual`] that shows it.
+/// [`FastEspritFitInfo::residual`] that shows it.
 ///
 /// # Accuracy in single precision
 ///
 /// The error of a fit in `f32` or `Complex<f32>` grows with the number of
 /// samples $N$, by the rounding errors of the Lanczos vectors and of the
 /// Prony roots, and can exceed `eps` by far. There is no size up to which
-/// such a fit is guaranteed to be accurate: look at [`FitInfo::residual`].
-/// Fit in double precision for $N$ above about $2^{14}$ or `eps` below
-/// `1e-4`.
+/// such a fit is guaranteed to be accurate: look at
+/// [`FastEspritFitInfo::residual`]. Fit in double precision for $N$ above
+/// about $2^{14}$ or `eps` below `1e-4`.
 ///
 /// Errors measured on arm64, relative to the largest sample, with
 /// `window_len = N / 2`; for the modes with noise the median of several
@@ -307,7 +308,7 @@ pub struct FastEsprit<T: Scalar> {
     prony_roots: PronyRoots<T>,
     root_fit: RootFit<T>,
     scratch: Scratch,
-    last_fit: Option<FitInfo>,
+    last_fit: Option<FastEspritFitInfo>,
 }
 
 /// The storage of the truncation of the Lanczos subspace.
@@ -341,7 +342,7 @@ impl<T: Scalar> FastEsprit<T> {
     ///
     /// The sum of a fit has one term for each root, and one more for each
     /// negative real root of real samples that is split
-    /// ([`FitInfo::split_roots`]): at most `2 max_terms`.
+    /// ([`FastEspritFitInfo::split_roots`]): at most `2 max_terms`.
     ///
     /// `window_len = n_samples / 2` is the usual choice. The cost of a fit
     /// grows with `max_terms`: the Lanczos bidiagonalization takes up to
@@ -495,7 +496,7 @@ impl<T: Scalar> FastEsprit<T> {
     /// sum, as it is for samples that are all zero. The number of terms can
     /// differ from the Lanczos rank: a Prony root that is discarded takes a
     /// term away, and a negative real root that is put back and split
-    /// ([`FitInfo::split_roots`]) adds one.
+    /// ([`FastEspritFitInfo::split_roots`]) adds one.
     ///
     /// The samples may have any size: they are scaled by a power of two
     /// before the fit, and the weights are scaled back (see
@@ -523,7 +524,8 @@ impl<T: Scalar> FastEsprit<T> {
     ///   finite, so that there is no sum to return.
     ///
     /// A fit of finite samples is never an error because it is poor: a sum
-    /// that misses the samples is an `Ok`, and [`FitInfo::residual`] tells.
+    /// that misses the samples is an `Ok`, and
+    /// [`FastEspritFitInfo::residual`] tells.
     ///
     /// The known causes of [`Error::NumericalBreakdown`], and what to do:
     ///
@@ -580,7 +582,7 @@ impl<T: Scalar> FastEsprit<T> {
     /// What the last call of [`fit`](Self::fit) or
     /// [`fit_unchecked`](Self::fit_unchecked) did; `None` before the first
     /// call and after a call that failed.
-    pub fn last_fit(&self) -> Option<&FitInfo> {
+    pub fn last_fit(&self) -> Option<&FastEspritFitInfo> {
         self.last_fit.as_ref()
     }
 
@@ -599,17 +601,12 @@ impl<T: Scalar> FastEsprit<T> {
         let prony_breakdown = Error::NumericalBreakdown {
             stage: Stage::PronyRoots,
         };
-        // The empty sum misses every sample by the sample itself.
-        let empty = |lanczos_rank: usize| FitInfo {
+        let empty = |lanczos_rank: usize| FastEspritFitInfo {
             lanczos_rank,
             capped: false,
             weights_solve: WeightsSolve::Iterative { iterations: 0 },
             split_roots: 0,
-            residual: if samples.iter().all(|&x| x == T::zero_impl()) {
-                0.0
-            } else {
-                1.0
-            },
+            residual: root_fit::residual_of_the_empty_sum(samples),
         };
         if eps >= Real::<T>::one() {
             // The zero function is within `eps` of the samples, relative to
@@ -738,7 +735,7 @@ impl<T: Scalar> FastEsprit<T> {
         let fitted = self
             .root_fit
             .fit(roots, grid, RootPolicy::RefitAfterMiss { eps })?;
-        self.last_fit = Some(FitInfo {
+        self.last_fit = Some(FastEspritFitInfo {
             lanczos_rank,
             capped,
             weights_solve: match fitted.weights_path {
@@ -837,7 +834,8 @@ impl<T: Scalar> SubspaceTruncation<T> {
 ///
 /// The function does not report how well the sum fits the samples, and a sum
 /// that misses them is an `Ok`. For the residual use [`FastEsprit`], whose
-/// [`last_fit`](FastEsprit::last_fit) has it ([`FitInfo::residual`]).
+/// [`last_fit`](FastEsprit::last_fit) has it
+/// ([`FastEspritFitInfo::residual`]).
 ///
 /// # Errors
 ///

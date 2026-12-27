@@ -84,8 +84,8 @@ pub struct EspiraFitInfo {
     ///
     /// The solver does not act on it: a fit that misses the samples is an
     /// `Ok`. It is computed in the scalar of the fit, as
-    /// [`FitInfo::residual`](crate::FitInfo::residual), and carries rounding
-    /// errors itself.
+    /// [`FastEspritFitInfo::residual`](crate::FastEspritFitInfo::residual),
+    /// and carries rounding errors itself.
     pub residual: f64,
 }
 

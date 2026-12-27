@@ -10,7 +10,7 @@ mxpfit fits as before. Only when that fit discarded a negative real root, it loo
 2. After a miss the weights are solved for with every discarded negative real root put back. The roots whose term reaches `100 tol` on the grid are kept, `|w_j| max(1, |z_j|^(N-1)) >= 100 tol`; if some but not all are kept, the weights are solved for again with those.
 3. The second fit is taken when its residual is at most one tenth of the first, and the roots kept are split as in `Esprit`. Otherwise, or when no root is kept, the first fit is returned.
 
-`max_terms` bounds the Prony roots of a fit, and a split root counts once: a sum has at most `max_terms` terms plus one for each split root, and never more than `2 max_terms`. `FitInfo::split_roots` is the number of roots split in the sum returned.
+`max_terms` bounds the Prony roots of a fit, and a split root counts once: a sum has at most `max_terms` terms plus one for each split root, and never more than `2 max_terms`. `FastEspritFitInfo::split_roots` is the number of roots split in the sum returned.
 
 This is a departure: the C++ tree is retired and the oracle is not changed. A fit that discards no negative real root, or is not a miss, is bit-identical to the one before.
 
@@ -31,7 +31,7 @@ Measured on a prototype (issue #63, branch `prototype/negative-real-roots`).
 - **Keep the documented limit.** Rejected: a wrong sum returned as an `Ok` cannot be noticed by the caller.
 - **Return an error or a flag after a miss.** Rejected: the detection costs the same residual, and the roots that repair the fit are at hand.
 - **Count a split root twice against `max_terms`, and drop other roots or refuse the split.** Rejected: dropping needs a rule for the roots that give way and one more solve, and refusing leaves a miss in the fits that are cut. What the maximum limits is the size of the eigenvalue problem, to which a split adds nothing. Renaming it to `max_roots` breaks the public API for an exception.
-- **Report discarded roots, or a miss that remains, in `FitInfo`.** Rejected: discarded roots are nearly always spurious and would be a false alarm, and as the residual is taken only when a root was discarded, a flag that is `false` would not mean that there is no miss. (The last reason no longer holds since ADR 0010: the residual is taken in every fit, and `FitInfo` reports it. There is still no flag.)
+- **Report discarded roots, or a miss that remains, in `FastEspritFitInfo`.** Rejected: discarded roots are nearly always spurious and would be a false alarm, and as the residual is taken only when a root was discarded, a flag that is `false` would not mean that there is no miss. (The last reason no longer holds since ADR 0010: the residual is taken in every fit, and `FastEspritFitInfo` reports it. There is still no flag.)
 - **Skip the test when the maximum number of terms cuts the fit.** Rejected: such fits can hold a root of the samples, and a false detection costs one or two solves for the weights only.
 - **Give `Esprit` the same rule.** Rejected: `Esprit` is the reference, and the way to fit a root below the threshold. With the rule, 48 of 192 fits of a sum plus `c (-1)^k`, `c` from `1e-8` to `1e-2`, get a residual more than 10 times larger. Its spurious pairs (in 101 of 384 fits of samples without a negative real root) cost terms, not accuracy on the grid. It keeps splitting every negative real root. (`Espira`, ADRs 0011 and 0012, is a reference too and splits every negative real root as well.)
 
@@ -39,11 +39,11 @@ Measured on a prototype (issue #63, branch `prototype/negative-real-roots`).
 
 - No fixture and no tolerance changes, and no fixture checks a second fit.
 - A smaller limit stays: a negative real root whose term is below the threshold is discarded, and the error of such an `Ok` can reach `100 max(eps, u^(3/4))` relative to the largest sample, not `eps`. `Esprit`, or a fit in a complex scalar, picks up such a root.
-- A miss can remain, where no root is kept or the second fit is refused, as in the 12 cases above. It is an `Ok` that nothing reports; a caller who needs to know evaluates the sum on the grid. (Since ADR 0010 `FitInfo` reports the residual of every fit.)
+- A miss can remain, where no root is kept or the second fit is refused, as in the 12 cases above. It is an `Ok` that nothing reports; a caller who needs to know evaluates the sum on the grid. (Since ADR 0010 `FastEspritFitInfo` reports the residual of every fit.)
 - When the second fit is taken and one of its weights overflows as it is scaled back to the size of the samples or shifted by `x0`, the fit is `Error::NumericalBreakdown`. The first fit is not returned in its place, also where its weights are finite: it is known to miss the samples.
 - In a fit that is cut, a negative real root that does not belong to the samples can be put back: 12 terms cut to 8 go from 7 terms and an error of `1.5e-2` to 9 terms and `3.5e-4`.
 - The two terms of a split root oscillate at the Nyquist frequency of the grid. The accuracy of a fit holds on the grid; between its points a split root that does not belong to the samples gives no guarantee. `split_roots > 0` tells the caller.
 - A caller that allocates for `max_terms` terms has to allow for `2 max_terms`.
 - The cost is one residual in each fit that discards a negative real root: 2 to 5 % on Example 1 for `N <= 16384`, within the noise of the measurement above. After a miss, one or two more solves for the weights. (Since ADR 0010 every fit takes the residual, whether it discards such a root or not.)
-- `FitInfo` is `#[non_exhaustive]`, so the new field does not break the public API.
+- `FastEspritFitInfo` is `#[non_exhaustive]`, so the new field does not break the public API.
 - The last consequence of ADR 0006, that real samples `(-1)^k` are an `Ok` that misses them, no longer holds once this is implemented.

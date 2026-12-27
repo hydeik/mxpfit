@@ -19,6 +19,47 @@ use crate::scratch::Scratch;
 use crate::sorted_svd::{sorted_svd, svd_params_without_qr};
 use crate::storage::Storage;
 
+/// What the last fit of an [`Esprit`] did; see [`Esprit::last_fit`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct EspritFitInfo {
+    /// The number of singular values of the Hankel matrix that are at least
+    /// `eps`, before the maximum number of terms cuts it. Zero when the fit
+    /// is the empty sum for want of such a value.
+    ///
+    /// The singular values are those of the samples as they are given, and
+    /// `eps` is absolute.
+    pub rank: usize,
+    /// `true` when the maximum number of terms cut the fit: the
+    /// [`rank`](Self::rank) exceeds it, and the fit has the Prony roots of
+    /// the dominant singular values only.
+    pub capped: bool,
+    /// The number of negative real Prony roots of real samples in the sum
+    /// returned, each split into two terms with conjugate exponents. Zero for
+    /// a complex scalar.
+    ///
+    /// The maximum number of terms bounds the Prony roots, and a split root
+    /// counts once: the sum has at most `max_terms + split_roots` terms. The
+    /// two terms of a split root oscillate between the points of the grid.
+    pub split_roots: usize,
+    /// The residual of the sum returned: the largest modulus of the
+    /// difference between the samples and the sum on the grid, relative to
+    /// the largest modulus of a sample.
+    ///
+    /// - It is 0 for samples that are all zero.
+    /// - It is 1 for the empty sum of samples that are not, as with an `eps`
+    ///   above every singular value, or when every Prony root was dropped.
+    /// - It is `f64::INFINITY` when it is not finite: the exponents and
+    ///   weights of the sum are finite, and its values overflow on the grid.
+    ///
+    /// It is relative also though `eps` is absolute, and `eps` does not bound
+    /// it. The solver does not act on it: a fit that misses the samples is an
+    /// `Ok`. It is computed in the scalar of the fit, as
+    /// [`FastEspritFitInfo::residual`](crate::FastEspritFitInfo::residual),
+    /// and carries rounding errors itself.
+    pub residual: f64,
+}
+
 /// The ESPRIT method for a fixed number of samples.
 ///
 /// The solver fits samples $f_k = f(x_0 + k \\, \delta)$, $k = 0, \dots, N - 1$,
@@ -55,10 +96,10 @@ use crate::storage::Storage;
 /// $L \approx N / 2$. It is the reference the fast method is compared with;
 /// use [`FastEsprit`] for anything else.
 ///
-/// The solver does not report how well a sum fits the samples, and a sum
-/// that misses them is an `Ok`. For the residual, evaluate the sum on the
-/// grid with [`ExponentialSumRef::eval_into`] and compare the values with the
-/// samples; [`FastEsprit`] reports it in [`FitInfo::residual`].
+/// A sum that misses the samples is an `Ok`. [`last_fit`](Self::last_fit)
+/// reports how well the sum returned fits them
+/// ([`EspritFitInfo::residual`]), and whether the maximum number of terms cut
+/// the fit ([`EspritFitInfo::capped`]).
 ///
 /// [`new`](Self::new) allocates the Hankel matrix and its singular vectors.
 /// The remaining work buffers grow to the size the fits need and are kept.
@@ -78,8 +119,6 @@ use crate::storage::Storage;
 /// (2013) 1024-1039.
 ///
 /// [`FastEsprit`]: crate::FastEsprit
-/// [`FitInfo::residual`]: crate::FitInfo::residual
-/// [`ExponentialSumRef::eval_into`]: crate::ExponentialSumRef::eval_into
 pub struct Esprit<T: Scalar> {
     dimensions: Dimensions,
     /// The Hankel matrix of the scaled samples, column-major.
@@ -90,6 +129,7 @@ pub struct Esprit<T: Scalar> {
     prony_roots: PronyRoots<T>,
     root_fit: RootFit<T>,
     scratch: Scratch,
+    last_fit: Option<EspritFitInfo>,
 }
 
 impl<T: Scalar> fmt::Debug for Esprit<T> {
@@ -98,6 +138,7 @@ impl<T: Scalar> fmt::Debug for Esprit<T> {
             .field("n_samples", &self.dimensions.n_samples)
             .field("window_len", &self.dimensions.rows)
             .field("max_terms", &self.dimensions.max_terms)
+            .field("last_fit", &self.last_fit)
             .finish_non_exhaustive()
     }
 }
@@ -130,6 +171,7 @@ impl<T: Scalar> Esprit<T> {
             prony_roots: PronyRoots::new(),
             root_fit: RootFit::new(),
             scratch: Scratch::new(),
+            last_fit: None,
         })
     }
 
@@ -203,8 +245,8 @@ impl<T: Scalar> Esprit<T> {
     ///
     /// A fit of finite samples is never an error because it is poor: a sum
     /// that misses the samples is an `Ok`. So it is with an impulse between
-    /// the first and the last sample, as `[0, 1, 0, 0, 0]`. The solver does
-    /// not report the residual; evaluate the sum on the grid to see a miss.
+    /// the first and the last sample, as `[0, 1, 0, 0, 0]`.
+    /// [`EspritFitInfo::residual`] tells a miss from a fit.
     ///
     /// The known causes, and what to do:
     ///
@@ -226,6 +268,7 @@ impl<T: Scalar> Esprit<T> {
         grid: Grid<Real<T>>,
         eps: Real<T>,
     ) -> Result<ExponentialSum<Complex<Real<T>>>, Error> {
+        self.last_fit = None;
         check_parameters(self.dimensions.n_samples, samples.len(), grid, eps)?;
         check_finite(samples)?;
         self.fit_with_checked_parameters(samples, grid, eps)
@@ -248,8 +291,16 @@ impl<T: Scalar> Esprit<T> {
         grid: Grid<Real<T>>,
         eps: Real<T>,
     ) -> Result<ExponentialSum<Complex<Real<T>>>, Error> {
+        self.last_fit = None;
         check_parameters(self.dimensions.n_samples, samples.len(), grid, eps)?;
         self.fit_with_checked_parameters(samples, grid, eps)
+    }
+
+    /// What the last call of [`fit`](Self::fit) or
+    /// [`fit_unchecked`](Self::fit_unchecked) did; `None` before the first
+    /// call and after a call that failed.
+    pub fn last_fit(&self) -> Option<&EspritFitInfo> {
+        self.last_fit.as_ref()
     }
 
     /// The fit proper. The length of the samples, `eps` and the grid have
@@ -306,28 +357,42 @@ impl<T: Scalar> Esprit<T> {
             });
         }
 
-        // The number of terms: the singular values of the samples as they
+        // The rank: the number of singular values of the samples as they
         // were given that are at least `eps`. The singular values are scaled
         // back, not `eps` along: one that overflows is still above `eps` and
         // one that underflows below it, while a scaled `eps` that underflows
         // would let singular values of zero pass.
-        let n_terms = self.singular_values[..max_terms]
+        let rank = self
+            .singular_values
             .iter()
             .take_while(|s| self.root_fit.to_given_scale(s.real()) >= eps)
             .count();
-        if n_terms == 0 {
+        if rank == 0 {
+            self.last_fit = Some(EspritFitInfo {
+                rank,
+                capped: false,
+                split_roots: 0,
+                residual: root_fit::residual_of_the_empty_sum(samples),
+            });
             return Ok(root_fit::empty_sum::<T>());
         }
 
         //
         // The Prony roots, from the dominant right singular vectors.
         //
+        let n_terms = rank.min(max_terms);
         let roots = self.prony_roots.compute(
             MatRef::from_column_major_slice(&self.v[..cols * n_terms], cols, n_terms),
             &mut self.scratch,
         )?;
 
         let fitted = self.root_fit.fit(roots, grid, RootPolicy::SplitAll)?;
+        self.last_fit = Some(EspritFitInfo {
+            rank,
+            capped: rank > max_terms,
+            split_roots: fitted.split_roots,
+            residual: fitted.residual,
+        });
         Ok(fitted.sum)
     }
 }

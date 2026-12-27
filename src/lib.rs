@@ -123,7 +123,8 @@
 //! panic, and so is a computation that does not converge or leaves the
 //! finite numbers. A sum that is returned has finite exponents and weights.
 //! It can miss the samples all the same: a poor fit is not an error, and
-//! [`FitInfo::residual`] tells how good a fit by [`FastEsprit`] is, and
+//! [`FastEspritFitInfo::residual`] tells how good a fit by [`FastEsprit`] is,
+//! [`EspritFitInfo::residual`] one by [`Esprit`], and
 //! [`EspiraFitInfo::residual`] one by [`Espira`].
 //! The methods `fit_unchecked` and `truncate_unchecked` skip the scans of
 //! the input, for a caller who knows it to be valid; they keep these
@@ -242,9 +243,9 @@
 //!    singular value decomposition of the triangular factor, truncated by
 //!    the rule the C++ version used with its SVD (ADR 0004). In the fast
 //!    method that is the fallback when the conjugate gradient iteration does
-//!    not converge, and [`FitInfo::weights_solve`] tells which path a fit
-//!    took. In the plain method ([`Esprit`]) it is the only path, of every
-//!    fit, as the Jacobi SVD was in the C++ version.
+//!    not converge, and [`FastEspritFitInfo::weights_solve`] tells which path
+//!    a fit took. In the plain method ([`Esprit`]) it is the only path, of
+//!    every fit, as the Jacobi SVD was in the C++ version.
 //! 2. **Starting vector of the Lanczos bidiagonalization.** The C++ version
 //!    drew it from the unseeded generator of the C library, with the first
 //!    component set to $1 / \sqrt{u}$, so that two runs gave different
@@ -286,8 +287,8 @@
 //!    roots with a term of the size of a miss back and splits each into two
 //!    terms with conjugate exponents, as the plain method does, provided
 //!    that the residual falls far enough (ADR 0007).
-//!    [`FitInfo::split_roots`] counts them, and a sum can have that many
-//!    terms more than the maximum. A fit that discards no negative real
+//!    [`FastEspritFitInfo::split_roots`] counts them, and a sum can have that
+//!    many terms more than the maximum. A fit that discards no negative real
 //!    root, or does not miss the samples, is that of the C++ version.
 //! 7. **Samples of any size.** The norms of the fast method are computed
 //!    from squares, which underflow or overflow for samples far from one:
@@ -392,11 +393,13 @@
 //!   [`balanced_truncation`] are new, as are the methods `fit_unchecked` and
 //!   `truncate_unchecked`.
 //! - The solver [`Espira`] is new; the C++ version has no ESPIRA.
-//! - What a call did is reported by [`FastEsprit::last_fit`] ([`FitInfo`])
-//!   and [`BalancedTruncation::last_truncation`] ([`TruncationInfo`]).
-//!   [`FitInfo::residual`] is the residual of the sum returned, relative to
-//!   the largest sample, for every fit by [`FastEsprit`]; the C++ version
-//!   did not compute it (ADR 0010).
+//! - What a call did is reported by [`FastEsprit::last_fit`]
+//!   ([`FastEspritFitInfo`]), [`Esprit::last_fit`] ([`EspritFitInfo`]),
+//!   [`Espira::last_fit`] ([`EspiraFitInfo`]) and
+//!   [`BalancedTruncation::last_truncation`] ([`TruncationInfo`]). The field
+//!   `residual` of the first three is the residual of the sum returned,
+//!   relative to the largest sample, for every fit; the C++ version did not
+//!   compute it (ADR 0010).
 //! - `ExponentialSum` and its view `ExponentialSumWrapper` are
 //!   [`ExponentialSum`] and [`ExponentialSumRef`]. A sum holds finite
 //!   exponents and weights of one scalar type and equal number; the
@@ -452,15 +455,15 @@
 //!   $100 \max(\varepsilon, u^{3/4})$ and its term reaches that size. A
 //!   smaller one is discarded: the fit is an `Ok` whose error can reach that
 //!   threshold relative to the largest sample. The root is not reported;
-//!   [`FitInfo::residual`] shows what the sum misses.
+//!   [`FastEspritFitInfo::residual`] shows what the sum misses.
 //!   [`Esprit`] picks up such a root, and so does the fast method with a
 //!   complex scalar; see the limits of [`FastEsprit`].
 //! - **Single precision fits of long signals.** The error of a fit in single
 //!   precision grows with the number of samples $N$ and can exceed
 //!   $\varepsilon$ by far; no size is guaranteed. Look at
-//!   [`FitInfo::residual`], and fit in double precision for $N$ above about
-//!   $2^{14}$ or $\varepsilon$ below `1e-4`. Measured examples are in the
-//!   documentation of [`FastEsprit`] (ADR 0010).
+//!   [`FastEspritFitInfo::residual`], and fit in double precision for $N$
+//!   above about $2^{14}$ or $\varepsilon$ below `1e-4`. Measured examples
+//!   are in the documentation of [`FastEsprit`] (ADR 0010).
 //! - **A Hankel matrix that does not hold the terms.** The dimensions
 //!   [`FastEsprit::new`] and [`Esprit::new`] accept include Hankel matrices
 //!   with fewer than $M$ rows (`window_len`) or fewer than $M + 1$ columns
@@ -551,9 +554,9 @@ mod weights_solve;
 pub use balanced_truncation::{BalancedTruncation, TruncationInfo, balanced_truncation};
 pub use error::{Error, Parameter, Stage};
 pub use espira::{Espira, EspiraFitInfo, EspiraVariant};
-pub use esprit::Esprit;
+pub use esprit::{Esprit, EspritFitInfo};
 pub use exponential_sum::{ExponentialSum, ExponentialSumRef};
-pub use fast_esprit::{FastEsprit, FitInfo, WeightsSolve, fast_esprit};
+pub use fast_esprit::{FastEsprit, FastEspritFitInfo, WeightsSolve, fast_esprit};
 pub use num_complex::Complex;
 pub use prony::Grid;
 pub use scalar::{Real, Scalar};
