@@ -48,6 +48,10 @@ _Avoid_: Spurious pole, Froissart doublet, ghost root
 The upper bound `M`, given by the caller, on the number of Prony roots of a fit. A fitted exponential sum has at most `M` terms, except that a negative real Prony root of real samples that is split into two terms counts once.
 _Avoid_: Order, rank, model order
 
+**Root fit**:
+The part of a fit that takes the Prony roots as given and finds the weights, and with them the exponential sum, that fit the samples.
+_Avoid_: Weights solve, linear fit, amplitude fit
+
 **Residual**:
 The largest modulus of the difference between the samples and the fitted exponential sum on the grid, relative to the largest modulus of a sample.
 _Avoid_: Error, accuracy, misfit
@@ -67,6 +71,10 @@ _Avoid_: Residual
 **Miss**:
 A fit whose residual against the samples exceeds the threshold of the solver although the fit is returned as an `Ok`.
 _Avoid_: Failure, wrong fit, inaccurate fit
+
+**Signal subspace**:
+The space spanned by the right singular vectors of the Hankel matrix that belong to the terms of a fit. The Prony roots are computed from a basis of it.
+_Avoid_: Lanczos subspace (for this space), row space
 
 **Lanczos rank**:
 The number of steps the partial Lanczos bidiagonalization of the Hankel matrix took until it reached the requested accuracy or stopped on a breakdown.
