@@ -17,7 +17,6 @@ use crate::exponential_sum::ExponentialSum;
 use crate::prony::{Dimensions, Grid, PronyRoots, check_finite, check_parameters};
 use crate::root_fit::{self, RootFit, RootPolicy};
 use crate::scalar::{Real, Scalar};
-use crate::scratch::Scratch;
 use crate::signal_subspace::SignalSubspace;
 use crate::storage::Storage;
 use crate::weights_solve::WeightsPath;
@@ -282,7 +281,6 @@ pub struct FastEsprit<T: Scalar> {
     signal_subspace: SignalSubspace<T>,
     prony_roots: PronyRoots<T>,
     root_fit: RootFit<T>,
-    scratch: Scratch,
     last_fit: Option<FastEspritFitInfo>,
 }
 
@@ -326,7 +324,6 @@ impl<T: Scalar> FastEsprit<T> {
             signal_subspace: SignalSubspace::new(&dimensions),
             prony_roots: PronyRoots::new(),
             root_fit: RootFit::new(),
-            scratch: Scratch::new(),
             last_fit: None,
         })
     }
@@ -503,9 +500,7 @@ impl<T: Scalar> FastEsprit<T> {
             // The basis is empty, and there are no roots, when the samples are
             // all zero, or when a starting vector of the caller hides them
             // (see `set_start_vector`).
-            let roots = self
-                .prony_roots
-                .compute(subspace.basis, &mut self.scratch)?;
+            let roots = self.prony_roots.compute(subspace.basis)?;
             (subspace.lanczos_rank, subspace.capped, roots)
         };
         debug_assert!(roots.len() <= self.dimensions.max_terms);

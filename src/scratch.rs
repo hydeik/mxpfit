@@ -9,7 +9,11 @@ use faer::dyn_stack::{MemBuffer, MemStack, StackReq};
 /// The buffer grows to the largest requirement it has been asked for and
 /// never shrinks, so a solver that repeats a computation allocates nothing
 /// the second time.
-pub(crate) struct Scratch {
+///
+/// The type is `pub` for the sealed side of the scalars, whose
+/// [eigenvalue solver](crate::dense_decomposition::EigenvalueSolver) takes it;
+/// it cannot be named outside the crate.
+pub struct Scratch {
     buffer: MemBuffer,
     /// What the buffer satisfies.
     req: StackReq,

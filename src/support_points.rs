@@ -32,19 +32,17 @@
 //!
 //! For complex samples the coordinates are the weights $w_k$ themselves.
 
-use faer::linalg::svd::{self, ComputeSvdVectors};
+use faer::MatRef;
 use faer::traits::ComplexField;
-use faer::{MatMut, MatRef, Par};
 use num_complex::Complex;
 use num_traits::{Float, One, Zero};
 
+use crate::dense_decomposition::{SingularVectors, SvdWorkspace};
 use crate::error::{Error, Stage};
 use crate::hankel::FftPair;
 use crate::prony::{ComplexOf, real_of, to_complex};
 use crate::reflector::Reflector;
 use crate::scalar::{Field, Real, Scalar};
-use crate::scratch::{Scratch, refill};
-use crate::sorted_svd::{sorted_svd, svd_params_without_qr};
 
 /// The smallest `eps` of a selection, in units of the machine epsilon
 /// (ADR 0011).
@@ -52,11 +50,6 @@ const LOWEST_EPS_FACTOR: f64 = 100.0;
 
 /// The error of a value that is NaN or infinite.
 pub(crate) const BREAKDOWN: Error = Error::NumericalBreakdown {
-    stage: Stage::PronyRoots,
-};
-
-/// The error of a decomposition that fails.
-pub(crate) const NO_CONVERGENCE: Error = Error::NoConvergence {
     stage: Stage::PronyRoots,
 };
 
@@ -334,10 +327,7 @@ pub(crate) struct SupportPoints<T: Scalar> {
     coordinates: Vec<T>,
     /// The Loewner matrix, column-major.
     loewner: Vec<T>,
-    singular_values: Vec<T>,
-    /// The right singular vectors, column-major.
-    v: Vec<T>,
-    scratch: Scratch,
+    svd: SvdWorkspace<T>,
 }
 
 impl<T: Scalar> SupportPoints<T> {
@@ -371,9 +361,7 @@ impl<T: Scalar> SupportPoints<T> {
             constraint: Constraint::Norm,
             coordinates: Vec::new(),
             loewner: Vec::new(),
-            singular_values: Vec::new(),
-            v: Vec::new(),
-            scratch: Scratch::new(),
+            svd: SvdWorkspace::new(),
         }
     }
 
@@ -529,7 +517,7 @@ impl<T: Scalar> SupportPoints<T> {
     ///
     /// At the stage [`Stage::PronyRoots`], [`Error::NoConvergence`] when the
     /// singular value decomposition fails and [`Error::NumericalBreakdown`]
-    /// when its result is not finite.
+    /// when the Loewner matrix or the result is not finite.
     fn approximant(&mut self, constraint: Constraint) -> Result<Approximant<T>, Error> {
         self.loewner.clear();
         self.spectrum.append_loewner(
@@ -570,37 +558,14 @@ impl<T: Scalar> SupportPoints<T> {
     /// vector is then none of the singular vectors that belong to a singular
     /// value, so the full set of them is computed.
     fn smallest_right_singular_vector(&mut self, rows: usize, cols: usize) -> Result<&[T], Error> {
-        refill(&mut self.singular_values, rows.min(cols), T::zero_impl());
-        refill(&mut self.v, cols * cols, T::zero_impl());
-        let (no, full) = (ComputeSvdVectors::No, ComputeSvdVectors::Full);
-        let params = svd_params_without_qr::<T>();
         let matrix = &self.loewner[self.loewner.len() - rows * cols..];
-        sorted_svd(
+        let svd = self.svd.compute(
             MatRef::from_column_major_slice(matrix, rows, cols),
-            &mut self.singular_values,
-            None,
-            Some(MatMut::from_column_major_slice_mut(&mut self.v, cols, cols)),
-            self.scratch.stack(svd::svd_scratch::<T>(
-                rows,
-                cols,
-                no,
-                full,
-                Par::Seq,
-                params,
-            )),
-            params,
-        )
-        .map_err(|_| NO_CONVERGENCE)?;
-        let vector = &self.v[cols * (cols - 1)..];
-        if !self
-            .singular_values
-            .iter()
-            .chain(vector)
-            .all(|x| x.is_finite())
-        {
-            return Err(BREAKDOWN);
-        }
-        Ok(vector)
+            SingularVectors::FullRight,
+            Stage::PronyRoots,
+        )?;
+        let vector = svd.v.col(cols - 1).try_as_col_major();
+        Ok(vector.expect("the columns are contiguous").as_slice())
     }
 
     /// The modulus of the difference between $g$ and the approximant whose

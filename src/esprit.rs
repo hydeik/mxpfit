@@ -6,17 +6,15 @@
 
 use std::fmt;
 
-use faer::linalg::svd::{self, ComputeSvdVectors};
-use faer::{MatMut, MatRef, Par};
+use faer::MatRef;
 use num_complex::Complex;
 
+use crate::dense_decomposition::{SingularVectors, SvdWorkspace};
 use crate::error::{Error, Stage};
 use crate::exponential_sum::ExponentialSum;
 use crate::prony::{Dimensions, Grid, PronyRoots, check_finite, check_parameters};
 use crate::root_fit::{self, RootFit, RootPolicy};
 use crate::scalar::{Real, Scalar};
-use crate::scratch::Scratch;
-use crate::sorted_svd::{sorted_svd, svd_params_without_qr};
 use crate::storage::Storage;
 
 /// What the last fit of an [`Esprit`] did; see [`Esprit::last_fit`].
@@ -101,8 +99,8 @@ pub struct EspritFitInfo {
 /// ([`EspritFitInfo::residual`]), and whether the maximum number of terms cut
 /// the fit ([`EspritFitInfo::capped`]).
 ///
-/// [`new`](Self::new) allocates the Hankel matrix and its singular vectors.
-/// The remaining work buffers grow to the size the fits need and are kept.
+/// [`new`](Self::new) allocates the Hankel matrix. The remaining work buffers,
+/// among them its singular vectors, grow to the size the fits need and are kept.
 /// The singular value decomposition of the linear algebra library allocates
 /// temporary buffers of its own in every fit.
 ///
@@ -123,12 +121,10 @@ pub struct Esprit<T: Scalar> {
     dimensions: Dimensions,
     /// The Hankel matrix of the scaled samples, column-major.
     hankel: Vec<T>,
-    singular_values: Vec<T>,
-    /// The right singular vectors, `cols x min(rows, cols)`, column-major.
-    v: Vec<T>,
+    /// Its singular value decomposition.
+    svd: SvdWorkspace<T>,
     prony_roots: PronyRoots<T>,
     root_fit: RootFit<T>,
-    scratch: Scratch,
     last_fit: Option<EspritFitInfo>,
 }
 
@@ -160,17 +156,13 @@ impl<T: Scalar> Esprit<T> {
     pub fn new(n_samples: usize, window_len: usize, max_terms: usize) -> Result<Self, Error> {
         let dimensions = Dimensions::new(n_samples, window_len, max_terms)?;
         let Dimensions { rows, cols, .. } = dimensions;
-        let size = rows.min(cols);
-        let zero = T::zero_impl();
         Self::storage(&dimensions).check()?;
         Ok(Self {
             dimensions,
-            hankel: vec![zero; rows * cols],
-            singular_values: vec![zero; size],
-            v: vec![zero; cols * size],
+            hankel: vec![T::zero_impl(); rows * cols],
+            svd: SvdWorkspace::new(),
             prony_roots: PronyRoots::new(),
             root_fit: RootFit::new(),
-            scratch: Scratch::new(),
             last_fit: None,
         })
     }
@@ -184,22 +176,14 @@ impl<T: Scalar> Esprit<T> {
             cols,
             max_terms,
         } = *dimensions;
-        let size = rows.min(cols);
         root_fit::fit_storage::<T>(n_samples, max_terms)
-            // The Hankel matrix and its right singular vectors.
+            // The Hankel matrix.
             .matrices::<T>(1, rows, cols)
-            .matrices::<T>(1, cols, size)
-            // The singular value decomposition of faer: the matrix reduced
-            // to bidiagonal form, the singular vectors of the bidiagonal
-            // matrix, and real matrices for their computation by divide and
-            // conquer. A wide matrix is transposed, and the singular vectors
-            // wanted are then on the side that takes a matrix more.
-            .matrices::<T>(1, rows, cols)
-            .matrices::<T>(1, size, size)
-            .matrices::<Real<T>>(if cols > rows { 3 } else { 2 }, size, size)
-            // For a complex scalar, the singular vectors of the bidiagonal
-            // matrix as real numbers.
-            .matrices::<Real<T>>(if T::IS_REAL { 0 } else { 1 }, size, size)
+            .and(SvdWorkspace::<T>::storage(
+                rows,
+                cols,
+                SingularVectors::Right,
+            ))
     }
 
     /// The number of samples the solver fits.
@@ -318,8 +302,6 @@ impl<T: Scalar> Esprit<T> {
             max_terms,
             ..
         } = self.dimensions;
-        let size = rows.min(cols);
-        let par = Par::Seq;
 
         let scaled_samples = self.root_fit.scale(samples)?;
 
@@ -330,52 +312,28 @@ impl<T: Scalar> Esprit<T> {
         for (j, column) in self.hankel.chunks_exact_mut(rows).enumerate() {
             column.copy_from_slice(&scaled_samples[j..j + rows]);
         }
-        let (no, thin) = (ComputeSvdVectors::No, ComputeSvdVectors::Thin);
-        let decomposition = sorted_svd(
+        let svd = self.svd.compute(
             MatRef::from_column_major_slice(&self.hankel, rows, cols),
-            &mut self.singular_values,
-            None,
-            Some(MatMut::from_column_major_slice_mut(&mut self.v, cols, size)),
-            self.scratch.stack(svd::svd_scratch::<T>(
-                rows,
-                cols,
-                no,
-                thin,
-                par,
-                svd_params_without_qr::<T>(),
-            )),
-            svd_params_without_qr::<T>(),
-        );
-        if decomposition.is_err() {
-            return Err(Error::NoConvergence {
-                stage: Stage::PronyRoots,
-            });
-        }
-        if !self.singular_values.iter().all(|s| s.is_finite()) {
-            return Err(Error::NumericalBreakdown {
-                stage: Stage::PronyRoots,
-            });
-        }
+            SingularVectors::Right,
+            Stage::PronyRoots,
+        )?;
 
         // The rank: the number of singular values of the samples as they
         // were given that are at least `eps`. The singular values are scaled
         // back, not `eps` along: one that overflows is still above `eps` and
         // one that underflows below it, while a scaled `eps` that underflows
         // would let singular values of zero pass.
-        let rank = self
-            .singular_values
+        let rank = svd
+            .values
             .iter()
-            .take_while(|s| self.root_fit.to_given_scale(s.real()) >= eps)
+            .take_while(|&&s| self.root_fit.to_given_scale(s) >= eps)
             .count();
 
         //
         // The Prony roots, from the dominant right singular vectors.
         //
         let n_terms = rank.min(max_terms);
-        let roots = self.prony_roots.compute(
-            MatRef::from_column_major_slice(&self.v[..cols * n_terms], cols, n_terms),
-            &mut self.scratch,
-        )?;
+        let roots = self.prony_roots.compute(svd.v.get(.., ..n_terms))?;
 
         let fitted = self.root_fit.fit(roots, grid, RootPolicy::SplitAll)?;
         self.last_fit = Some(EspritFitInfo {
@@ -412,11 +370,8 @@ mod tests {
     fn the_storage_is_close_to_what_the_decomposition_needs<T: Scalar>() {
         for (rows, cols) in SHAPES {
             let dimensions = Dimensions::new(rows + cols - 1, rows, 1).unwrap();
-            let (no, thin) = (ComputeSvdVectors::No, ComputeSvdVectors::Thin);
-            let scratch =
-                svd::svd_scratch::<T>(rows, cols, no, thin, Par::Seq, svd_params_without_qr::<T>());
-            let needed =
-                (rows * cols + cols * rows.min(cols)) * size_of::<T>() + scratch.size_bytes();
+            let scratch = SvdWorkspace::<T>::scratch_bytes(rows, cols, SingularVectors::Right);
+            let needed = (rows * cols + cols * rows.min(cols)) * size_of::<T>() + scratch;
 
             let counted = Esprit::<T>::storage(&dimensions).bytes().unwrap();
 

@@ -25,6 +25,7 @@
 use num_complex::Complex;
 use num_traits::{Float, One, Zero};
 
+use crate::dense_decomposition::{SingularVectors, SvdWorkspace};
 use crate::error::{Error, Stage};
 use crate::exponential_sum::ExponentialSum;
 use crate::prony::{ComplexOf, Grid, is_below_normal, real_of, to_complex};
@@ -356,10 +357,14 @@ pub(crate) fn fit_storage<T: Scalar>(n_samples: usize, max_terms: usize) -> Stor
         // The factorization of the Gramian, in double precision.
         .matrices::<Complex<f64>>(1, m, m)
         // Of the dense solve, the Vandermonde matrix, then the triangular
-        // factor, its singular vectors on both sides and six matrices for
-        // their computation.
-        .matrices::<ComplexOf<T>>(3 + 6, m, m)
+        // factor and its singular value decomposition.
         .matrices::<ComplexOf<T>>(1, n, m)
+        .matrices::<ComplexOf<T>>(1, m, m)
+        .and(SvdWorkspace::<ComplexOf<T>>::storage(
+            m,
+            m,
+            SingularVectors::ThinBoth,
+        ))
 }
 
 /// The power of two $p$ of the largest sample, by the larger of the moduli

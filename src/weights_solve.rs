@@ -35,16 +35,15 @@ use faer::linalg::householder::{
 };
 use faer::linalg::qr::col_pivoting::factor as col_piv_qr;
 use faer::linalg::qr::no_pivoting::factor as householder;
-use faer::linalg::svd::{self, ComputeSvdVectors};
 use faer::matrix_free::{BiLinOp, LinOp};
 use faer::{ColMut, ColRef, Conj, MatMut, MatRef, Par};
 use num_complex::Complex;
 use num_traits::{Float, NumCast};
 
+use crate::dense_decomposition::{SingularVectors, SvdWorkspace};
 use crate::error::{Error, Stage};
 use crate::scalar::{Field, Real, Scalar};
 use crate::scratch::{Scratch, refill};
-use crate::sorted_svd::sorted_svd;
 use crate::vector_state::zero_upper;
 
 /// The real number `value` in the real type of the scalar `T`.
@@ -439,13 +438,8 @@ struct DenseWork<T: Scalar> {
     c: Vec<T>,
     /// The triangular factor `R`, `min(m, n) x n`, copied out of `qr`.
     r: Vec<T>,
-    /// The singular values of `R = U S W^H`, in decreasing order, real
-    /// numbers stored as scalars.
-    s: Vec<T>,
-    /// The left singular vectors `U` of `R`, `min(m, n) x min(m, n)`.
-    u: Vec<T>,
-    /// The right singular vectors `W` of `R`, `n x min(m, n)`.
-    w: Vec<T>,
+    /// The singular value decomposition `R = U S W^H`.
+    svd: SvdWorkspace<T>,
     /// The solution `W_r S_r^{-1} U_r^H c` in the pivoted order of the
     /// columns, `n` entries.
     y: Vec<T>,
@@ -472,9 +466,7 @@ impl<T: Scalar> WeightsWorkspace<T> {
                 perm_inv: Vec::new(),
                 c: Vec::new(),
                 r: Vec::new(),
-                s: Vec::new(),
-                u: Vec::new(),
-                w: Vec::new(),
+                svd: SvdWorkspace::new(),
                 y: Vec::new(),
             },
             scratch: Scratch::new(),
@@ -494,7 +486,9 @@ impl<T: Scalar> WeightsWorkspace<T> {
     ///
     /// Port of `solve_overdetermined_vandermonde`. Fails with
     /// [`Error::NoConvergence`] at the stage [`Stage::Weights`] when the
-    /// singular value decomposition of the dense solve does not converge.
+    /// singular value decomposition of the dense solve does not converge, and
+    /// with [`Error::NumericalBreakdown`] at that stage when its matrix or its
+    /// result is not finite.
     pub(crate) fn solve(
         &mut self,
         roots: &[T],
@@ -743,7 +737,9 @@ fn cgls<T: Scalar, A: BiLinOp<T>>(
 /// The pivoted QR factorization in front is what gives the small singular
 /// values to high relative accuracy; see ADR 0004. Fails with
 /// [`Error::NoConvergence`] at the stage [`Stage::Weights`] when the singular
-/// value decomposition does not converge.
+/// value decomposition does not converge, and with
+/// [`Error::NumericalBreakdown`] at that stage when `R` or the decomposition
+/// is not finite.
 fn dense_solve_in<T: Scalar>(
     roots: &[T],
     rhs: &[T],
@@ -767,9 +763,7 @@ fn dense_solve_in<T: Scalar>(
         perm_inv,
         c,
         r,
-        s,
-        u,
-        w,
+        svd,
         y,
     } = work;
 
@@ -800,13 +794,11 @@ fn dense_solve_in<T: Scalar>(
     refill(q_coeff, block_size * size, zero);
     refill(perm, n, 0);
     refill(perm_inv, n, 0);
-    let svd_vectors = ComputeSvdVectors::Thin;
     let stack = scratch.stack(StackReq::any_of(&[
         col_piv_qr::qr_in_place_scratch::<usize, T>(m, n, block_size, par, Default::default()),
         apply_block_householder_sequence_transpose_on_the_left_in_place_scratch::<T>(
             m, block_size, 1,
         ),
-        svd::svd_scratch::<T>(size, n, svd_vectors, svd_vectors, par, Default::default()),
     ]));
     col_piv_qr::qr_in_place(
         MatMut::from_column_major_slice_mut(qr, m, n),
@@ -840,23 +832,14 @@ fn dense_solve_in<T: Scalar>(
             r[i + j * size] = qr[i + j * m];
         }
     }
-    refill(s, size, zero);
-    refill(u, size * size, zero);
-    refill(w, n * size, zero);
-    let decomposition = sorted_svd(
+    let svd = svd.compute(
         MatRef::from_column_major_slice(r, size, n),
-        s,
-        Some(MatMut::from_column_major_slice_mut(u, size, size)),
-        Some(MatMut::from_column_major_slice_mut(w, n, size)),
-        stack,
-        Default::default(),
-    );
-    decomposition.map_err(|_| Error::NoConvergence {
-        stage: Stage::Weights,
-    })?;
+        SingularVectors::ThinBoth,
+        Stage::Weights,
+    )?;
 
     // The rank by the rule of Eigen's `SVDBase::rank()`.
-    let singular_value = |k: usize| s[k].real();
+    let singular_value = |k: usize| svd.values[k];
     let threshold = real_of::<T>(size) * <Real<T> as Float>::epsilon();
     let cut = Float::max(
         singular_value(0) * threshold,
@@ -874,11 +857,11 @@ fn dense_solve_in<T: Scalar>(
     for k in 0..rank {
         let mut t = zero;
         for i in 0..size {
-            t += u[i + k * size].conj() * c[i];
+            t += svd.u[(i, k)].conj() * c[i];
         }
         let t = t.mul_real(<Real<T> as num_traits::One>::one() / singular_value(k));
         for (j, yj) in y.iter_mut().enumerate() {
-            *yj += w[j + k * n] * t;
+            *yj += svd.v[(j, k)] * t;
         }
     }
     for (j, &yj) in y.iter().enumerate() {
@@ -1553,9 +1536,9 @@ mod tests {
         in_all_scalars!(zero_samples_give_zero_weights_without_an_iteration);
     }
 
-    fn a_failure_of_the_singular_value_decomposition_is_reported<T: TestScalar>() {
-        // A root that is NaN: the iteration breaks down and the singular
-        // value decomposition of the dense solve does not converge.
+    fn roots_that_are_not_finite_are_a_breakdown_of_the_dense_solve<T: TestScalar>() {
+        // A root that is NaN: the iteration breaks down, and the
+        // triangular factor of the dense solve is not finite.
         let mut roots = roots_of_modulus::<T>(0.9);
         roots[1] = T::from_parts(f64::NAN, 0.0);
         let rhs = vec![T::from_parts(1.0, 0.0); ROWS];
@@ -1564,7 +1547,7 @@ mod tests {
 
         assert_eq!(
             error,
-            Error::NoConvergence {
+            Error::NumericalBreakdown {
                 stage: Stage::Weights
             },
             "{}",
@@ -1573,8 +1556,8 @@ mod tests {
     }
 
     #[test]
-    fn a_failure_of_the_singular_value_decomposition_is_reported_in_all_scalars() {
-        in_all_scalars!(a_failure_of_the_singular_value_decomposition_is_reported);
+    fn roots_that_are_not_finite_are_a_breakdown_of_the_dense_solve_in_all_scalars() {
+        in_all_scalars!(roots_that_are_not_finite_are_a_breakdown_of_the_dense_solve);
     }
 
     // ----- Comparison with the oracle
