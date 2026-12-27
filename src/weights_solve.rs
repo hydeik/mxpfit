@@ -25,8 +25,8 @@
 //!
 //! The kernel is generic over the four scalars. The Prony roots are complex
 //! also for real samples, so a fit calls it in the complex type, with the
-//! samples cast. Its caller is the [root fit](crate::root_fit), which chooses the
-//! path, the roots and what becomes of the weights.
+//! samples cast. The caller is the [root fit](crate::root_fit), which decides
+//! whether to try the iteration first and what becomes of the weights.
 
 use faer::dyn_stack::{MemStack, StackReq};
 use faer::linalg::householder::{
@@ -384,7 +384,8 @@ pub(crate) enum WeightsPath {
         /// The number of completed iterations.
         iterations: usize,
     },
-    /// The iteration did not converge and the dense solve was taken.
+    /// The dense solve was taken: the iteration did not converge, or the root
+    /// fit did not ask for one.
     Dense {
         /// The number of singular values retained.
         rank: usize,

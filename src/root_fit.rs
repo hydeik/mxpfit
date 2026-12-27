@@ -68,7 +68,7 @@ pub(crate) enum RootPolicy<R> {
 
 /// What a root fit found.
 #[derive(Debug)]
-pub(crate) struct FittedRoots<T: Scalar> {
+pub(crate) struct RootFitOutcome<T: Scalar> {
     /// The exponential sum, on the scale of the given samples.
     pub(crate) sum: ExponentialSum<Complex<Real<T>>>,
     /// How the weights of the sum were obtained.
@@ -180,7 +180,11 @@ impl<T: Scalar> RootFit<T> {
         roots: &[ComplexOf<T>],
         grid: Grid<Real<T>>,
         policy: RootPolicy<Real<T>>,
-    ) -> Result<FittedRoots<T>, Error> {
+    ) -> Result<RootFitOutcome<T>, Error> {
+        debug_assert!(
+            self.scaled_samples.iter().any(|&x| x != T::zero_impl()),
+            "the samples are scaled and not all zero"
+        );
         self.complex_samples.clear();
         self.complex_samples
             .extend(self.scaled_samples.iter().map(|&x| to_complex(x)));
@@ -195,16 +199,10 @@ impl<T: Scalar> RootFit<T> {
             largest_residual,
         } = match policy {
             RootPolicy::SplitAll => self.split_all()?,
-            RootPolicy::RefitAfterMiss { eps } => self.refit_after_miss(eps)?,
+            RootPolicy::RefitAfterMiss { eps } => self.fit_with_refit(eps)?,
         };
-        let sum = exponential_sum::<T>(
-            &self.roots,
-            &self.weights,
-            self.power,
-            grid,
-            split_roots > 0,
-        )?;
-        Ok(FittedRoots {
+        let sum = exponential_sum::<T>(&self.roots, &self.weights, self.power, grid, split_roots)?;
+        Ok(RootFitOutcome {
             sum,
             weights_path: path,
             split_roots,
@@ -227,7 +225,7 @@ impl<T: Scalar> RootFit<T> {
 
     /// The fit of [`RootPolicy::RefitAfterMiss`]; leaves its roots in `roots`
     /// and its weights in `weights`.
-    fn refit_after_miss(&mut self, eps: Real<T>) -> Result<Candidate<Real<T>>, Error> {
+    fn fit_with_refit(&mut self, eps: Real<T>) -> Result<Candidate<Real<T>>, Error> {
         // Port of the part of `prony_roots_on_unit_disk` that drops the
         // negative real roots. The oracle never puts one back.
         self.refit_roots.clear();
@@ -316,6 +314,10 @@ pub(crate) fn restart_accuracy<T: Scalar>(eps: Real<T>) -> Real<T> {
 }
 
 /// Replaces the contents of `to` by `from`, in the storage of `to`.
+///
+/// The root fit copies and does not swap: with a swap the two buffers would
+/// change places, and a repeated fit would grow each to the larger of the
+/// sizes.
 fn copy_into<V: Copy>(to: &mut Vec<V>, from: &[V]) {
     to.clear();
     to.extend_from_slice(from);
@@ -353,8 +355,9 @@ fn discard_small_terms<T: Scalar>(
 
 /// The buffers every solver needs in a fit of `max_terms` terms to
 /// `n_samples` samples, beside those of its own: the scaled and the complex
-/// samples, the Prony roots and the weights. A solver adds its own buffers and checks the
-/// sum before it allocates anything.
+/// samples, the Prony roots with the matrix they are computed from, and the
+/// weights. A solver adds its own buffers and checks the sum before it
+/// allocates anything.
 pub(crate) fn fit_storage<T: Scalar>(n_samples: usize, max_terms: usize) -> Storage {
     let (n, m) = (n_samples, max_terms);
     Storage::new()
@@ -460,8 +463,8 @@ fn is_negative_real<T: Scalar>(z: ComplexOf<T>) -> bool {
 /// defect: its sum misses the samples unless $x_0 = 0$, the only case its
 /// examples and the fixtures have.
 ///
-/// With `split_negative_real_roots`, for real samples only, a negative real
-/// root becomes the two terms with the
+/// `split_roots` is the number of negative real roots to split: all of them,
+/// or zero to split none. A root that is split becomes the two terms with the
 /// exponents $(-\log |z| \mp i \pi) / \delta$ and half the weight each, so
 /// that the sum stays real on the grid. Port of
 /// `gen_prony_like_method_result::create`.
@@ -476,12 +479,12 @@ fn exponential_sum<T: Scalar>(
     weights: &[ComplexOf<T>],
     weight_power: i32,
     grid: Grid<Real<T>>,
-    split_negative_real_roots: bool,
+    split_roots: usize,
 ) -> Result<ExponentialSum<Complex<Real<T>>>, Error> {
     debug_assert_eq!(roots.len(), weights.len());
     let zero = Real::<T>::zero();
     let Grid { x0, delta } = grid;
-    let split = split_negative_real_roots && roots.iter().any(|&z| is_negative_real::<T>(z));
+    let split = split_roots > 0;
     // `w exp(x0 a)`
     let shifted =
         |w: Complex<Real<T>>, a: Complex<Real<T>>| w * Complex::new(x0 * a.re, x0 * a.im).exp();
@@ -515,12 +518,7 @@ fn exponential_sum<T: Scalar>(
         if normal(by_halves) { by_halves } else { direct }
     };
 
-    let n_terms = roots.len()
-        + if split {
-            roots.iter().filter(|&&z| is_negative_real::<T>(z)).count()
-        } else {
-            0
-        };
+    let n_terms = roots.len() + split_roots;
     let mut exponents = Vec::with_capacity(n_terms);
     let mut sum_weights = Vec::with_capacity(n_terms);
     for (&z, &w) in roots.iter().zip(weights) {
@@ -642,7 +640,7 @@ mod tests {
         samples: &[T],
         roots: &[f64],
         policy: RootPolicy<Real<T>>,
-    ) -> FittedRoots<T> {
+    ) -> RootFitOutcome<T> {
         let mut root_fit = RootFit::new();
         root_fit.scale(samples).unwrap();
         root_fit
@@ -658,11 +656,11 @@ mod tests {
             .collect()
     }
 
-    fn exponents<T: TestScalar>(fitted: &FittedRoots<T>) -> Vec<C64> {
+    fn exponents<T: TestScalar>(fitted: &RootFitOutcome<T>) -> Vec<C64> {
         widen::<T>(fitted.sum.parts().0)
     }
 
-    fn weights<T: TestScalar>(fitted: &FittedRoots<T>) -> Vec<C64> {
+    fn weights<T: TestScalar>(fitted: &RootFitOutcome<T>) -> Vec<C64> {
         widen::<T>(fitted.sum.parts().1)
     }
 
@@ -1059,18 +1057,12 @@ mod tests {
 
     #[test]
     fn a_root_below_the_normal_numbers_is_replaced_by_epsilon_in_all_scalars() {
-        a_root_below_the_normal_numbers_is_replaced_by_epsilon::<f32>();
-        a_root_below_the_normal_numbers_is_replaced_by_epsilon::<Complex<f32>>();
-        a_root_below_the_normal_numbers_is_replaced_by_epsilon::<f64>();
-        a_root_below_the_normal_numbers_is_replaced_by_epsilon::<Complex<f64>>();
+        in_all_scalars!(a_root_below_the_normal_numbers_is_replaced_by_epsilon);
     }
 
     #[test]
     fn roots_are_kept_up_to_the_growth_the_scalar_can_hold_in_all_scalars() {
-        roots_are_kept_up_to_the_growth_the_scalar_can_hold::<f32>();
-        roots_are_kept_up_to_the_growth_the_scalar_can_hold::<Complex<f32>>();
-        roots_are_kept_up_to_the_growth_the_scalar_can_hold::<f64>();
-        roots_are_kept_up_to_the_growth_the_scalar_can_hold::<Complex<f64>>();
+        in_all_scalars!(roots_are_kept_up_to_the_growth_the_scalar_can_hold);
     }
 
     /// A sum whose values overflow on the grid has the residual infinity. So
@@ -1088,10 +1080,7 @@ mod tests {
 
     #[test]
     fn a_residual_that_is_not_finite_is_infinite_in_all_scalars() {
-        a_residual_that_is_not_finite_is_infinite::<f32>();
-        a_residual_that_is_not_finite_is_infinite::<Complex<f32>>();
-        a_residual_that_is_not_finite_is_infinite::<f64>();
-        a_residual_that_is_not_finite_is_infinite::<Complex<f64>>();
+        in_all_scalars!(a_residual_that_is_not_finite_is_infinite);
     }
 
     /// An infinite root, which ESPIRA-I can give, has a growth beyond every
@@ -1109,9 +1098,6 @@ mod tests {
 
     #[test]
     fn an_infinite_root_is_dropped_in_all_scalars() {
-        an_infinite_root_is_dropped::<f32>();
-        an_infinite_root_is_dropped::<Complex<f32>>();
-        an_infinite_root_is_dropped::<f64>();
-        an_infinite_root_is_dropped::<Complex<f64>>();
+        in_all_scalars!(an_infinite_root_is_dropped);
     }
 }
