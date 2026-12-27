@@ -159,10 +159,15 @@ impl<T: Scalar> SignalSubspace<T> {
             // The Lanczos vectors.
             .matrices::<T>(1, rows, nsteps)
             .matrices::<T>(1, cols, nsteps)
-            // The truncation of the Lanczos subspace: the bidiagonal matrix,
-            // its singular vectors and four matrices for their computation;
-            // the dominant ones and the basis.
-            .matrices::<Real<T>>(2 + 4, nsteps, nsteps)
+            // The truncation of the Lanczos subspace: the bidiagonal matrix
+            // and its singular value decomposition; the dominant singular
+            // vectors and the basis.
+            .matrices::<Real<T>>(1, nsteps, nsteps)
+            .and(SvdWorkspace::<Real<T>>::storage(
+                nsteps,
+                nsteps,
+                SingularVectors::Right,
+            ))
             .matrices::<T>(1, nsteps, max_terms)
             .matrices::<T>(1, cols, max_terms)
     }

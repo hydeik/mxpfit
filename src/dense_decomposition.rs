@@ -1,5 +1,5 @@
-//! The dense decompositions of a fit: the singular value decomposition and
-//! the eigenvalues of a small matrix, by faer.
+//! The singular value decompositions and the eigenvalue solves of a fit, by
+//! faer.
 //!
 //! [`SvdWorkspace`] and [`EigenvalueWorkspace`] take a matrix and the stage of
 //! the fit it belongs to, and lend the result. They own the buffers of the
@@ -110,20 +110,20 @@ impl<T: Scalar> SvdWorkspace<T> {
         // real matrices for their computation by divide and conquer. A wide
         // matrix is transposed, and the right vectors are then on the side
         // that takes a matrix more.
-        let (sides, real) = match vectors {
+        let (sides, real_matrices) = match vectors {
             SingularVectors::ThinBoth => (2, 4),
             _ if cols > rows => (1, 3),
             _ => (1, 2),
         };
         // For a complex scalar, the singular vectors of the bidiagonal matrix
         // as real numbers.
-        let real = if T::IS_REAL { real } else { real + sides };
+        let real_matrices = real_matrices + if T::IS_REAL { 0 } else { sides };
         Storage::new()
             .matrices::<T>(1, rows, u_cols)
             .matrices::<T>(1, cols, v_cols)
             .matrices::<T>(1, rows, cols)
             .matrices::<T>(sides, size, size)
-            .matrices::<Real<T>>(real, size, size)
+            .matrices::<Real<T>>(real_matrices, size, size)
     }
 
     /// The scratch memory faer asks for.
@@ -437,17 +437,24 @@ mod tests {
         }
     }
 
-    /// The Hankel matrix of `x^2 exp(-x^2/2)` on `[0, 20)`, whose singular
-    /// values faer returns out of order in single precision (issue #124).
+    /// The Hankel matrix of `x^2 exp(-x^2/2)`, whose singular values faer
+    /// returns out of order (issue #124): in single precision for `x` in
+    /// `[0, 20)`, in double precision in `[0, 60)` for real and in `[0, 80)`
+    /// for complex matrices. With twelve columns more
+    /// the right singular vectors without a value have to stay the last.
     fn a_hankel_matrix_with_a_tail_of_small_values_is_decomposed<T: TestScalar>() {
         let mut workspace = SvdWorkspace::<T>::new();
-        for order in [128, 256] {
-            let a = Mat::<T>::from_fn(order, order, |i, j| {
-                let x = 10.0 * (i + j) as f64 / order as f64;
-                T::from_parts(x * x * (-x * x / 2.0).exp(), 0.0)
-            });
+        for (end, order) in [(20.0, 128), (20.0, 256), (60.0, 256), (80.0, 128)] {
+            for (cols, vectors) in [
+                (order, SingularVectors::ThinBoth),
+                (order, SingularVectors::Right),
+                (order + 12, SingularVectors::FullRight),
+            ] {
+                let a = Mat::<T>::from_fn(order, cols, |i, j| {
+                    let x = end * (i + j) as f64 / (2 * order) as f64;
+                    T::from_parts(x * x * (-x * x / 2.0).exp(), 0.0)
+                });
 
-            for vectors in [SingularVectors::ThinBoth, SingularVectors::Right] {
                 let svd = workspace.compute(a.as_ref(), vectors, STAGE).unwrap();
 
                 assert_decomposes(&svd, a.as_ref(), 50.0);
@@ -536,7 +543,7 @@ mod tests {
     }
 
     /// faer calls such a matrix a lack of convergence.
-    fn the_decomposition_of_a_matrix_that_is_not_finite_is_a_breakdown<T: TestScalar>() {
+    fn the_decomposition_of_a_matrix_that_is_not_finite_is_an_error<T: TestScalar>() {
         let mut workspace = SvdWorkspace::<T>::new();
         for (rows, cols) in [(6, 6), (9, 4), (4, 9)] {
             let finite = Random(7).matrix::<T>(rows, cols);
@@ -556,8 +563,8 @@ mod tests {
     }
 
     #[test]
-    fn the_decomposition_of_a_matrix_that_is_not_finite_is_a_breakdown_in_all_scalars() {
-        in_all_scalars!(the_decomposition_of_a_matrix_that_is_not_finite_is_a_breakdown);
+    fn the_decomposition_of_a_matrix_that_is_not_finite_is_an_error_in_all_scalars() {
+        in_all_scalars!(the_decomposition_of_a_matrix_that_is_not_finite_is_an_error);
     }
 
     /// The buffers counted against the singular vectors and the scratch memory
@@ -677,7 +684,7 @@ mod tests {
     }
 
     /// faer calls such a matrix a lack of convergence.
-    fn the_eigenvalue_solve_of_a_matrix_that_is_not_finite_is_a_breakdown<T: TestScalar>() {
+    fn the_eigenvalue_solve_of_a_matrix_that_is_not_finite_is_an_error<T: TestScalar>() {
         let mut workspace = EigenvalueWorkspace::<T>::new();
         for n in [1, 2, 6] {
             let finite = Random(5).matrix::<T>(n, n);
@@ -696,8 +703,8 @@ mod tests {
     }
 
     #[test]
-    fn the_eigenvalue_solve_of_a_matrix_that_is_not_finite_is_a_breakdown_in_all_scalars() {
-        in_all_scalars!(the_eigenvalue_solve_of_a_matrix_that_is_not_finite_is_a_breakdown);
+    fn the_eigenvalue_solve_of_a_matrix_that_is_not_finite_is_an_error_in_all_scalars() {
+        in_all_scalars!(the_eigenvalue_solve_of_a_matrix_that_is_not_finite_is_an_error);
     }
 
     fn a_repeated_eigenvalue_solve_allocates_nothing<T: TestScalar>() {

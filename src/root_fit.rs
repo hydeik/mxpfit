@@ -175,7 +175,8 @@ impl<T: Scalar> RootFit<T> {
     ///   singular value decomposition of the dense solve does not converge;
     /// - [`Error::NumericalBreakdown`] when an exponent (stage
     ///   [`Stage::PronyRoots`]) or a weight (stage [`Stage::Weights`]) of the
-    ///   sum is not finite. A refit that is taken and breaks down is an error:
+    ///   sum is not finite, or the singular value decomposition of the dense
+    ///   solve or its matrix (stage [`Stage::Weights`]). A refit that is taken and breaks down is an error:
     ///   the fit before it is known to miss the samples.
     pub(crate) fn fit(
         &mut self,

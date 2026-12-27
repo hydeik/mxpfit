@@ -111,7 +111,7 @@ impl<T: Scalar> EspiraRoots<T> {
     ///
     /// # Errors
     ///
-    /// At the stage [`Stage::PronyRoots`](crate::Stage::PronyRoots), [`Error::NoConvergence`] when the
+    /// At the stage [`Stage::PronyRoots`], [`Error::NoConvergence`] when the
     /// eigenvalue solve fails and [`Error::NumericalBreakdown`] when its matrix
     /// or an eigenvalue is not finite. The infinite root of the second source
     /// is not an error: it is no result of the eigenvalue solve.
@@ -197,7 +197,8 @@ impl<T: Scalar> EspiraRoots<T> {
     /// # Errors
     ///
     /// As [`poles_of_the_approximant`](Self::poles_of_the_approximant), and
-    /// [`Error::NoConvergence`] when a singular value decomposition fails.
+    /// the same two for the singular value decompositions: when one fails, and
+    /// when its matrix, as the Loewner matrices, or its result is not finite.
     pub(crate) fn roots_of_the_loewner_pencil(
         &mut self,
         support: &SupportPoints<T>,
