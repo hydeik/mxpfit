@@ -12,6 +12,10 @@
 //!   loses directions, and is skipped;
 //! - it reports a matrix that is not finite as a lack of convergence;
 //! - it leaves the upper parts of the vector registers in use.
+//!
+//! No code of a fit should call the singular value decomposition of faer
+//! directly: every caller takes the dominant singular values from the front,
+//! and the order in which faer returns them cannot be relied on.
 
 use faer::diag::DiagMut;
 use faer::dyn_stack::StackReq;
@@ -156,7 +160,7 @@ impl<T: Scalar> SvdWorkspace<T> {
     ) -> Result<Svd<'_, T>, Error> {
         let (rows, cols) = matrix.shape();
         let size = rows.min(cols);
-        check_matrix(matrix, stage)?;
+        check_finite_matrix(matrix, stage)?;
         let (u_cols, v_cols) = vectors.counts(rows, cols);
         let zero = T::zero_impl();
         refill(&mut self.diagonal, size, zero);
@@ -212,6 +216,12 @@ impl<T: Scalar> EigenvalueWorkspace<T> {
         }
     }
 
+    /// The large buffers for a matrix of the order `order`: the two matrices
+    /// of that order in the scratch memory. The matrix itself is the caller's.
+    pub(crate) fn storage(order: usize) -> Storage {
+        Storage::new().matrices::<T>(2, order, order)
+    }
+
     /// The eigenvalues of the square `matrix`, in the order in which they are
     /// computed. For a real scalar they are real or in exact conjugate pairs.
     ///
@@ -225,7 +235,7 @@ impl<T: Scalar> EigenvalueWorkspace<T> {
         matrix: MatRef<'_, T>,
         stage: Stage,
     ) -> Result<&[Complex<Real<T>>], Error> {
-        check_matrix(matrix, stage)?;
+        check_finite_matrix(matrix, stage)?;
         let zero = Real::<T>::zero();
         refill(
             &mut self.eigenvalues,
@@ -322,7 +332,7 @@ impl_eigenvalue_solver!(f64);
 /// Refuses a `matrix` that is not finite, with
 /// [`Error::NumericalBreakdown`] at the stage `stage`: faer reports it as a
 /// lack of convergence.
-fn check_matrix<T: Scalar>(matrix: MatRef<'_, T>, stage: Stage) -> Result<(), Error> {
+fn check_finite_matrix<T: Scalar>(matrix: MatRef<'_, T>, stage: Stage) -> Result<(), Error> {
     let mut columns = (0..matrix.ncols()).map(|j| matrix.col(j));
     if columns.all(|column| column.iter().all(|x| x.is_finite())) {
         Ok(())
@@ -386,18 +396,9 @@ mod tests {
 
     use super::*;
     use crate::allocations;
-    use crate::test_support::{C64, Random, TestScalar};
+    use crate::test_support::{C64, Random, TestScalar, in_all_scalars};
 
     const STAGE: Stage = Stage::Weights;
-
-    macro_rules! in_all_scalars {
-        ($test:ident) => {
-            $test::<f32>();
-            $test::<Complex<f32>>();
-            $test::<f64>();
-            $test::<Complex<f64>>();
-        };
-    }
 
     /// Checks that `svd` is a decomposition of `a`: the values in descending
     /// order, orthonormal vectors, and `A V = U S`; without the left vectors
@@ -440,8 +441,8 @@ mod tests {
     /// The Hankel matrix of `x^2 exp(-x^2/2)`, whose singular values faer
     /// returns out of order (issue #124): in single precision for `x` in
     /// `[0, 20)`, in double precision in `[0, 60)` for real and in `[0, 80)`
-    /// for complex matrices. With twelve columns more
-    /// the right singular vectors without a value have to stay the last.
+    /// for complex matrices. With twelve columns more the right singular
+    /// vectors without a value have to stay the last.
     fn a_hankel_matrix_with_a_tail_of_small_values_is_decomposed<T: TestScalar>() {
         let mut workspace = SvdWorkspace::<T>::new();
         for (end, order) in [(20.0, 128), (20.0, 256), (60.0, 256), (80.0, 128)] {
@@ -724,5 +725,23 @@ mod tests {
     #[test]
     fn a_repeated_eigenvalue_solve_allocates_nothing_in_all_scalars() {
         in_all_scalars!(a_repeated_eigenvalue_solve_allocates_nothing);
+    }
+
+    /// The buffers counted against the scratch memory faer asks for.
+    fn the_storage_is_close_to_what_the_eigenvalue_solve_needs<T: TestScalar>() {
+        let no = ComputeEigenvectors::No;
+        for order in [2000, 8000] {
+            let scratch = evd::evd_scratch::<T>(order, no, no, Par::Seq, Default::default());
+
+            let counted = EigenvalueWorkspace::<T>::storage(order).bytes().unwrap();
+
+            let ratio = counted as f64 / scratch.size_bytes() as f64;
+            assert!((0.95..1.1).contains(&ratio), "{}, {order}: {ratio}", T::TAG);
+        }
+    }
+
+    #[test]
+    fn the_storage_is_close_to_what_the_eigenvalue_solve_needs_in_all_scalars() {
+        in_all_scalars!(the_storage_is_close_to_what_the_eigenvalue_solve_needs);
     }
 }

@@ -876,7 +876,7 @@ mod tests {
 
     use super::*;
     use crate::fixtures;
-    use crate::test_support::{C64, Random, TestScalar};
+    use crate::test_support::{C64, Random, TestScalar, in_all_scalars};
 
     impl GramianLdlt {
         /// Factorizes the Gramian of the matrix with `rows` rows in `roots`.
@@ -977,15 +977,6 @@ mod tests {
     }
 
     /// Runs a test in the four scalar types.
-    macro_rules! in_all_scalars {
-        ($test:ident) => {
-            $test::<f32>();
-            $test::<Complex<f32>>();
-            $test::<f64>();
-            $test::<Complex<f64>>();
-        };
-    }
-
     /// The moduli the tests of the corrected diagonal run at: on the unit
     /// circle, on both sides of the threshold `cbrt(eps)`, outside the unit
     /// circle, and well inside the unit disk.
@@ -1536,8 +1527,8 @@ mod tests {
         in_all_scalars!(zero_samples_give_zero_weights_without_an_iteration);
     }
 
-    fn roots_that_are_not_finite_are_a_breakdown_of_the_dense_solve<T: TestScalar>() {
-        // A root that is NaN: the iteration breaks down, and the
+    fn roots_that_are_not_finite_are_an_error_of_the_dense_solve<T: TestScalar>() {
+        // A root that is NaN: the iteration does not converge, and the
         // triangular factor of the dense solve is not finite.
         let mut roots = roots_of_modulus::<T>(0.9);
         roots[1] = T::from_parts(f64::NAN, 0.0);
@@ -1556,8 +1547,8 @@ mod tests {
     }
 
     #[test]
-    fn roots_that_are_not_finite_are_a_breakdown_of_the_dense_solve_in_all_scalars() {
-        in_all_scalars!(roots_that_are_not_finite_are_a_breakdown_of_the_dense_solve);
+    fn roots_that_are_not_finite_are_an_error_of_the_dense_solve_in_all_scalars() {
+        in_all_scalars!(roots_that_are_not_finite_are_an_error_of_the_dense_solve);
     }
 
     // ----- Comparison with the oracle

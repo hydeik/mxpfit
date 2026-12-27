@@ -543,16 +543,7 @@ mod tests {
 
     use super::*;
     use crate::allocations;
-    use crate::test_support::{C64, Random, TestScalar, unit_norm_defect};
-
-    macro_rules! in_all_scalars {
-        ($test:ident) => {
-            $test::<f32>();
-            $test::<Complex<f32>>();
-            $test::<f64>();
-            $test::<Complex<f64>>();
-        };
-    }
+    use crate::test_support::{C64, Random, TestScalar, in_all_scalars, unit_norm_defect};
 
     /// The accuracy of the computations: below the smallest singular value of
     /// the Hankel matrices of [`four_terms`], and above the rounding errors. In

@@ -71,8 +71,9 @@ pub enum Error {
         /// The stage that failed.
         stage: Stage,
     },
-    /// The computation left the finite numbers: an exponent or a weight is
-    /// NaN or infinite, so that there is no finite sum to return.
+    /// The computation left the finite numbers, so that there is no finite sum
+    /// to return: an exponent or a weight is NaN or infinite, or already a
+    /// matrix they are computed from or the result of its decomposition.
     ///
     /// A sum that is finite and misses the samples of a fit is not an error,
     /// also when its values overflow on the grid; see

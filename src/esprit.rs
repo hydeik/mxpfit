@@ -225,7 +225,8 @@ impl<T: Scalar> Esprit<T> {
     ///   finite samples, and not guaranteed against, the decomposition being
     ///   iterative;
     /// - [`Error::NumericalBreakdown`] when an exponent or a weight is not
-    ///   finite, so that there is no sum to return.
+    ///   finite, or a matrix they are computed from or the result of its
+    ///   decomposition, so that there is no sum to return.
     ///
     /// A fit of finite samples is never an error because it is poor: a sum
     /// that misses the samples is an `Ok`. So it is with an impulse between

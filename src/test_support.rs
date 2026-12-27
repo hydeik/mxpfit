@@ -89,6 +89,17 @@ macro_rules! impl_test_scalar {
 impl_test_scalar!(f32, "f32", "c32");
 impl_test_scalar!(f64, "f64", "c64");
 
+/// Calls the generic function `$test` in each of the four scalars.
+macro_rules! in_all_scalars {
+    ($test:ident) => {
+        $test::<f32>();
+        $test::<num_complex::Complex<f32>>();
+        $test::<f64>();
+        $test::<num_complex::Complex<f64>>();
+    };
+}
+pub(crate) use in_all_scalars;
+
 /// The deviation of the squared norm of `x` from one, in units of the machine
 /// epsilon of the scalar. The sum is compensated (Neumaier), so that its own
 /// rounding errors do not count for a long vector in double precision.

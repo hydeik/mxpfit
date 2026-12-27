@@ -518,12 +518,14 @@ impl<T: Scalar> Espira<T> {
     ///   [`Stage::Weights`](crate::Stage::Weights) for the weights. This is
     ///   not expected for finite samples, and not guaranteed against, the
     ///   decompositions being iterative;
-    /// - [`Error::NumericalBreakdown`] when the computation leaves the finite
-    ///   numbers, so that there is no sum to return. The known cause is a
-    ///   weight, at the stage [`Stage::Weights`](crate::Stage::Weights), that
-    ///   leaves the range of the scalar as it is scaled back to the size of
-    ///   the samples or shifted by `grid.x0`. Use smaller samples, an origin
-    ///   of $x$ close to the grid, so that `grid.x0` is small, or `f64`.
+    /// - [`Error::NumericalBreakdown`] when an exponent or a weight is not
+    ///   finite, or a matrix they are computed from or the result of its
+    ///   decomposition, so that there is no sum to return. The known cause is
+    ///   a weight, at the stage [`Stage::Weights`](crate::Stage::Weights),
+    ///   that leaves the range of the scalar as it is scaled back to the size
+    ///   of the samples or shifted by `grid.x0`. Use smaller samples, an
+    ///   origin of $x$ close to the grid, so that `grid.x0` is small, or
+    ///   `f64`.
     ///
     /// A fit of finite samples is never an error because it is poor: a sum
     /// that misses the samples is an `Ok`, and [`EspiraFitInfo::residual`]
