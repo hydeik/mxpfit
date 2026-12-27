@@ -56,25 +56,17 @@ use faer::{MatMut, MatRef, Par};
 use num_complex::Complex;
 use num_traits::{Float, Zero};
 
-use crate::error::{Error, Stage};
+use crate::error::Error;
 use crate::prony::{ComplexOf, real_of};
+use crate::reflector::Reflector;
 use crate::scalar::{Field, Real, Scalar};
 use crate::scratch::{Scratch, refill};
 use crate::sorted_svd::{sorted_svd, svd_params_without_qr};
-use crate::support_points::{LoewnerValues, SupportPoints};
+use crate::support_points::{BREAKDOWN, LoewnerValues, NO_CONVERGENCE, SupportPoints};
 
-/// The error of a value that is NaN or infinite.
-const BREAKDOWN: Error = Error::NumericalBreakdown {
-    stage: Stage::PronyRoots,
-};
-
-/// The error of a decomposition that fails.
-const NO_CONVERGENCE: Error = Error::NoConvergence {
-    stage: Stage::PronyRoots,
-};
-
-/// The computation of the Prony roots, with its storage; the buffers grow to
-/// the size needed and are kept.
+/// The computation of the Prony roots. The buffers of this type grow to the
+/// size needed and are kept; the singular vectors and the smaller work arrays
+/// are allocated in every computation.
 ///
 /// For real samples the roots are real or in exact conjugate pairs. They are
 /// returned as they are computed: a root can be zero or infinite, and surplus
@@ -105,34 +97,42 @@ impl<T: Scalar> EspiraRoots<T> {
     /// The Prony roots of ESPIRA-I: the poles of the approximant of the last
     /// selection of `support`, one less than support points.
     ///
-    /// With `zero_sum`, as the selection reports it, there are two less: the
-    /// sum of the weights is taken as zero, and the infinite eigenvalue that
-    /// belongs to it is left out whatever rounding makes of it.
+    /// When the selection took the weights of sum zero there are two less.
+    /// An infinite root can come from two sources, which are treated
+    /// differently:
+    ///
+    /// - The selection imposed $\sum_k w_k = 0$. The approximant is one of the
+    ///   smaller degree then, and the infinite eigenvalue belongs to the
+    ///   pencil and not to it. It is no root and is left out by construction,
+    ///   whatever rounding makes of the sum.
+    /// - The sum, or for weights of sum zero the next moment
+    ///   $\sum_k x_k w_k$, happens to vanish without having been imposed. The
+    ///   approximant has an infinite pole then, which is returned as a root;
+    ///   the rule for the growth drops it later.
     ///
     /// # Errors
     ///
-    /// At the stage [`Stage::PronyRoots`], [`Error::NoConvergence`] when the
+    /// At the stage [`Stage::PronyRoots`](crate::Stage::PronyRoots), [`Error::NoConvergence`] when the
     /// eigenvalue solve fails and [`Error::NumericalBreakdown`] when a root is
     /// NaN. An infinite root is not an error.
     pub(crate) fn poles_of_the_approximant(
         &mut self,
         support: &SupportPoints<T>,
-        zero_sum: bool,
     ) -> Result<&[ComplexOf<T>], Error> {
-        let nodes: Vec<_> = support
+        let unit_roots: Vec<_> = support
             .points()
             .iter()
             .map(|&k| support.unit_root(k))
             .collect();
-        self.poles(&nodes, support.coordinates(), zero_sum)
+        self.poles(&unit_roots, support.coordinates(), support.zero_sum())
     }
 
-    /// The zeros of $\sum_k w_k / (z - x_k)$ for the `nodes` $x_k$ and the
-    /// `coordinates` of the weights. For a real scalar a node that is not real
+    /// The zeros of $\sum_k w_k / (z - x_k)$ for the `unit_roots` $x_k$ and the
+    /// `coordinates` of the weights. For a real scalar one that is not real
     /// is followed by its conjugate.
     fn poles(
         &mut self,
-        nodes: &[ComplexOf<T>],
+        unit_roots: &[ComplexOf<T>],
         coordinates: &[T],
         zero_sum: bool,
     ) -> Result<&[ComplexOf<T>], Error> {
@@ -140,9 +140,9 @@ impl<T: Scalar> EspiraRoots<T> {
         if !coordinates.iter().all(|w| w.is_finite()) {
             return Err(BREAKDOWN);
         }
-        let size = nodes.len();
+        let size = unit_roots.len();
         let mut w = coordinates.to_vec();
-        let (mut d, mut e) = nodes_in_the_real_basis::<T>(nodes);
+        let (mut d, mut e) = unit_roots_in_the_real_basis::<T>(unit_roots);
 
         // Step j turns the basis such that its vector j is the direction of
         // (D^*)^j e orthogonal to the vectors before it. The first j
@@ -151,29 +151,32 @@ impl<T: Scalar> EspiraRoots<T> {
         // `size - 1 - j`.
         for j in 0..size.saturating_sub(1) {
             let at = |i: usize, k: usize| i + k * size;
-            Reflector::new(&e, j).apply(&mut d, &mut w);
+            change_basis(&Reflector::new(&e, j), &mut d, &mut w);
             if j > 0 || !zero_sum {
-                Reflector::new(&w, j + 1).apply(&mut d, &mut w);
-                // The first row belongs to the vector that is orthogonal to w
-                // in the span of the basis vectors j and j + 1, divided by the
-                // component of w along vector j.
-                let ratio = Field::div(w[j + 1], w[j]);
-                self.matrix.clear();
-                for k in j + 1..size {
-                    self.matrix
-                        .extend_from_slice(&d[at(j + 1, k)..at(0, k + 1)]);
-                    let first = self.matrix.len() - (size - 1 - j);
-                    self.matrix[first] -= ratio * d[at(j, k)];
-                }
-                if self.matrix.iter().all(|x| x.is_finite()) {
-                    balance_first_row(&mut self.matrix, size - 1 - j);
-                    self.append_eigenvalues(size - 1 - j)?;
+                change_basis(&Reflector::new(&w, j + 1), &mut d, &mut w);
+                // A component below the normal numbers counts as zero. The
+                // quotient by any other is at most 1 / MIN_POSITIVE, a quarter
+                // of the largest number, so nothing overflows.
+                if w[j].abs() >= Real::<T>::min_positive_value() {
+                    // The first row belongs to the vector that is orthogonal
+                    // to w in the span of the basis vectors j and j + 1,
+                    // divided by the component of w along vector j.
+                    let order = size - 1 - j;
+                    let ratio = Field::div(w[j + 1], w[j]);
+                    self.matrix.clear();
+                    for k in j + 1..size {
+                        self.matrix
+                            .extend_from_slice(&d[at(j + 1, k)..at(0, k + 1)]);
+                        let first = self.matrix.len() - order;
+                        self.matrix[first] -= ratio * d[at(j, k)];
+                    }
+                    balance_first_row(&mut self.matrix, order);
+                    self.append_eigenvalues(order)?;
                     break;
                 }
-                let zero = Real::<T>::zero();
                 self.roots.push(<ComplexOf<T> as Field>::from_re_im(
                     Real::<T>::infinity(),
-                    zero,
+                    Real::<T>::zero(),
                 ));
             }
             for (k, e) in e.iter_mut().enumerate() {
@@ -221,7 +224,7 @@ impl<T: Scalar> EspiraRoots<T> {
         let cols = 2 * points;
         let rows = self.loewner.len() / cols;
         let joint = MatRef::from_column_major_slice(&self.loewner, rows, cols);
-        let Svd { values, v, .. } = right_svd(joint, false, &mut self.scratch)?;
+        let Svd { values, v, .. } = right_svd(joint, ComputeSvdVectors::No, &mut self.scratch)?;
         let rank = numerical_rank::<T>(&values, cols).min(most);
         if rank == 0 {
             return Ok(&self.roots);
@@ -237,7 +240,7 @@ impl<T: Scalar> EspiraRoots<T> {
             values,
             u,
             v: right,
-        } = right_svd(upper, true, &mut self.scratch)?;
+        } = right_svd(upper, ComputeSvdVectors::Thin, &mut self.scratch)?;
         let kept = numerical_rank::<T>(&values, points);
         let zero = T::zero_impl();
         self.matrix.clear();
@@ -303,17 +306,17 @@ struct Svd<T> {
     v: Vec<T>,
 }
 
-/// The singular values and the right singular vectors of `matrix`, and with
-/// `left` the left ones.
+/// The thin singular value decomposition of `matrix`, with the left singular
+/// vectors unless `left` is [`ComputeSvdVectors::No`].
 ///
 /// # Errors
 ///
-/// At the stage [`Stage::PronyRoots`], [`Error::NoConvergence`] when the
+/// At the stage [`Stage::PronyRoots`](crate::Stage::PronyRoots), [`Error::NoConvergence`] when the
 /// decomposition fails and [`Error::NumericalBreakdown`] when `matrix` or the
 /// result is not finite.
 fn right_svd<T: Scalar>(
     matrix: MatRef<'_, T>,
-    left: bool,
+    left: ComputeSvdVectors,
     scratch: &mut Scratch,
 ) -> Result<Svd<T>, Error> {
     let (rows, cols) = matrix.shape();
@@ -324,20 +327,23 @@ fn right_svd<T: Scalar>(
     let size = rows.min(cols);
     let zero = T::zero_impl();
     let mut values = vec![zero; size];
-    let mut u = vec![zero; if left { rows * size } else { 0 }];
-    let mut v = vec![zero; cols * size];
     let thin = ComputeSvdVectors::Thin;
-    let vectors_u = if left { thin } else { ComputeSvdVectors::No };
+    let (left, left_cols) = match left {
+        ComputeSvdVectors::No => (left, 0),
+        _ => (thin, size),
+    };
+    let mut u = vec![zero; rows * left_cols];
+    let mut v = vec![zero; cols * size];
     let params = svd_params_without_qr::<T>();
     sorted_svd(
         matrix,
         &mut values,
-        left.then(|| MatMut::from_column_major_slice_mut(&mut u, rows, size)),
+        (left_cols > 0).then(|| MatMut::from_column_major_slice_mut(&mut u, rows, size)),
         Some(MatMut::from_column_major_slice_mut(&mut v, cols, size)),
         scratch.stack(svd::svd_scratch::<T>(
             rows,
             cols,
-            vectors_u,
+            left,
             thin,
             Par::Seq,
             params,
@@ -363,17 +369,17 @@ fn numerical_rank<T: Scalar>(values: &[T], size: usize) -> usize {
         .count()
 }
 
-/// The matrix $D$ of the `nodes`, column-major, and the vector $e$; for a real
+/// The matrix $D$ of the `unit_roots`, column-major, and the vector $e$; for a real
 /// scalar in the [real basis](crate::support_points#the-real-basis), where the
 /// pair $x$, $\bar x$ gives a block of the order two, and the entries
 /// $\sqrt 2$ and 0 of $e$.
-fn nodes_in_the_real_basis<T: Scalar>(nodes: &[ComplexOf<T>]) -> (Vec<T>, Vec<T>) {
-    let size = nodes.len();
+fn unit_roots_in_the_real_basis<T: Scalar>(unit_roots: &[ComplexOf<T>]) -> (Vec<T>, Vec<T>) {
+    let size = unit_roots.len();
     let mut d = vec![T::zero_impl(); size * size];
     let mut e = vec![T::one_impl(); size];
     let mut at = 0;
     while at < size {
-        let (re, im) = (nodes[at].real(), nodes[at].imag());
+        let (re, im) = (unit_roots[at].real(), unit_roots[at].imag());
         let diagonal = at * (size + 1);
         d[diagonal] = T::from_re_im(re, im);
         if T::IS_REAL && im != Real::<T>::zero() {
@@ -390,6 +396,13 @@ fn nodes_in_the_real_basis<T: Scalar>(nodes: &[ComplexOf<T>]) -> (Vec<T>, Vec<T>
     (d, e)
 }
 
+/// Changes the basis of `matrix`, column-major, and of `x` by `reflector`.
+fn change_basis<T: Scalar>(reflector: &Reflector<T>, matrix: &mut [T], x: &mut [T]) {
+    reflector.apply_on_the_left(x);
+    reflector.apply_on_the_left(matrix);
+    reflector.apply_on_the_right(matrix, x.len());
+}
+
 /// Scales the first row of `matrix`, column-major of the order `order`, and
 /// its first column by the inverse, such that both have the same norm without
 /// the diagonal entry. The eigenvalues stay the same.
@@ -403,83 +416,14 @@ fn balance_first_row<T: Scalar>(matrix: &mut [T], order: usize) {
         row = Float::hypot(row, matrix[k * order].abs());
         column = Float::hypot(column, matrix[k].abs());
     }
-    let scale = Float::sqrt(column / row);
+    // The quotient of the norms can underflow.
+    let scale = Float::sqrt(column) / Float::sqrt(row);
     if !Float::is_normal(scale) {
         return;
     }
     for k in 1..order {
         matrix[k * order] = matrix[k * order].mul_real(scale);
         matrix[k] = matrix[k].div_real(scale);
-    }
-}
-
-/// A Householder reflector.
-struct Reflector<T: Scalar> {
-    /// The vector of the reflector.
-    vector: Vec<T>,
-    /// Two over its squared norm.
-    factor: Real<T>,
-}
-
-impl<T: Scalar> Reflector<T> {
-    /// The reflector that maps the entries of `x` from `first` on to a
-    /// multiple of the first of them, and leaves the others alone.
-    fn new(x: &[T], first: usize) -> Self {
-        let squared_norm = |x: &[T]| {
-            let mut sum = Real::<T>::zero();
-            for value in x {
-                sum += value.abs2();
-            }
-            sum
-        };
-        let mut vector = x.to_vec();
-        vector[..first].fill(T::zero_impl());
-        let norm = Float::sqrt(squared_norm(&vector));
-        let modulus = vector[first].abs();
-        vector[first] = if modulus > Real::<T>::zero() {
-            vector[first] + vector[first].div_real(modulus).mul_real(norm)
-        } else {
-            T::from_real(norm)
-        };
-        let size = squared_norm(&vector);
-        let factor = if size > Real::<T>::zero() {
-            real_of::<T>(2.0) / size
-        } else {
-            Real::<T>::zero()
-        };
-        Self { vector, factor }
-    }
-
-    /// Changes the basis of `matrix`, column-major, and of `x`: multiplies
-    /// both by the reflector on the left, and `matrix` on the right as well.
-    fn apply(&self, matrix: &mut [T], x: &mut [T]) {
-        let size = x.len();
-        self.reflect(x);
-        for column in matrix.chunks_exact_mut(size) {
-            self.reflect(column);
-        }
-        for i in 0..size {
-            let mut product = T::zero_impl();
-            for (k, &v) in self.vector.iter().enumerate() {
-                product += matrix[i + k * size] * v;
-            }
-            let product = product.mul_real(self.factor);
-            for (k, &v) in self.vector.iter().enumerate() {
-                matrix[i + k * size] -= product * v.conj();
-            }
-        }
-    }
-
-    /// Multiplies `x` by the reflector.
-    fn reflect(&self, x: &mut [T]) {
-        let mut product = T::zero_impl();
-        for (&value, v) in x.iter().zip(&self.vector) {
-            product += v.conj() * value;
-        }
-        let product = product.mul_real(self.factor);
-        for (value, &v) in x.iter_mut().zip(&self.vector) {
-            *value -= product * v;
-        }
     }
 }
 
@@ -498,7 +442,7 @@ mod tests {
     // --nocapture` prints the values.
 
     /// The poles, relative to their condition; measured 13.4. `gevd_cplx` of
-    /// faer has the same error in that case, and all values are below 6.3 but
+    /// faer has the same error in that case, and all values are below 6.7 but
     /// for it.
     const POLES_TOLERANCE: f64 = 54.0;
     /// The roots of the pencil, relative to their condition; measured 2.8.
@@ -508,6 +452,8 @@ mod tests {
     const FEW_SAMPLES_TOLERANCE: f64 = 14.0;
     /// The root of constant samples; measured 6.1.
     const CONSTANT_TOLERANCE: f64 = 24.0;
+    /// The poles for a tiny sum of the weights; measured 8.0.
+    const TINY_SUM_TOLERANCE: f64 = 32.0;
 
     /// Takes the element of `found` nearest to `expected` out of it.
     fn take_nearest(found: &mut Vec<C64>, expected: C64) -> C64 {
@@ -564,15 +510,15 @@ mod tests {
         roots
     }
 
-    /// The nodes and the weights, of the norm one, of the rational function
+    /// The roots of unity and the weights, of the norm one, of the rational function
     /// with the zeros `poles` and the support points `points`: the partial
     /// fractions of $\prod_j (z - p_j) / \prod_k (z - x_k)$. The sum of the
     /// weights is zero when there are at least two poles less than points.
     fn weights_with_poles(n: usize, points: &[usize], poles: &[C64]) -> (Vec<C64>, Vec<C64>) {
-        let nodes: Vec<_> = points.iter().map(|&k| unit_root(n, k)).collect();
+        let unit_roots: Vec<_> = points.iter().map(|&k| unit_root(n, k)).collect();
         let mut weights: Vec<C64> = points
             .iter()
-            .zip(&nodes)
+            .zip(&unit_roots)
             .map(|(&l, x)| {
                 let numerator: C64 = poles.iter().map(|p| x - p).product();
                 let others = points.iter().filter(|&&k| k != l);
@@ -584,16 +530,17 @@ mod tests {
         for w in &mut weights {
             *w /= norm;
         }
-        (nodes, weights)
+        (unit_roots, weights)
     }
 
     /// The condition of the pole `p` for changes of the matrices of the
-    /// generalized eigenvalue problem, taken next to `p`, which can be a node.
-    fn condition(nodes: &[C64], weights: &[C64], p: C64) -> f64 {
+    /// generalized eigenvalue problem, taken next to `p`, which can be a
+    /// support point.
+    fn condition(unit_roots: &[C64], weights: &[C64], p: C64) -> f64 {
         let p = p + C64::new(3e-7, 1e-7);
         let (mut y, mut x, mut slope) = (0.0, 0.0, C64::ZERO);
-        for (node, w) in nodes.iter().zip(weights) {
-            let d = p - node;
+        for (x_k, w) in unit_roots.iter().zip(weights) {
+            let d = p - x_k;
             y += (w / d).norm_sqr();
             x += d.norm_sqr().recip();
             slope += w / d / d;
@@ -601,11 +548,11 @@ mod tests {
         (x * y).sqrt() / slope.norm() * (1.0 + p.norm())
     }
 
-    /// The nodes and the weights as the kernel takes them: with the weights
-    /// in the real basis for a real scalar, where a node that is not real is
+    /// The roots of unity and the weights as the kernel takes them: with the weights
+    /// in the real basis for a real scalar, where one that is not real is
     /// followed by its conjugate.
     fn input_of_the_kernel<T: TestScalar>(
-        nodes: &[C64],
+        unit_roots: &[C64],
         weights: &[C64],
     ) -> (Vec<ComplexOf<T>>, Vec<T>)
     where
@@ -613,10 +560,10 @@ mod tests {
     {
         let mut coordinates = vec![];
         let mut at = 0;
-        while at < nodes.len() {
+        while at < unit_roots.len() {
             let w = weights[at];
-            if T::IS_REAL && nodes[at].im.abs() > 1e-10 {
-                assert!((nodes[at].conj() - nodes[at + 1]).norm() < 1e-10);
+            if T::IS_REAL && unit_roots[at].im.abs() > 1e-10 {
+                assert!((unit_roots[at].conj() - unit_roots[at + 1]).norm() < 1e-10);
                 let root = std::f64::consts::SQRT_2;
                 coordinates.push(T::from_parts(root * w.re, 0.0));
                 coordinates.push(T::from_parts(root * w.im, 0.0));
@@ -626,12 +573,12 @@ mod tests {
                 at += 1;
             }
         }
-        let nodes = nodes.iter().map(|x| {
+        let unit_roots = unit_roots.iter().map(|x| {
             // The kernel has exact numbers for 1 and -1.
             let im = if x.im.abs() < 1e-10 { 0.0 } else { x.im };
             <ComplexOf<T> as TestScalar>::from_parts(x.re, im)
         });
-        (nodes.collect(), coordinates)
+        (unit_roots.collect(), coordinates)
     }
 
     /// `count` support points closed under `k -> n - k`, a partner right after
@@ -685,8 +632,8 @@ mod tests {
                     let modulus = 10f64.powi(1 + (trial / 28 % 15) as i32);
                     poles.push(C64::from(modulus.copysign(random.real())));
                 }
-                let (nodes, weights) = weights_with_poles(n, &points, &poles);
-                let (x, w) = input_of_the_kernel::<T>(&nodes, &weights);
+                let (unit_roots, weights) = weights_with_poles(n, &points, &poles);
+                let (x, w) = input_of_the_kernel::<T>(&unit_roots, &weights);
                 for step in 0..3 {
                     let w = samples_of_trial(step, &w, &mut random);
 
@@ -699,7 +646,7 @@ mod tests {
                     }
                     for &p in poles.iter().filter(|p| p.norm() < 2.0) {
                         let error = (take_nearest(&mut found, p) - p).norm();
-                        let condition = condition(&nodes, &weights, p);
+                        let condition = condition(&unit_roots, &weights, p);
                         worst = worst.max(error / condition / T::EPSILON);
                     }
                 }
@@ -809,15 +756,15 @@ mod tests {
         the_pencil_gives_the_roots_of_an_exact_sum::<C64>();
     }
 
-    /// The nodes 1, i and -i with the weights 0, i and -i, up to a factor,
-    /// have the function 1 / (z^2 + 1): one pole at the node with the weight
+    /// The roots of unity 1, i and -i with the weights 0, i and -i, up to a factor,
+    /// have the function 1 / (z^2 + 1): one pole at the root of unity with the weight
     /// zero, and an infinite one. The matrix `Q^* P` of the generalized
     /// eigenvalue problem is exactly singular.
     fn a_sum_of_the_weights_of_exactly_zero_gives_an_infinite_root<T: TestScalar>()
     where
         ComplexOf<T>: TestScalar,
     {
-        let nodes = [C64::ONE, C64::I, -C64::I].map(<ComplexOf<T> as TestScalar>::from_c64);
+        let unit_roots = [C64::ONE, C64::I, -C64::I].map(<ComplexOf<T> as TestScalar>::from_c64);
         let coordinates = if T::IS_REAL {
             [C64::ZERO, C64::ZERO, C64::ONE]
         } else {
@@ -826,7 +773,7 @@ mod tests {
         let coordinates = coordinates.map(T::from_c64);
         let mut kernel = EspiraRoots::<T>::new();
         for zero_sum in [false, true] {
-            let roots = kernel.poles(&nodes, &coordinates, zero_sum).unwrap();
+            let roots = kernel.poles(&unit_roots, &coordinates, zero_sum).unwrap();
 
             let roots: Vec<_> = roots.iter().map(|z| z.to_c64()).collect();
             let (infinite, finite) = roots.split_at(!zero_sum as usize);
@@ -847,10 +794,10 @@ mod tests {
 
     #[test]
     fn weights_that_are_not_finite_are_an_error() {
-        let nodes = [C64::ONE, C64::I, -C64::I];
+        let unit_roots = [C64::ONE, C64::I, -C64::I];
         for zero_sum in [false, true] {
             let mut kernel = EspiraRoots::<f64>::new();
-            let result = kernel.poles(&nodes, &[0.5, f64::NAN, 1.0], zero_sum);
+            let result = kernel.poles(&unit_roots, &[0.5, f64::NAN, 1.0], zero_sum);
             assert_eq!(result, Err(BREAKDOWN));
         }
     }
@@ -869,7 +816,7 @@ mod tests {
     #[test]
     fn a_selection_without_support_points_has_no_roots() {
         let mut support = SupportPoints::<f64>::new(8, 2);
-        let selection = support.select(&[0.0; 8], 1e-10).unwrap();
+        support.select(&[0.0; 8], 1e-10).unwrap();
         let mut kernel = EspiraRoots::new();
         // The roots of a computation before are dropped.
         kernel
@@ -877,7 +824,7 @@ mod tests {
             .unwrap();
         assert!(
             kernel
-                .poles_of_the_approximant(&support, selection.zero_sum)
+                .poles_of_the_approximant(&support)
                 .unwrap()
                 .is_empty()
         );
@@ -893,14 +840,13 @@ mod tests {
     fn roots_of_both_variants<T: TestScalar>(
         kernel: &mut EspiraRoots<T>,
         support: &SupportPoints<T>,
-        zero_sum: bool,
     ) -> [Vec<C64>; 2]
     where
         ComplexOf<T>: TestScalar,
     {
         let wide = |roots: &[ComplexOf<T>]| roots.iter().map(|z| z.to_c64()).collect();
         [
-            wide(kernel.poles_of_the_approximant(support, zero_sum).unwrap()),
+            wide(kernel.poles_of_the_approximant(support).unwrap()),
             wide(kernel.roots_of_the_loewner_pencil(support).unwrap()),
         ]
     }
@@ -922,14 +868,13 @@ mod tests {
                 let mut support = SupportPoints::<T>::new(n, max_terms);
                 for _ in 0..30 {
                     let samples: Vec<T> = (0..n).map(|_| random.scalar()).collect();
-                    let selection = support.select(&samples, T::real_from_f64(1e-4)).unwrap();
+                    support.select(&samples, T::real_from_f64(1e-4)).unwrap();
                     let points = support.points().len();
                     two_more += (points == max_terms + 2) as usize;
 
-                    let [first, second] =
-                        roots_of_both_variants(&mut kernel, &support, selection.zero_sum);
+                    let [first, second] = roots_of_both_variants(&mut kernel, &support);
 
-                    assert_eq!(first.len(), points - 1 - selection.zero_sum as usize);
+                    assert_eq!(first.len(), points - 1 - support.zero_sum() as usize);
                     assert!(first.len() <= max_terms && second.len() <= max_terms);
                     // Noise has the full rank.
                     assert_eq!(second.len(), max_terms.min(points - 1));
@@ -974,10 +919,9 @@ mod tests {
                     for step in 0..3 {
                         let samples = samples_of_trial(step, &exact, &mut random);
                         let selection = support.select(&samples, T::real_from_f64(0.0)).unwrap();
-                        zero_sums += selection.zero_sum as usize;
+                        zero_sums += support.zero_sum() as usize;
 
-                        let found =
-                            roots_of_both_variants(&mut kernel, &support, selection.zero_sum);
+                        let found = roots_of_both_variants(&mut kernel, &support);
 
                         for (mut found, worst) in found.into_iter().zip(&mut worst) {
                             assert_eq!(found.len(), terms, "{n}: {selection:?}, {roots:?}");
@@ -1020,9 +964,9 @@ mod tests {
             let mut support = SupportPoints::<T>::new(n, max_terms);
             for trial in 0..20 {
                 let samples = samples_of_trial(trial, &exact, &mut random);
-                let selection = support.select(&samples, T::real_from_f64(1e-4)).unwrap();
+                support.select(&samples, T::real_from_f64(1e-4)).unwrap();
 
-                let found = roots_of_both_variants(&mut kernel, &support, selection.zero_sum);
+                let found = roots_of_both_variants(&mut kernel, &support);
 
                 assert_eq!(found[0].len(), 1);
                 for (mut found, worst) in found.into_iter().zip(&mut worst) {
@@ -1041,5 +985,86 @@ mod tests {
         constant_samples_have_the_root_one::<Complex<f32>>();
         constant_samples_have_the_root_one::<f64>();
         constant_samples_have_the_root_one::<C64>();
+    }
+
+    /// Samples that no sum of so few terms gives exactly: the pencil has the
+    /// full rank, and the number of support points bounds that of the roots.
+    fn the_pencil_has_less_roots_than_support_points<T: TestScalar>()
+    where
+        ComplexOf<T>: TestScalar,
+    {
+        let samples: Vec<T> = (0..1024)
+            .map(|k| T::from_parts(1.0 / (1.0 + k as f64 / 16.0), 0.0))
+            .collect();
+        let mut support = SupportPoints::<T>::new(1024, 30);
+        let selection = support.select(&samples, T::real_from_f64(1e-2)).unwrap();
+        let points = support.points().len();
+        assert!(!selection.capped && (2..=30).contains(&points));
+        let mut kernel = EspiraRoots::<T>::new();
+        assert_eq!(kernel.pencil_roots(&support, points).unwrap().len(), points);
+
+        let roots = kernel.roots_of_the_loewner_pencil(&support).unwrap();
+
+        assert_eq!(roots.len(), points - 1);
+    }
+
+    #[test]
+    fn the_pencil_has_less_roots_than_support_points_in_all_scalars() {
+        the_pencil_has_less_roots_than_support_points::<f32>();
+        the_pencil_has_less_roots_than_support_points::<Complex<f32>>();
+        the_pencil_has_less_roots_than_support_points::<f64>();
+        the_pencil_has_less_roots_than_support_points::<C64>();
+    }
+
+    /// Weights whose sum is of the size of the smallest normal number, or
+    /// zero, do not spoil the finite poles.
+    ///
+    /// The weight of $x_0 = 1$ is the sum. The other support points are two
+    /// pairs $e^{\pm i \theta_j}$ with the weights $\mp i$, which cancel
+    /// exactly:
+    /// $\sum_j 2 \sin \theta_j / (z^2 - 2 z \cos \theta_j + 1)$ has the
+    /// zeros $e^{\pm i \varphi}$ with
+    /// $\cos \varphi = (s_1 c_2 + s_2 c_1) / (s_1 + s_2)$.
+    fn a_tiny_sum_of_the_weights_does_not_spoil_the_poles<T: TestScalar>()
+    where
+        ComplexOf<T>: TestScalar,
+    {
+        let (first, second) = (unit_root(16, 3), unit_root(16, 6));
+        let cosine = (first.im * second.re + second.im * first.re) / (first.im + second.im);
+        let pole = C64::new(cosine, (1.0 - cosine * cosine).sqrt());
+        let unit_roots = [C64::ONE, first, first.conj(), second, second.conj()]
+            .map(<ComplexOf<T> as TestScalar>::from_c64);
+        let smallest = T::real_to_f64(Real::<T>::min_positive_value());
+        let mut kernel = EspiraRoots::<T>::new();
+        let (mut worst, mut infinite) = (0.0f64, 0);
+        for step in -40..=80 {
+            let sum = C64::from(smallest * 2f64.powf(step as f64 / 8.0));
+            let coordinates = if T::IS_REAL {
+                [sum, C64::ZERO, C64::ONE, C64::ZERO, C64::ONE]
+            } else {
+                [sum, C64::I, -C64::I, C64::I, -C64::I]
+            };
+            let coordinates = coordinates.map(T::from_c64);
+
+            let found = kernel.poles(&unit_roots, &coordinates, false).unwrap();
+
+            let mut found: Vec<_> = found.iter().map(|z| z.to_c64()).collect();
+            for p in [C64::ONE, pole, pole.conj()] {
+                worst = worst.max((take_nearest(&mut found, p) - p).norm() / T::EPSILON);
+            }
+            assert!(found.len() == 1 && found[0].norm() > 1.0 / T::EPSILON);
+            infinite += found[0].norm().is_infinite() as usize;
+        }
+        // Both paths were taken.
+        assert!(0 < infinite && infinite < 121, "{infinite}");
+        assert_within::<T>("tiny sum of the weights", worst, TINY_SUM_TOLERANCE);
+    }
+
+    #[test]
+    fn a_tiny_sum_of_the_weights_does_not_spoil_the_poles_in_all_scalars() {
+        a_tiny_sum_of_the_weights_does_not_spoil_the_poles::<f32>();
+        a_tiny_sum_of_the_weights_does_not_spoil_the_poles::<Complex<f32>>();
+        a_tiny_sum_of_the_weights_does_not_spoil_the_poles::<f64>();
+        a_tiny_sum_of_the_weights_does_not_spoil_the_poles::<C64>();
     }
 }

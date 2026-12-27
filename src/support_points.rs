@@ -44,6 +44,7 @@ use num_traits::{Float, One, Zero};
 use crate::error::{Error, Stage};
 use crate::hankel::FftPair;
 use crate::prony::{ComplexOf, real_of, to_complex};
+use crate::reflector::Reflector;
 use crate::scalar::{Field, Real, Scalar};
 use crate::scratch::{Scratch, refill};
 use crate::sorted_svd::{sorted_svd, svd_params_without_qr};
@@ -53,7 +54,12 @@ use crate::sorted_svd::{sorted_svd, svd_params_without_qr};
 const LOWEST_EPS_FACTOR: f64 = 100.0;
 
 /// The error of a value that is NaN or infinite.
-const BREAKDOWN: Error = Error::NumericalBreakdown {
+pub(crate) const BREAKDOWN: Error = Error::NumericalBreakdown {
+    stage: Stage::PronyRoots,
+};
+
+/// The error of a decomposition that fails.
+pub(crate) const NO_CONVERGENCE: Error = Error::NoConvergence {
     stage: Stage::PronyRoots,
 };
 
@@ -313,9 +319,6 @@ pub(crate) struct Selection<R> {
     pub(crate) approximant_error: R,
     /// Whether the selection ended without reaching `eps`.
     pub(crate) capped: bool,
-    /// Whether the approximant is the one with $\sum_k w_k = 0$, which has
-    /// one pole less.
-    pub(crate) zero_sum: bool,
 }
 
 /// The greedy selection of the support points for a fixed number of samples
@@ -328,7 +331,9 @@ pub(crate) struct SupportPoints<T: Scalar> {
     points: Vec<usize>,
     /// The other DFT frequencies stored, ascending.
     others: Vec<usize>,
-    /// The coordinates of the weights of the approximant taken.
+    /// The constraint and the coordinates of the weights of the approximant
+    /// taken.
+    constraint: Constraint,
     coordinates: Vec<T>,
     /// The Loewner matrix, column-major.
     loewner: Vec<T>,
@@ -352,6 +357,7 @@ impl<T: Scalar> SupportPoints<T> {
             spectrum: Spectrum::new(n_samples),
             points: Vec::new(),
             others: Vec::new(),
+            constraint: Constraint::Norm,
             coordinates: Vec::new(),
             loewner: Vec::new(),
             singular_values: Vec::new(),
@@ -420,7 +426,6 @@ impl<T: Scalar> SupportPoints<T> {
                 Real::<T>::zero()
             },
             capped: false,
-            zero_sum: false,
         };
         while selection.approximant_error > eps {
             if self.points.len() > self.max_terms {
@@ -446,7 +451,7 @@ impl<T: Scalar> SupportPoints<T> {
             }
             let taken = candidate.expect("an approximant is computed for every number of points");
             selection.approximant_error = taken.error;
-            selection.zero_sum = taken.constraint == Constraint::ZeroSum;
+            self.constraint = taken.constraint;
             self.coordinates = taken.coordinates;
             differences = taken.differences;
         }
@@ -467,6 +472,12 @@ impl<T: Scalar> SupportPoints<T> {
         &self.coordinates
     }
 
+    /// Whether the approximant of the last selection is the one with
+    /// $\sum_k w_k = 0$, which has one pole less.
+    pub(crate) fn zero_sum(&self) -> bool {
+        self.constraint == Constraint::ZeroSum
+    }
+
     /// The root of unity $x_k = e^{2 \pi i k / N}$ of the DFT frequency `k`.
     pub(crate) fn unit_root(&self, k: usize) -> ComplexOf<T> {
         self.spectrum.unit_root(k)
@@ -484,6 +495,7 @@ impl<T: Scalar> SupportPoints<T> {
     /// Replaces the samples and drops the support points.
     fn start(&mut self, samples: &[T]) -> Result<(), Error> {
         self.points.clear();
+        self.constraint = Constraint::Norm;
         self.coordinates.clear();
         self.spectrum.transform(samples)?;
         self.others.clear();
@@ -523,7 +535,7 @@ impl<T: Scalar> SupportPoints<T> {
                 // The reflector that maps the constraint to the first
                 // coordinate: the other columns of the product with it belong
                 // to a basis of the weights allowed.
-                let reflector = SumReflector::new(&self.spectrum, &self.points);
+                let reflector = sum_reflector(&self.spectrum, &self.points);
                 reflector.apply_on_the_right(&mut self.loewner, rows);
                 let mut coordinates = vec![T::zero_impl()];
                 coordinates.extend_from_slice(self.smallest_right_singular_vector(rows, cols - 1)?);
@@ -567,9 +579,7 @@ impl<T: Scalar> SupportPoints<T> {
             )),
             params,
         )
-        .map_err(|_| Error::NoConvergence {
-            stage: Stage::PronyRoots,
-        })?;
+        .map_err(|_| NO_CONVERGENCE)?;
         let vector = &self.v[cols * (cols - 1)..];
         if !self
             .singular_values
@@ -627,51 +637,27 @@ fn position_of_the_largest<R: Float>(values: &[R]) -> usize {
 }
 
 /// The Householder reflector that maps the sum of the weights $w_k$, as a
-/// function of their coordinates, to a multiple of the first coordinate.
-struct SumReflector<T: Scalar> {
-    /// The vector of the reflector.
-    vector: Vec<T>,
-    /// Two over its squared norm.
-    factor: Real<T>,
-}
-
-impl<T: Scalar> SumReflector<T> {
-    fn new(spectrum: &Spectrum<T>, points: &[usize]) -> Self {
-        // The coefficients of the sum in the real basis; their norm is
-        // sqrt(points.len()).
-        let mut vector = Vec::with_capacity(points.len());
-        for (_, k) in spectrum.stored(points) {
-            if spectrum.partner(k).is_some() {
-                vector.extend([std::f64::consts::SQRT_2, 0.0]);
-            } else {
-                vector.push(1.0);
-            }
-        }
-        let norm = (points.len() as f64).sqrt();
-        vector[0] += norm;
-        Self {
-            factor: real_of::<T>(1.0 / (norm * vector[0])),
-            vector: vector
-                .iter()
-                .map(|&x| T::from_real(real_of::<T>(x)))
-                .collect(),
+/// function of their coordinates, to a multiple of the first coordinate. It is
+/// computed in double precision and rounded.
+fn sum_reflector<T: Scalar>(spectrum: &Spectrum<T>, points: &[usize]) -> Reflector<T> {
+    // The coefficients of the sum in the real basis; their norm is
+    // sqrt(points.len()).
+    let mut vector = Vec::with_capacity(points.len());
+    for (_, k) in spectrum.stored(points) {
+        if spectrum.partner(k).is_some() {
+            vector.extend([std::f64::consts::SQRT_2, 0.0]);
+        } else {
+            vector.push(1.0);
         }
     }
-
-    /// Multiplies `matrix`, column-major with `rows` rows, by the reflector
-    /// on the right. The reflector is real and symmetric.
-    fn apply_on_the_right(&self, matrix: &mut [T], rows: usize) {
-        for i in 0..rows {
-            let row = || (i..).step_by(rows).zip(&self.vector);
-            let mut product = T::zero_impl();
-            for (at, &h) in row() {
-                product += matrix[at] * h;
-            }
-            let product = product.mul_real(self.factor);
-            for (at, &h) in row() {
-                matrix[at] -= product * h;
-            }
-        }
+    let norm = (points.len() as f64).sqrt();
+    vector[0] += norm;
+    Reflector {
+        factor: real_of::<T>(1.0 / (norm * vector[0])),
+        vector: vector
+            .iter()
+            .map(|&x| T::from_real(real_of::<T>(x)))
+            .collect(),
     }
 }
 
@@ -998,10 +984,10 @@ mod tests {
             assert!(points.len() <= kernel.max_terms + 2);
         } else {
             assert!(points.len() <= kernel.max_terms + 1);
-            assert!(!selection.zero_sum);
+            assert!(!kernel.zero_sum());
         }
         if points.len() == kernel.max_terms + 2 {
-            assert!(selection.zero_sum);
+            assert!(kernel.zero_sum());
         }
         if selection.capped {
             assert!(points.len() > kernel.max_terms);
@@ -1118,7 +1104,7 @@ mod tests {
                         .iter()
                         .min_by(|a, b| error(a).total_cmp(&error(b)))
                         .unwrap();
-                    assert_eq!(selection.zero_sum, best.constraint == Constraint::ZeroSum);
+                    assert_eq!(kernel.zero_sum(), best.constraint == Constraint::ZeroSum);
                 }
             }
         }
@@ -1165,10 +1151,10 @@ mod tests {
                 let points = kernel.points();
                 let what = format!("{root}, {n}, {max_terms}, {trial}: {points:?} {selection:?}");
                 assert!(!selection.capped, "{what}");
-                assert_eq!(points.len() - 1 - selection.zero_sum as usize, 1, "{what}");
+                assert_eq!(points.len() - 1 - kernel.zero_sum() as usize, 1, "{what}");
                 // Otherwise rounding errors can choose the second point.
                 if trial == 0 && root == 1.0 {
-                    assert!(selection.zero_sum, "{what}");
+                    assert!(kernel.zero_sum(), "{what}");
                 }
             }
         }
@@ -1193,7 +1179,7 @@ mod tests {
             assert!(!selection.capped);
             let errors = [Constraint::Norm, Constraint::ZeroSum]
                 .map(|constraint| kernel.approximant(constraint).unwrap().error);
-            assert_eq!(selection.zero_sum, errors[1] <= eps, "{eps:e}: {errors:?}");
+            assert_eq!(kernel.zero_sum(), errors[1] <= eps, "{eps:e}: {errors:?}");
             larger += (errors[1] <= eps && errors[0] < errors[1]) as usize;
         }
         assert!(larger > 0);
@@ -1232,7 +1218,6 @@ mod tests {
             let expected = Selection {
                 approximant_error,
                 capped: false,
-                zero_sum: false,
             };
             assert_eq!(selection, expected);
             assert!(kernel.points().is_empty() && kernel.coordinates().is_empty());

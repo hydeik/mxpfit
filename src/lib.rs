@@ -510,6 +510,9 @@ mod oracle_fits;
 mod pairwise;
 mod prony;
 mod quasi_cauchy_rrd;
+// Used by the ESPIRA kernels only, which are not used before issue #131.
+#[cfg_attr(not(test), allow(dead_code))]
+mod reflector;
 mod scalar;
 mod scratch;
 mod sorted_svd;
