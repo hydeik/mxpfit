@@ -2,7 +2,10 @@
 //! exponential sum, through the partial Lanczos bidiagonalization of their
 //! Hankel matrix.
 //!
-//! Port of `fast_esprit.hpp`.
+//! Port of `fast_esprit.hpp`, together with the
+//! [signal subspace](crate::signal_subspace) and the
+//! [root fit](crate::root_fit), which hold the steps before and after the
+//! Prony roots.
 
 use std::fmt;
 
@@ -519,6 +522,7 @@ impl<T: Scalar> FastEsprit<T> {
         let roots = self
             .prony_roots
             .compute(subspace.basis, &mut self.scratch)?;
+        debug_assert!(roots.len() <= self.dimensions.max_terms);
 
         let fitted = self
             .root_fit

@@ -50,6 +50,10 @@ pub(crate) struct SubspaceBasis<'a, T> {
     /// The orthonormal basis: one row per column of the Hankel matrix, and at
     /// most as many columns as the maximum number of terms. It has no columns
     /// when the Hankel matrix maps the starting vector to zero.
+    ///
+    /// Without a restart or a truncation it is the whole Lanczos subspace,
+    /// which contains the signal subspace and has in general one direction
+    /// more, from the part of the starting vector outside the row space.
     pub(crate) basis: MatRef<'a, T>,
     /// The Lanczos rank; that of the restart for a bidiagonalization that was
     /// restarted.
@@ -70,7 +74,7 @@ pub(crate) struct SignalSubspace<T: Scalar> {
     max_terms: usize,
     hankel: HankelOperator<T>,
     lanczos: PartialLanczosBidiagonalization<T>,
-    /// The starting vector of the solver, of norm one.
+    /// The starting vector of the first bidiagonalization, of norm one.
     start_vector: Vec<T>,
     /// The starting vector of a restarted bidiagonalization, in the row
     /// space of the Hankel matrix of the fit and of norm one; before the
@@ -238,7 +242,7 @@ impl<T: Scalar> SignalSubspace<T> {
         // A bidiagonalization that took as many steps as the Hankel matrix
         // has rows or columns was stopped by the matrix (it stops one step
         // short of its limit when it reaches the accuracy). From the vector
-        // `v` of the solver, which has a part outside the row space of the
+        // `v` in `start_vector`, which has a part outside the row space of the
         // matrix, the right Lanczos vectors span that space one step after
         // the number of terms of the samples, a step such a matrix may have
         // no room for. The bidiagonalization is then restarted from a vector
@@ -335,7 +339,8 @@ impl<T: Scalar> SignalSubspace<T> {
 }
 
 /// Refuses a bidiagonal matrix that is not finite: that of samples which are
-/// not, in `fit_unchecked`.
+/// not, as [`FastEsprit::fit_unchecked`](crate::FastEsprit::fit_unchecked)
+/// lets them pass.
 fn check_bidiagonal<T: Scalar>(lanczos: &PartialLanczosBidiagonalization<T>) -> Result<(), Error> {
     let (alpha, beta) = (lanczos.alpha(), lanczos.beta());
     if alpha.iter().chain(beta).all(|x| Float::is_finite(*x)) {
@@ -754,6 +759,11 @@ mod tests {
 
             assert_eq!(found.restarted, restarted, "{case}");
             assert_eq!(found.lanczos_rank, lanczos_rank, "{case}");
+            if !restarted {
+                // The premise: the last left vector broke down.
+                let last = solver.lanczos.alpha()[lanczos_rank - 1];
+                assert_eq!(T::real_to_f64(last), 0.0, "{case}");
+            }
             // The row space is that of the vector of ones.
             let cols = 17 - window_len;
             let ones = Mat::from_fn(cols, 1, |_, _| C64::new(1.0 / (cols as f64).sqrt(), 0.0));
@@ -798,9 +808,9 @@ mod tests {
     }
 
     /// Four terms and noise far below them, with four terms allowed: the
-    /// truncated basis is that of the four dominant right singular vectors,
-    /// far within the ratio of the singular values on both sides of the gap:
-    /// the size of what the noise itself does to these vectors.
+    /// truncated basis is that of the four dominant right singular vectors.
+    /// The distance is far below the ratio of the singular values on both
+    /// sides of the gap, the size of what the noise does to these vectors.
     fn a_truncated_basis_is_close_to_the_dominant_singular_vectors<T: TestScalar>() {
         for size in [1.0e-1, 3.0e-2] {
             for (n, window_len) in [(64, 32), (100, 20), (64, 50)] {
