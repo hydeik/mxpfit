@@ -8,6 +8,10 @@ Issues and specs live as GitHub issues in `hydeik/mxpfit` (via the `gh` CLI). Se
 
 The five canonical triage roles use their default label names (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
 
+### Implementing an issue
+
+However the work was started, finish with the `code-review` skill and commit the fixes before handing the branch over.
+
 ### Domain docs
 
 Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
