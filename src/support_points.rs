@@ -360,6 +360,23 @@ impl<T: Scalar> SupportPoints<T> {
         }
     }
 
+    /// The DFT of `samples` with the support points `chosen` and their
+    /// partners, in place of a selection; without weights.
+    #[cfg(test)]
+    pub(crate) fn with_points(samples: &[T], max_terms: usize, chosen: &[usize]) -> Self {
+        let mut support = Self::new(samples.len(), max_terms);
+        support.start(samples).expect("finite samples");
+        for &k in chosen {
+            support.add(k);
+        }
+        support
+    }
+
+    /// The maximum number of terms.
+    pub(crate) fn max_terms(&self) -> usize {
+        self.max_terms
+    }
+
     /// Selects support points for `samples` until the approximant error is at
     /// most `eps`, or until the maximum number of terms leaves no room for
     /// another point.
@@ -663,7 +680,9 @@ mod tests {
     use faer::Mat;
 
     use super::*;
-    use crate::test_support::{C64, Random, TestScalar};
+    use crate::test_support::{
+        C64, Random, TestScalar, assert_within, samples_of_trial, unit_root, unit_root_difference,
+    };
 
     // The tolerances, in units of the machine epsilon, are about four times the
     // largest value measured on arm64 over the four scalars, with samples moved
@@ -686,58 +705,6 @@ mod tests {
     const ERROR_TOLERANCE: f64 = 20.0;
     /// The approximant error of an exact sum; measured 199.
     const EXACT_SUM_TOLERANCE: f64 = 800.0;
-
-    /// Checks a measured `value`, in units of the machine epsilon of `T`, and
-    /// prints it.
-    fn assert_within<T: TestScalar>(what: &str, value: f64, tolerance: f64) {
-        eprintln!("{what}, {}: {value:.2} of {tolerance}", T::TAG);
-        assert!(value <= tolerance, "{what}, {}: {value}", T::TAG);
-    }
-
-    /// `samples`, with every part of every sample moved by one unit in the
-    /// last place, up or down.
-    fn perturbed<T: TestScalar>(samples: &[T], random: &mut Random) -> Vec<T> {
-        let mut step = || if random.real() < 0.0 { -1.0 } else { 1.0 };
-        samples
-            .iter()
-            .map(|x| {
-                let x = x.to_c64();
-                T::from_parts(
-                    x.re * (1.0 + step() * T::EPSILON),
-                    x.im * (1.0 + step() * T::EPSILON),
-                )
-            })
-            .collect()
-    }
-
-    /// The samples of a trial: the `exact` ones in the first, and
-    /// [`perturbed`] ones after it.
-    fn samples_of_trial<T: TestScalar>(trial: usize, exact: &[T], random: &mut Random) -> Vec<T> {
-        match trial {
-            0 => exact.to_vec(),
-            _ => perturbed(exact, random),
-        }
-    }
-
-    fn unit_root(n: usize, k: usize) -> C64 {
-        let k = if 2 * k > n {
-            k as f64 - n as f64
-        } else {
-            k as f64
-        };
-        C64::from_polar(1.0, 2.0 * std::f64::consts::PI * k / n as f64)
-    }
-
-    /// `x_l - x_k = x_k (x_(l - k) - 1)`; the plain difference has a
-    /// relative error of the order of `n` times the machine epsilon.
-    fn unit_root_difference(n: usize, l: usize, k: usize) -> C64 {
-        let mut d = l as f64 - k as f64;
-        if 2.0 * d.abs() > n as f64 {
-            d -= n as f64 * d.signum();
-        }
-        let angle = 2.0 * std::f64::consts::PI * d / n as f64;
-        unit_root(n, k) * C64::new(-2.0 * (angle / 2.0).sin().powi(2), angle.sin())
-    }
 
     /// The values `F` or `g` of all DFT frequencies as the kernel has them.
     fn all_values<T: TestScalar>(spectrum: &Spectrum<T>, values: LoewnerValues) -> Vec<C64>

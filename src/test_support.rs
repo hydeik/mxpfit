@@ -150,3 +150,60 @@ impl Random {
         matrix
     }
 }
+
+/// Checks a measured `value`, in units of the machine epsilon of `T`, and
+/// prints it.
+pub(crate) fn assert_within<T: TestScalar>(what: &str, value: f64, tolerance: f64) {
+    eprintln!("{what}, {}: {value:.2} of {tolerance}", T::TAG);
+    assert!(value <= tolerance, "{what}, {}: {value}", T::TAG);
+}
+
+/// `samples`, with every part of every sample moved by one unit in the
+/// last place, up or down.
+fn perturbed<T: TestScalar>(samples: &[T], random: &mut Random) -> Vec<T> {
+    let mut step = || if random.real() < 0.0 { -1.0 } else { 1.0 };
+    samples
+        .iter()
+        .map(|x| {
+            let x = x.to_c64();
+            T::from_parts(
+                x.re * (1.0 + step() * T::EPSILON),
+                x.im * (1.0 + step() * T::EPSILON),
+            )
+        })
+        .collect()
+}
+
+/// The samples of a trial: the `exact` ones in the first, and
+/// [`perturbed`] ones after it.
+pub(crate) fn samples_of_trial<T: TestScalar>(
+    trial: usize,
+    exact: &[T],
+    random: &mut Random,
+) -> Vec<T> {
+    match trial {
+        0 => exact.to_vec(),
+        _ => perturbed(exact, random),
+    }
+}
+
+/// The root of unity $e^{2 \pi i k / n}$, in double precision.
+pub(crate) fn unit_root(n: usize, k: usize) -> C64 {
+    let k = if 2 * k > n {
+        k as f64 - n as f64
+    } else {
+        k as f64
+    };
+    C64::from_polar(1.0, 2.0 * std::f64::consts::PI * k / n as f64)
+}
+
+/// `x_l - x_k = x_k (x_(l - k) - 1)`; the plain difference has a
+/// relative error of the order of `n` times the machine epsilon.
+pub(crate) fn unit_root_difference(n: usize, l: usize, k: usize) -> C64 {
+    let mut d = l as f64 - k as f64;
+    if 2.0 * d.abs() > n as f64 {
+        d -= n as f64 * d.signum();
+    }
+    let angle = 2.0 * std::f64::consts::PI * d / n as f64;
+    unit_root(n, k) * C64::new(-2.0 * (angle / 2.0).sin().powi(2), angle.sin())
+}

@@ -496,6 +496,7 @@ mod allocations;
 mod balanced_truncation;
 mod coneigensolver;
 mod error;
+mod espira_roots;
 mod esprit;
 mod exponential_sum;
 mod fast_esprit;
