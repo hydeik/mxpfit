@@ -61,14 +61,26 @@ group_test() {
     check "benchmarks" cargo bench --no-run --locked
 }
 
+# Print the name of an installed toolchain of a Rust version. That of 1.85 may be
+# installed as `1.85` or, as CI does, under the full version, such as `1.85.1`.
+installed_toolchain() {
+    rustup toolchain list 2>/dev/null |
+        sed -n "s/^\(${1//./\\.}\(\.[0-9]*\)\{0,1\}-[^ ]*\).*/\1/p" |
+        head -n 1
+}
+
 group_msrv() {
-    local version
+    local version toolchain
     version=$(sed -n 's/^rust-version *= *"\(.*\)".*/\1/p' Cargo.toml)
+    toolchain=$(installed_toolchain "$version")
     if [ -z "$version" ]; then
         echo "FAILED   msrv: no rust-version in Cargo.toml"
         failed+=("msrv")
-    elif [ "$msrv_may_skip" = no ] || rustup run "$version" cargo --version >/dev/null 2>&1; then
-        check "msrv" rustup run "$version" cargo check --lib --locked
+    elif [ -n "$toolchain" ]; then
+        check "msrv" rustup run "$toolchain" cargo check --lib --locked
+    elif [ "$msrv_may_skip" = no ]; then
+        echo "FAILED   msrv: the toolchain $version is not installed"
+        failed+=("msrv")
     else
         echo "skipped  msrv: install the toolchain with" \
             "\`rustup toolchain install $version --profile minimal\`"
