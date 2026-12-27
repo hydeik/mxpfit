@@ -52,6 +52,10 @@ _Avoid_: Order, rank, model order
 The part of a fit that takes the Prony roots as given and finds the weights, and with them the exponential sum, that fit the samples.
 _Avoid_: Weights solve, linear fit, amplitude fit
 
+**Solver contract**:
+The rules that every solver of sampled data keeps, whichever method it uses to find the Prony roots.
+_Avoid_: Common tests, shared behavior, solver interface
+
 **Empty sum**:
 The exponential sum without terms, which is the zero function. It is a valid result of a fit, not a failure.
 _Avoid_: Null fit, zero fit, trivial sum

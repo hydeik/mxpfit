@@ -3,9 +3,10 @@
 //! The oracle has no ESPIRA. What counts as right are sums whose Prony roots
 //! and weights are known, a few functions with a bound on the residual, and
 //! properties that hold exactly. `Esprit` and `FastEsprit` are no reference
-//! here: which solver is the better one depends on the samples.
+//! here: which solver is the better one depends on the samples. The rules all
+//! three share are in `solver_contract.rs`.
 
-use mxpfit::{Complex, Error, Espira, EspiraFitInfo, EspiraVariant, Grid, Parameter, Real, Stage};
+use mxpfit::{Complex, Error, Espira, EspiraFitInfo, EspiraVariant, Grid, Real};
 
 /// The solver is `Send` for the four scalars; checked when the test is
 /// compiled.
@@ -21,10 +22,8 @@ const _: fn() = || {
 #[macro_use]
 mod common;
 use common::{
-    C64, DELTA, N, Random, Sample, Wide, X0, assert_residual_is,
-    assert_weights_are_scaled_by_a_power_of_two, eps, far_right, grid, known_samples, known_terms,
-    non_finite_samples, real_modes, relative_error, relative_error_on_grid, two_modes, unit_grid,
-    widened,
+    C64, DELTA, N, Random, Sample, Wide, X0, assert_residual_is, eps, grid, known_samples,
+    known_terms, relative_error, relative_error_on_grid, two_modes, unit_grid, widened,
 };
 
 for_all_scalars!(
@@ -39,20 +38,10 @@ for_all_scalars!(
     analytic_functions_are_fitted,
     a_mode_whose_growth_exceeds_the_range_of_the_scalar_is_dropped_without_an_error,
     an_impulse_in_the_first_sample_is_fitted_wherever_the_grid_starts,
-    samples_of_another_length_are_rejected,
-    an_invalid_accuracy_or_grid_is_rejected,
-    a_non_finite_sample_is_rejected_with_its_index,
-    fit_unchecked_skips_only_the_scan_of_the_samples,
-    fit_unchecked_ends_in_a_breakdown_on_non_finite_samples,
-    weights_that_are_not_finite_are_a_breakdown,
-    the_solver_stays_usable_after_an_error,
-    last_fit_reports_the_last_successful_fit,
-    the_residual_reported_is_that_of_the_sum_returned,
+    last_fit_reports_the_support_points_and_the_approximant_error,
     the_empty_sum_is_fitted_without_a_support_point,
     samples_of_every_size_are_fitted,
-    a_power_of_two_in_the_samples_changes_only_the_weights_and_those_exactly,
     a_maximum_number_of_terms_out_of_range_is_rejected,
-    dimensions_whose_storage_is_too_large_are_rejected,
 );
 
 for_real_scalars!(
@@ -98,29 +87,6 @@ fn a_maximum_number_of_terms_out_of_range_is_rejected<T: Sample>() {
             // There is no getter for the variant.
             let shown = format!("{solver:?}");
             assert!(shown.contains(&format!("variant: {variant:?}")), "{shown}");
-        }
-    }
-}
-
-/// Dimensions that satisfy the condition, of a solver whose storage has more
-/// bytes than an allocation can have: an error of its own, not a panic.
-fn dimensions_whose_storage_is_too_large_are_rejected<T: Sample>() {
-    let one_matrix = (0.9 * (isize::MAX as f64 / size_of::<T>() as f64).sqrt()) as usize;
-    let too_large = [
-        (usize::MAX, 1),
-        (usize::MAX, usize::MAX / 2 - 1),
-        (usize::MAX / 2, usize::MAX / 4 - 1),
-        // A square matrix of the order `max_terms` has fewer bytes than an
-        // allocation can have; the bound is on the sum of the buffers.
-        (2 * one_matrix + 2, one_matrix),
-    ];
-    for variant in VARIANTS {
-        for (n_samples, max_terms) in too_large {
-            assert_eq!(
-                Espira::<T>::new(n_samples, max_terms, variant).unwrap_err(),
-                Error::StorageTooLarge,
-                "{n_samples}, {max_terms}"
-            );
         }
     }
 }
@@ -1116,227 +1082,20 @@ fn an_accuracy_below_the_noise_is_not_reached() {
     }
 }
 
-type Fit<'a, T> = dyn FnMut(&[T], Grid<Real<T>>, Real<T>) -> Result<Wide, Error> + 'a;
-
-/// Runs `check` on the two entry points of both variants, for the samples of
-/// [`known_samples`].
-fn on_every_entry_point<T: Sample>(mut check: impl FnMut(&str, &mut Fit<'_, T>)) {
-    for variant in VARIANTS {
-        let mut solver = Espira::<T>::new(N, 6, variant).unwrap();
-        check(&format!("fit, {variant:?}"), &mut |samples, grid, eps| {
-            solver.fit(samples, grid, eps).map(T::widen)
-        });
-        check(
-            &format!("fit_unchecked, {variant:?}"),
-            &mut |samples, grid, eps| solver.fit_unchecked(samples, grid, eps).map(T::widen),
-        );
-    }
-}
-
-fn samples_of_another_length_are_rejected<T: Sample>() {
-    let mut samples = known_samples::<T>();
-    samples.push(T::of(1.0, 0.0));
-    on_every_entry_point::<T>(|entry, fit| {
-        for found in [0, N - 1, N + 1] {
-            assert_eq!(
-                fit(&samples[..found], grid::<T>(), T::real_of(eps::<T>())).unwrap_err(),
-                Error::LengthMismatch { expected: N, found },
-                "{entry}"
-            );
-        }
-    });
-}
-
-fn an_invalid_accuracy_or_grid_is_rejected<T: Sample>() {
+fn last_fit_reports_the_support_points_and_the_approximant_error<T: Sample>() {
     let samples = known_samples::<T>();
-    let accuracy = T::real_of(eps::<T>());
-    let grid_of = |x0: f64, delta: f64| Grid {
-        x0: T::real_of(x0),
-        delta: T::real_of(delta),
-    };
-    on_every_entry_point::<T>(|entry, fit| {
-        for bad in [0.0, -0.0, -1.0e-3, f64::NAN, f64::INFINITY, -f64::INFINITY] {
-            assert_eq!(
-                fit(&samples, grid::<T>(), T::real_of(bad)).unwrap_err(),
-                Error::InvalidParameter(Parameter::Eps),
-                "{entry}: eps = {bad}"
-            );
-            assert_eq!(
-                fit(&samples, grid_of(X0, bad), accuracy).unwrap_err(),
-                Error::InvalidParameter(Parameter::Delta),
-                "{entry}: delta = {bad}"
-            );
-        }
-        for bad in [f64::NAN, f64::INFINITY, -f64::INFINITY] {
-            assert_eq!(
-                fit(&samples, grid_of(bad, DELTA), accuracy).unwrap_err(),
-                Error::InvalidParameter(Parameter::X0),
-                "{entry}: x0 = {bad}"
-            );
-        }
-        // A negative first point is a point like any other.
-        assert!(fit(&samples, grid_of(-1.0, DELTA), accuracy).is_ok());
-    });
-}
-
-fn a_non_finite_sample_is_rejected_with_its_index<T: Sample>() {
-    for variant in VARIANTS {
-        let mut solver = Espira::<T>::new(N, 6, variant).unwrap();
-        for (samples, index) in non_finite_samples::<T>() {
-            for accuracy in [eps::<T>(), 1.5] {
-                assert_eq!(
-                    solver
-                        .fit(&samples, grid::<T>(), T::real_of(accuracy))
-                        .unwrap_err(),
-                    Error::NonFinite { index }
-                );
-            }
-        }
-    }
-}
-
-fn fit_unchecked_skips_only_the_scan_of_the_samples<T: Sample>() {
-    let samples = known_samples::<T>();
-    let accuracy = T::real_of(eps::<T>());
     for variant in VARIANTS {
         let mut solver = Espira::<T>::new(N, 6, variant).unwrap();
 
-        // On valid input the two entry points give the same sum, to the bit.
-        assert_eq!(
-            solver
-                .fit_unchecked(&samples, grid::<T>(), accuracy)
-                .unwrap(),
-            solver.fit(&samples, grid::<T>(), accuracy).unwrap()
-        );
-    }
-}
-
-/// Also with `eps >= 1`, where the fit of finite samples is the empty sum
-/// without a support point.
-fn fit_unchecked_ends_in_a_breakdown_on_non_finite_samples<T: Sample>() {
-    let mut all_bad: Vec<Vec<T>> = non_finite_samples::<T>()
-        .into_iter()
-        .map(|(samples, _)| samples)
-        .collect();
-    all_bad.push(vec![T::of(f64::NAN, f64::NAN); N]);
-    for variant in VARIANTS {
-        let mut solver = Espira::<T>::new(N, 6, variant).unwrap();
-        for samples in &all_bad {
-            for accuracy in [eps::<T>(), 1.0, 1.0e30] {
-                let accuracy = T::real_of(accuracy);
-                // A fit that succeeded, so that `last_fit` is seen to be
-                // reset.
-                solver
-                    .fit(&known_samples::<T>(), grid::<T>(), accuracy)
-                    .unwrap();
-                assert_eq!(
-                    solver
-                        .fit_unchecked(samples, grid::<T>(), accuracy)
-                        .unwrap_err(),
-                    Error::NumericalBreakdown {
-                        stage: Stage::PronyRoots
-                    }
-                );
-                assert_eq!(solver.last_fit(), None);
-            }
-        }
-    }
-}
-
-fn weights_that_are_not_finite_are_a_breakdown<T: Sample>() {
-    let samples = known_samples::<T>();
-    on_every_entry_point::<T>(|entry, fit| {
-        assert_eq!(
-            fit(&samples, far_right::<T>(), T::real_of(eps::<T>())).unwrap_err(),
-            Error::NumericalBreakdown {
-                stage: Stage::Weights
-            },
-            "{entry}"
-        );
-    });
-}
-
-fn the_solver_stays_usable_after_an_error<T: Sample>() {
-    let samples = known_samples::<T>();
-    let accuracy = T::real_of(eps::<T>());
-    let mut bad = samples.clone();
-    bad[N / 2] = T::of(f64::NAN, 0.0);
-    for variant in VARIANTS {
-        let mut solver = Espira::<T>::new(N, 6, variant).unwrap();
-        let reference = solver.fit(&samples, grid::<T>(), accuracy).unwrap();
-
-        // Every kind of failure, then the same fit again.
-        assert!(solver.fit(&bad, grid::<T>(), accuracy).is_err());
-        assert!(solver.fit_unchecked(&bad, grid::<T>(), accuracy).is_err());
-        assert!(solver.fit(&samples[..3], grid::<T>(), accuracy).is_err());
-        assert!(solver.fit(&samples, far_right::<T>(), accuracy).is_err());
-        // A fit of other samples in between changes nothing either.
-        let other: Vec<T> = Random(5).vector(N);
-        solver.fit(&other, grid::<T>(), accuracy).unwrap();
-        assert_eq!(
-            solver.fit(&samples, grid::<T>(), accuracy).unwrap(),
-            reference
-        );
-    }
-}
-
-fn last_fit_reports_the_last_successful_fit<T: Sample>() {
-    let samples = known_samples::<T>();
-    let mut bad = samples.clone();
-    bad[0] = T::of(f64::INFINITY, 0.0);
-    let accuracy = T::real_of(eps::<T>());
-    let zero = T::real_of(0.0);
-    let grid = grid::<T>();
-    for variant in VARIANTS {
-        let mut solver = Espira::<T>::new(N, 6, variant).unwrap();
-        assert_eq!(solver.last_fit(), None);
-
-        let sum = solver.fit(&samples, grid, accuracy).unwrap();
+        let sum = solver
+            .fit(&samples, grid::<T>(), T::real_of(eps::<T>()))
+            .unwrap();
 
         let info = *solver.last_fit().unwrap();
         let roots = T::widen(sum).len();
         assert!(roots >= 3 && info.support_points > roots, "{info:?}");
         assert!(info.support_points <= if T::COMPLEX { 7 } else { 8 });
         assert!(0.0 < info.approximant_error && info.approximant_error <= eps::<T>());
-        assert!(!info.capped && info.split_roots == 0, "{info:?}");
-
-        // `None` after a failed call, whatever the failure.
-        type Failure<'a, T> = &'a dyn Fn(&mut Espira<T>) -> bool;
-        let failures: [Failure<'_, T>; 5] = [
-            &|solver| solver.fit(&samples[1..], grid, accuracy).is_err(),
-            &|solver| solver.fit(&bad, grid, accuracy).is_err(),
-            &|solver| solver.fit_unchecked(&bad, grid, accuracy).is_err(),
-            &|solver| solver.fit_unchecked(&samples, grid, zero).is_err(),
-            &|solver| solver.fit(&samples, far_right::<T>(), accuracy).is_err(),
-        ];
-        for (which, fails) in failures.iter().enumerate() {
-            assert!(fails(&mut solver), "{which}");
-            assert_eq!(solver.last_fit(), None, "{which}");
-            solver.fit_unchecked(&samples, grid, accuracy).unwrap();
-            assert_eq!(solver.last_fit(), Some(&info), "{which}");
-        }
-    }
-}
-
-/// For a fit and for a miss, which has fewer terms than the samples, and
-/// whatever the size of the samples.
-fn the_residual_reported_is_that_of_the_sum_returned<T: Sample>() {
-    let accuracy = T::real_of(eps::<T>());
-    for variant in VARIANTS {
-        for (max_terms, size) in [(6, 1.0), (6, 3.0e10), (1, 1.0), (1, 3.0e10)] {
-            let samples: Vec<T> = widened(&known_samples::<T>())
-                .iter()
-                .map(|z| T::of(size * z.re, size * z.im))
-                .collect();
-            let mut solver = Espira::<T>::new(N, max_terms, variant).unwrap();
-
-            let sum = solver.fit(&samples, grid::<T>(), accuracy).unwrap();
-
-            let info = *solver.last_fit().unwrap();
-            let error = relative_error_on_grid(&T::widen(sum), &samples, X0, DELTA);
-            assert_residual_is::<T>(info.residual, error, &format!("{info:?}"));
-            assert_eq!(info.residual > 0.01, max_terms == 1, "{size:e}: {info:?}");
-        }
     }
 }
 
@@ -1398,34 +1157,4 @@ fn samples_of_every_size_are_fitted<T: Sample>() {
         worst / T::EPSILON,
         48.0,
     );
-}
-
-fn a_power_of_two_in_the_samples_changes_only_the_weights_and_those_exactly<T: Sample>() {
-    let powers: &[i32] = if T::SINGLE {
-        &[1, -1, 30, -30, 100, -100]
-    } else {
-        &[1, -1, 100, -100, 600, -600]
-    };
-    let negative_root = real_modes::<T>(&[(2.0, 0.9, std::f64::consts::PI), (1.0, 0.5, 0.0)], 64);
-    for variant in VARIANTS {
-        for samples in [known_samples::<T>(), negative_root.clone()] {
-            let accuracy = T::real_of(eps::<T>());
-            let mut solver = Espira::<T>::new(samples.len(), 6, variant).unwrap();
-            let base = T::widen(solver.fit(&samples, grid::<T>(), accuracy).unwrap());
-            let base_info = *solver.last_fit().unwrap();
-            for &p in powers {
-                let factor = 2.0f64.powi(p);
-                let scaled: Vec<T> = widened(&samples)
-                    .iter()
-                    .map(|z| T::of(z.re * factor, z.im * factor))
-                    .collect();
-
-                let fitted = T::widen(solver.fit(&scaled, grid::<T>(), accuracy).unwrap());
-
-                assert_eq!(fitted.exponents, base.exponents, "2^{p}");
-                assert_weights_are_scaled_by_a_power_of_two::<T>(&fitted, &base, p);
-                assert_eq!(*solver.last_fit().unwrap(), base_info, "2^{p}");
-            }
-        }
-    }
 }
