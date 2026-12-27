@@ -54,7 +54,7 @@ fn main() -> Result<(), mxpfit::Error> {
 
 For a single fit with the default window length there is the function `fast_esprit(&samples, grid, eps)`.
 
-`Espira` fits samples with the methods ESPIRA-I and ESPIRA-II of Derevianko, Plonka and Petz ([arXiv:2106.15140](https://arxiv.org/abs/2106.15140)), which take the Prony roots from a rational approximation of the DFT of the samples. It is there as a reference; `FastEsprit` stays the recommended solver. The `eps` of `Espira` does not bound the error of the fit, and its documentation compares it with `FastEsprit` by measurements.
+`Espira` fits samples with the methods ESPIRA-I and ESPIRA-II ([arXiv:2106.15140](https://arxiv.org/abs/2106.15140)) and is there as a reference; `FastEsprit` stays the recommended solver. The `eps` of `Espira` does not bound the residual, and its documentation has measurements of both solvers.
 
 ### Truncating a sum
 

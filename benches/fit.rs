@@ -20,7 +20,7 @@
 //! are created outside the measurement.
 //!
 //! The accuracy is $10^{-12}$ in double and $10^{-4}$ in single precision,
-//! that of the oracle fixtures of the same cases.
+//! for Examples 1 and 3 that of the oracle fixtures of the same cases.
 //!
 //! Everything runs on one thread. Run a part of them with a filter:
 //!
@@ -145,17 +145,19 @@ fn espira_cases<T: Scalar<Real = f64>>(
     let samples: Vec<T> = (0..n)
         .map(|k| to_scalar(sinc(k as f64 * SPACING)))
         .collect();
-    for (name, variant) in [("I", EspiraVariant::I), ("II", EspiraVariant::II)] {
+    let mut bench = |method: &str, fit: &mut dyn FnMut(&[T]) -> ExponentialSum<Complex<f64>>| {
+        let id = BenchmarkId::new(format!("{method}/{scalar}"), n);
+        group.bench_function(id, |b| b.iter(|| fit(black_box(&samples))));
+    };
+    for (method, variant) in [("I", EspiraVariant::I), ("II", EspiraVariant::II)] {
         let mut solver = Espira::<T>::new(n, max_terms, variant).unwrap();
-        let id = BenchmarkId::new(format!("{name}/{scalar}"), n);
-        group.bench_function(id, |b| {
-            b.iter(|| solver.fit(black_box(&samples), grid, ACCURACY_F64).unwrap())
+        bench(method, &mut |samples| {
+            solver.fit(samples, grid, ACCURACY_F64).unwrap()
         });
     }
     let mut solver = FastEsprit::<T>::new(n, n / 2, max_terms).unwrap();
-    let id = BenchmarkId::new(format!("fast_esprit/{scalar}"), n);
-    group.bench_function(id, |b| {
-        b.iter(|| solver.fit(black_box(&samples), grid, ACCURACY_F64).unwrap())
+    bench("fast_esprit", &mut |samples| {
+        solver.fit(samples, grid, ACCURACY_F64).unwrap()
     });
 }
 

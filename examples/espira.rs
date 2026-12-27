@@ -8,8 +8,9 @@
 //! It prints the tables of the documentation of [`Espira`], in Markdown. All
 //! fits are in double precision, and [`FastEsprit`] has the window length
 //! $N / 2$. The noise has a fixed seed. The times are those of a fit alone,
-//! without the creation of the solver; they depend on the machine, and the
-//! last digits of the errors depend on the platform.
+//! without the creation of the solver; they depend on the machine. The
+//! results depend on the platform where a fit is sensitive to rounding errors,
+//! as the documentation tells.
 
 use std::error::Error;
 use std::f64::consts::PI;
@@ -54,30 +55,26 @@ fn fit<T: Scalar<Real = f64>>(
     repetitions: usize,
 ) -> Result<Fit, mxpfit::Error> {
     let n = samples.len();
-    match method {
+    let (sum, milliseconds, residual, approximant_error) = match method {
         Method::FastEsprit => {
             let mut solver = FastEsprit::<T>::new(n, n / 2, max_terms)?;
-            let (sum, milliseconds) = timed(repetitions, || solver.fit(samples, grid, eps))?;
+            let (sum, time) = timed(repetitions, || solver.fit(samples, grid, eps))?;
             let info = solver.last_fit().expect("the fit succeeded");
-            Ok(Fit {
-                sum,
-                residual: info.residual,
-                approximant_error: None,
-                milliseconds,
-            })
+            (sum, time, info.residual, None)
         }
         Method::Espira(variant) => {
             let mut solver = Espira::<T>::new(n, max_terms, variant)?;
-            let (sum, milliseconds) = timed(repetitions, || solver.fit(samples, grid, eps))?;
+            let (sum, time) = timed(repetitions, || solver.fit(samples, grid, eps))?;
             let info = solver.last_fit().expect("the fit succeeded");
-            Ok(Fit {
-                sum,
-                residual: info.residual,
-                approximant_error: Some(info.approximant_error),
-                milliseconds,
-            })
+            (sum, time, info.residual, Some(info.approximant_error))
         }
-    }
+    };
+    Ok(Fit {
+        sum,
+        residual,
+        approximant_error,
+        milliseconds,
+    })
 }
 
 /// The last result of `run` and the median of its times in milliseconds. With
@@ -91,12 +88,12 @@ fn timed<R, E>(repetitions: usize, mut run: impl FnMut() -> Result<R, E>) -> Res
         times.push(start.elapsed().as_secs_f64() * 1e3);
         let enough = repetitions == 1 || begin.elapsed() > Duration::from_millis(100);
         if times.len() >= repetitions && enough {
-            return Ok((result, median(&mut times)));
+            return Ok((result, median(times)));
         }
     }
 }
 
-fn median(values: &mut [f64]) -> f64 {
+fn median(mut values: Vec<f64>) -> f64 {
     values.sort_by(f64::total_cmp);
     let half = values.len() / 2;
     if values.len() % 2 == 1 {
@@ -106,19 +103,19 @@ fn median(values: &mut [f64]) -> f64 {
     }
 }
 
-/// An approximant error for a table.
-fn optional(value: Option<f64>) -> String {
+/// An approximant error, or a dash for a solver that has none.
+fn error_or_dash(value: Option<f64>) -> String {
     value.map_or("-".to_string(), |value| format!("{value:.1e}"))
 }
 
 /// Prints a row of a Markdown table.
-fn row(cells: &[&dyn Display]) {
+fn print_row(cells: &[&dyn Display]) {
     let cells: Vec<String> = cells.iter().map(|cell| cell.to_string()).collect();
     println!("| {} |", cells.join(" | "));
 }
 
 /// Prints the head of a Markdown table.
-fn head(cells: &[&str]) {
+fn print_header(cells: &[&str]) {
     println!("\n| {} |", cells.join(" | "));
     println!("|{}", "---|".repeat(cells.len()));
 }
@@ -127,6 +124,18 @@ fn head(cells: &[&str]) {
 enum Samples {
     Real(Vec<f64>),
     Complex(Vec<C64>),
+}
+
+impl From<Vec<f64>> for Samples {
+    fn from(samples: Vec<f64>) -> Self {
+        Samples::Real(samples)
+    }
+}
+
+impl From<Vec<C64>> for Samples {
+    fn from(samples: Vec<C64>) -> Self {
+        Samples::Complex(samples)
+    }
 }
 
 /// A function on a grid that starts at zero.
@@ -138,33 +147,30 @@ struct Case {
 }
 
 impl Case {
-    fn real(
+    /// `n` samples of `f` with the spacing `delta`.
+    fn new<T>(
         name: &'static str,
         n: usize,
         delta: f64,
         max_terms: usize,
-        f: impl Fn(f64) -> f64,
-    ) -> Self {
+        f: impl Fn(f64) -> T,
+    ) -> Self
+    where
+        Vec<T>: Into<Samples>,
+    {
+        let samples: Vec<T> = (0..n).map(|k| f(k as f64 * delta)).collect();
         Self {
             name,
             grid: Grid { x0: 0.0, delta },
-            samples: Samples::Real((0..n).map(|k| f(k as f64 * delta)).collect()),
+            samples: samples.into(),
             max_terms,
         }
     }
 
-    fn complex(
-        name: &'static str,
-        n: usize,
-        delta: f64,
-        max_terms: usize,
-        f: impl Fn(f64) -> C64,
-    ) -> Self {
-        Self {
-            name,
-            grid: Grid { x0: 0.0, delta },
-            samples: Samples::Complex((0..n).map(|k| f(k as f64 * delta)).collect()),
-            max_terms,
+    fn n_samples(&self) -> usize {
+        match &self.samples {
+            Samples::Real(samples) => samples.len(),
+            Samples::Complex(samples) => samples.len(),
         }
     }
 
@@ -187,23 +193,23 @@ impl Case {
 /// The functions that are sampled without noise.
 fn cases() -> Vec<Case> {
     vec![
-        Case::real("$1 / (1 + x)$", 120, 1.0 / 120.0, 12, |x| 1.0 / (1.0 + x)),
-        Case::real("$J_0(100 \\pi x)$", 1030, 1.0 / 1030.0, 48, |x| {
+        Case::new("$1 / (1 + x)$", 120, 1.0 / 120.0, 12, |x| 1.0 / (1.0 + x)),
+        Case::new("$J_0(100 \\pi x)$", 1030, 1.0 / 1030.0, 48, |x| {
             libm::j0(100.0 * PI * x)
         }),
-        Case::real("$\\sin(x) / x$", 1024, 1.0 / 16.0, 48, |x| {
+        Case::new("$\\sin(x) / x$", 1024, 1.0 / 16.0, 48, |x| {
             if x == 0.0 { 1.0 } else { x.sin() / x }
         }),
-        Case::real("$x^2 e^{-x^2/2}$", 256, 20.0 / 256.0, 32, |x| {
+        Case::new("$x^2 e^{-x^2/2}$", 256, 20.0 / 256.0, 32, |x| {
             x * x * (-x * x / 2.0).exp()
         }),
-        Case::complex("$H_0^{(1)}(1 + x)$", 1024, 1.0 / 16.0, 32, |x| {
+        Case::new("$H_0^{(1)}(1 + x)$", 1024, 1.0 / 16.0, 32, |x| {
             C64::new(libm::j0(1.0 + x), libm::y0(1.0 + x))
         }),
-        Case::complex("$e^{-(x - 4)^2/2 + 1.3 i x}$", 256, 12.0 / 256.0, 32, |x| {
+        Case::new("$e^{-(x - 4)^2/2 + 1.3 i x}$", 256, 12.0 / 256.0, 32, |x| {
             C64::from_polar((-(x - 4.0) * (x - 4.0) / 2.0).exp(), 1.3 * x)
         }),
-        Case::real(
+        Case::new(
             "$\\sin(101 \\pi x) / (101 \\sin(\\pi x))$",
             2000,
             1.0 / 2000.0,
@@ -223,7 +229,7 @@ fn cases() -> Vec<Case> {
 fn without_noise(cases: &[Case]) -> Result<(), Box<dyn Error>> {
     let eps = 1e-10;
     println!("Samples without noise, `eps = {eps:e}`:");
-    head(&[
+    print_header(&[
         "$f(x)$",
         "$N$",
         "solver",
@@ -233,19 +239,15 @@ fn without_noise(cases: &[Case]) -> Result<(), Box<dyn Error>> {
         "time (ms)",
     ]);
     for case in cases {
-        let n = match &case.samples {
-            Samples::Real(samples) => samples.len(),
-            Samples::Complex(samples) => samples.len(),
-        };
         for (name, method) in METHODS {
             let fit = case.fit(method, eps, case.max_terms, 5)?;
-            row(&[
+            print_row(&[
                 &case.name,
-                &n,
+                &case.n_samples(),
                 &name,
                 &fit.sum.as_ref().len(),
                 &format!("{:.1e}", fit.residual),
-                &optional(fit.approximant_error),
+                &error_or_dash(fit.approximant_error),
                 &format!("{:.3}", fit.milliseconds),
             ]);
         }
@@ -259,7 +261,9 @@ fn without_noise(cases: &[Case]) -> Result<(), Box<dyn Error>> {
 fn fewest_terms(cases: &[Case]) -> Result<(), Box<dyn Error>> {
     let (eps, targets) = (1e-17, [1e-4, 1e-8, 1e-12]);
     println!("\nThe smallest `max_terms` with a residual of at most `r`, `eps = {eps:e}`:");
-    head(&["$f(x)$", "`r`", "`FastEsprit`", "ESPIRA-I", "ESPIRA-II"]);
+    let mut header = vec!["$f(x)$", "`r`"];
+    header.extend(METHODS.map(|(name, _)| name));
+    print_header(&header);
     for case in cases {
         let mut columns = Vec::new();
         for (_, method) in METHODS {
@@ -273,13 +277,10 @@ fn fewest_terms(cases: &[Case]) -> Result<(), Box<dyn Error>> {
             }));
         }
         for (i, target) in targets.iter().enumerate() {
-            row(&[
-                &case.name,
-                &format!("{target:.0e}"),
-                &columns[0][i],
-                &columns[1][i],
-                &columns[2][i],
-            ]);
+            let target = format!("{target:.0e}");
+            let mut cells: Vec<&dyn Display> = vec![&case.name, &target];
+            cells.extend(columns.iter().map(|column| &column[i] as &dyn Display));
+            print_row(&cells);
         }
     }
     Ok(())
@@ -342,15 +343,79 @@ const SIGNALS: [Signal; 2] = [
     },
 ];
 
+impl Signal {
+    /// `n` samples on a grid of spacing one.
+    fn samples(&self, n: usize) -> Vec<f64> {
+        let term = |k: f64, (rho, phi, a): (f64, f64, f64)| a * rho.powf(k) * (phi * k).cos();
+        (0..n)
+            .map(|k| self.modes.iter().map(|&mode| term(k as f64, mode)).sum())
+            .collect()
+    }
+
+    fn roots(&self) -> Vec<C64> {
+        self.modes
+            .iter()
+            .flat_map(|&(rho, phi, _)| [C64::from_polar(rho, phi), C64::from_polar(rho, -phi)])
+            .collect()
+    }
+}
+
+/// The number of samples with noise.
+const N_NOISY: usize = 1024;
+/// The standard deviation of the noise, relative to the largest sample.
+const NOISE: f64 = 1e-3;
+const DRAWS: usize = 20;
+const MAX_TERMS_NOISY: usize = 40;
+
+/// The fit of one draw of the noise.
+struct Draw {
+    fit: Fit,
+    /// The largest error against the samples without noise, relative to the
+    /// largest of them.
+    error: f64,
+    root_error: f64,
+}
+
+/// The fits of `signal` with noise. Every call has the same draws.
+fn fit_draws(signal: &Signal, method: Method, eps: f64) -> Result<Vec<Draw>, mxpfit::Error> {
+    let grid = Grid {
+        x0: 0.0,
+        delta: 1.0,
+    };
+    let roots = signal.roots();
+    let clean = signal.samples(N_NOISY);
+    let largest = clean.iter().map(|x| x.abs()).fold(0.0, f64::max);
+    let mut rng = SplitMix64(2021);
+    let mut draws = Vec::new();
+    for _ in 0..DRAWS {
+        let samples: Vec<f64> = clean
+            .iter()
+            .map(|x| x + NOISE * largest * rng.normal())
+            .collect();
+        let fit = fit(method, &samples, grid, eps, MAX_TERMS_NOISY, 1)?;
+        let error = clean
+            .iter()
+            .enumerate()
+            .map(|(k, x)| (fit.sum.as_ref().eval(k as f64) - x).norm())
+            .fold(0.0, f64::max);
+        draws.push(Draw {
+            error: error / largest,
+            root_error: root_error(&fit.sum, &roots),
+            fit,
+        });
+    }
+    Ok(draws)
+}
+
 /// Fits of sums with known Prony roots in normal noise, with `eps` above and
 /// below the noise.
 fn with_noise() -> Result<(), Box<dyn Error>> {
-    let (n, noise, draws, max_terms) = (1024, 1e-3, 20, 40);
     println!(
-        "\nReal samples with normal noise of the standard deviation {noise:e}, relative to the \
-         largest sample, $N = {n}$, `max_terms = {max_terms}`, medians of {draws} draws:"
+        "\nReal samples with normal noise of the standard deviation {NOISE:e}, relative to the \
+         largest sample, $N = {N_NOISY}$, `max_terms = {MAX_TERMS_NOISY}`, medians of {DRAWS} \
+         draws:"
     );
-    head(&[
+    print_header(&[
         "Prony roots",
         "`eps`",
         "solver",
@@ -361,64 +426,25 @@ fn with_noise() -> Result<(), Box<dyn Error>> {
         "error of the roots",
         "time (ms)",
     ]);
-    let grid = Grid {
-        x0: 0.0,
-        delta: 1.0,
-    };
-    for Signal { name, modes } in SIGNALS {
-        let roots: Vec<C64> = modes
-            .iter()
-            .flat_map(|&(rho, phi, _)| [C64::from_polar(rho, phi), C64::from_polar(rho, -phi)])
-            .collect();
-        let clean: Vec<f64> = (0..n)
-            .map(|k| {
-                let k = k as f64;
-                let term = |&(rho, phi, a): &(f64, f64, f64)| a * rho.powf(k) * (phi * k).cos();
-                modes.iter().map(term).sum()
-            })
-            .collect();
-        let largest = clean.iter().map(|x| x.abs()).fold(0.0, f64::max);
+    for signal in SIGNALS {
         for eps in [1e-2, 1e-5] {
-            for (solver, method) in METHODS {
-                // Every solver gets the same draws.
-                let mut random = SplitMix64(2021);
-                let mut columns: [Vec<f64>; 6] = Default::default();
-                for _ in 0..draws {
-                    let samples: Vec<f64> = clean
-                        .iter()
-                        .map(|x| x + noise * largest * random.normal())
-                        .collect();
-                    let fit = fit(method, &samples, grid, eps, max_terms, 1)?;
-                    let sum = fit.sum.as_ref();
-                    let error = clean
-                        .iter()
-                        .enumerate()
-                        .map(|(k, x)| (sum.eval(k as f64) - x).norm())
-                        .fold(0.0, f64::max);
-                    let values = [
-                        sum.len() as f64,
-                        fit.residual,
-                        fit.approximant_error.unwrap_or(f64::NAN),
-                        error / largest,
-                        root_error(&fit.sum, &roots),
-                        fit.milliseconds,
-                    ];
-                    for (column, value) in columns.iter_mut().zip(values) {
-                        column.push(value);
-                    }
-                }
-                let [terms, residual, approximant_error, error, roots, time] =
-                    columns.map(|mut column| median(&mut column));
-                row(&[
-                    &name,
+            for (name, method) in METHODS {
+                let draws = fit_draws(&signal, method, eps)?;
+                let median_of = |value: fn(&Draw) -> f64| median(draws.iter().map(value).collect());
+                let approximant_errors: Option<Vec<f64>> = draws
+                    .iter()
+                    .map(|draw| draw.fit.approximant_error)
+                    .collect();
+                print_row(&[
+                    &signal.name,
                     &format!("{eps:.0e}"),
-                    &solver,
-                    &terms,
-                    &format!("{residual:.1e}"),
-                    &optional(Some(approximant_error).filter(|error| !error.is_nan())),
-                    &format!("{error:.1e}"),
-                    &format!("{roots:.1e}"),
-                    &format!("{time:.3}"),
+                    &name,
+                    &median_of(|draw| draw.fit.sum.as_ref().len() as f64),
+                    &format!("{:.1e}", median_of(|draw| draw.fit.residual)),
+                    &error_or_dash(approximant_errors.map(median)),
+                    &format!("{:.1e}", median_of(|draw| draw.error)),
+                    &format!("{:.1e}", median_of(|draw| draw.root_error)),
+                    &format!("{:.3}", median_of(|draw| draw.fit.milliseconds)),
                 ]);
             }
         }

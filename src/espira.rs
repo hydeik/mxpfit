@@ -122,11 +122,18 @@ pub struct EspiraFitInfo {
 ///
 /// # Measurements
 ///
-/// The tables are the output of `cargo run --release --example espira`, measured
-/// on arm64 (Apple M4 Pro, macOS 27.3, Rust 1.101, the release profile, one
-/// thread), in double precision. [`FastEsprit`](crate::FastEsprit) has the window
-/// length $N / 2$. The times are those of [`fit`](Self::fit) alone and depend on
-/// the machine; the errors can differ in their last digits on other platforms.
+/// The tables are the output of `cargo run --release --example espira`,
+/// measured on arm64 (Apple M4 Pro, macOS 27.3, Rust 1.101, the release
+/// profile, one thread), in double precision.
+/// [`FastEsprit`](crate::FastEsprit) has the window length $N / 2$. The times
+/// are those of [`fit`](Self::fit) alone and depend on the machine.
+///
+/// Some of the other numbers depend on rounding errors, and so on the
+/// platform. With every sample moved by one unit in the last place, 20 times,
+/// ESPIRA-I took 50 to 53 terms for the last function in the first table, and
+/// its residual changed by three orders of magnitude; in the second table
+/// ESPIRA-II needed 45 to 48 terms for the residual `1e-8` of that function,
+/// and entries for `1e-12` changed between "-" and a number.
 ///
 /// Samples without noise, `eps = 1e-10`:
 ///
@@ -180,7 +187,8 @@ pub struct EspiraFitInfo {
 /// | $\sin(101 \pi x) / (101 \sin(\pi x))$ | 1e-8 | 45 | 46 | 47 |
 /// | $\sin(101 \pi x) / (101 \sin(\pi x))$ | 1e-12 | - | 52 | - |
 ///
-/// Real samples with normal noise of the standard deviation 1e-3, relative to the largest sample, $N = 1024$, `max_terms = 40`, medians of 20 draws:
+/// Real samples with normal noise of the standard deviation 1e-3, relative to
+/// the largest sample, $N = 1024$, `max_terms = 40`, medians of 20 draws:
 ///
 /// | Prony roots | `eps` | solver | terms | residual | approximant error | error without noise | error of the roots | time (ms) |
 /// |---|---|---|---|---|---|---|---|---|
@@ -197,34 +205,39 @@ pub struct EspiraFitInfo {
 /// | one real, two pairs | 1e-5 | ESPIRA-I | 40 | 3.5e-3 | 1.9e-3 | 2.2e-3 | 6.2e-4 | 11.240 |
 /// | one real, two pairs | 1e-5 | ESPIRA-II | 40 | 3.2e-3 | 1.9e-3 | 1.3e-3 | 1.8e-4 | 13.245 |
 ///
-/// In the second table `eps` is below the rounding errors, and `Espira` raises it
-/// to 100 times the machine epsilon; "-" stands for a residual that no `max_terms`
-/// reached, up to 12, 48, 48, 32, 32, 32 and 60 for the seven functions. In the
-/// third, "error without noise" is the largest error of the sum on the grid against
-/// the samples before the noise was added, relative to the largest of them, and
-/// "error of the roots" the largest distance of a Prony root of the signal to the
-/// nearest one of the fit. A median can lie halfway between two numbers of terms.
+/// In the second table `eps` is below the rounding errors, and `Espira` raises
+/// it to 100 times the machine epsilon; "-" stands for a residual that no
+/// `max_terms` reached, up to 12, 48, 48, 32, 32, 32 and 60 for the seven
+/// functions. In the third, "error without noise" is the largest error of the
+/// sum on the grid against the samples before the noise was added, relative to
+/// the largest of them, and "error of the roots" the largest distance of a
+/// Prony root of the signal to the nearest one of the fit. A median can lie
+/// halfway between two numbers of terms.
 ///
 /// What they say about the choice of a solver:
 ///
 /// - **Terms.** For the residuals `1e-4` and `1e-8` both variants need as many
 ///   terms as `FastEsprit`, or one or two more.
-/// - **Small residuals.** With `eps` below the rounding errors ESPIRA-I reaches
-///   `1e-12` for six of the seven functions, `FastEsprit` for five and ESPIRA-II
-///   for three.
-/// - **Noise.** For four conjugate pairs of roots all three are on a par: the errors
-///   of the roots differ by less than a factor of two. With one real root and two
-///   pairs the variants are worse than `FastEsprit`: at `eps = 1e-2` the errors of
-///   the roots are 30 to 40 times larger, and the residual is two to three times
-///   larger. Most of this is the price of the support points in pairs described
-///   [below](#the-terms-of-a-fit). An `eps` below the noise costs more than 20
-///   surplus terms, in `Espira` and in `FastEsprit` alike.
-/// - **Time.** ESPIRA-I takes 2.6 to 22 times as long as `FastEsprit`, the more the
-///   more terms there are, and ESPIRA-II 1.2 to 1.4 times as long as ESPIRA-I.
+/// - **Small residuals.** No solver reaches `1e-12` for all of the functions,
+///   and ESPIRA-II does for the fewest.
+/// - **Noise, four conjugate pairs.** All three are on a par: the errors of
+///   the roots differ by less than a factor of two.
+/// - **Noise, one real root and two pairs.** The variants are worse than
+///   `FastEsprit`. At `eps = 1e-2` the errors of the roots are 30 to 40 times
+///   larger, and the residual is two to three times larger. At `eps = 1e-5`
+///   the errors of the roots are nine (ESPIRA-I) and three times (ESPIRA-II)
+///   larger, and the residual is about the same. See
+///   [below](#the-terms-of-a-fit) for the part of the support points in this.
+/// - **An `eps` below the noise** costs more than 20 surplus terms, in
+///   `Espira` and in `FastEsprit` alike.
+/// - **Time.** ESPIRA-I takes 2.6 to 22 times as long as `FastEsprit`, the
+///   more the more terms there are, and ESPIRA-II 1.2 to 1.4 times as long as
+///   ESPIRA-I.
 ///
-/// So `FastEsprit` is the solver to use. Between the variants there is no clear
-/// choice: ESPIRA-I is faster and reaches smaller residuals without noise, and
-/// ESPIRA-II has the smaller errors in the third table.
+/// So `FastEsprit` is the solver to use. Between the variants there is no
+/// clear choice: ESPIRA-I is faster and reaches `1e-12` for more of the
+/// functions, ESPIRA-II has the smaller errors in the third table, and neither
+/// has the smaller residual throughout the first.
 ///
 /// # The accuracy `eps`
 ///
@@ -261,7 +274,9 @@ pub struct EspiraFitInfo {
 /// example, or a small `max_terms`. With an `eps` below the noise the
 /// selection runs to the maximum number of terms or close to it, and the fit
 /// has surplus roots, which belong to no term of the samples. The solver does
-/// not look for them.
+/// not look for them. Real samples with an odd number of real roots are an
+/// exception, where an `eps` closer to the noise can be better; see
+/// [the terms of a fit](#the-terms-of-a-fit).
 ///
 /// # The terms of a fit
 ///
@@ -281,9 +296,17 @@ pub struct EspiraFitInfo {
 /// errors. The type of the scalar decides, and not the values: samples of a
 /// complex type whose imaginary parts are zero have no such symmetry.
 /// The support points of real samples are chosen in pairs. With an odd number
-/// of real roots in noisy samples this has a price: the roots can be about
-/// one order less accurate than with support points chosen one at a time. The
-/// two variants can differ by one term for real samples, as ESPIRA-II bounds
+/// of real roots in noisy samples this has a price: the roots can be less
+/// accurate than with support points chosen one at a time. For one real root
+/// and two pairs, 256 to 4096 samples, noise of `1e-3` and `1e-4` and `eps` ten
+/// times the noise, the errors were up to about one order larger in all cases
+/// measured but one, and about 50 times larger for ESPIRA-II with 4096 samples
+/// and noise of `1e-3`. An `eps` closer to the noise reduces the loss: with
+/// `eps` equal to the noise the errors were of the same size as with points
+/// chosen one at a time, at the price of surplus terms, one to three from 1024
+/// samples on and up to the maximum number of terms for 256.
+///
+/// The two variants can differ by one term for real samples, as ESPIRA-II bounds
 /// the number of roots by that of the support points and not by that of the
 /// poles.
 ///
@@ -296,8 +319,8 @@ pub struct EspiraFitInfo {
 ///
 /// No accuracy is promised for a fit in `f32` or `Complex<f32>`; look at
 /// [`EspiraFitInfo::residual`]. With a small `eps` ESPIRA-I can carry surplus
-/// terms: at `eps = 1e-5` it takes 16 terms for the first function of the
-/// table above in `f32`, and 11 in `f64`. Convert the samples to `f64` where
+/// terms: at `eps = 1e-5` it takes 16 terms for $\sin(x) / x$, sampled as
+/// above, in `f32`, and 11 in `f64`. Convert the samples to `f64` where
 /// the accuracy or the number of terms counts.
 ///
 /// # Differences from the paper
