@@ -560,6 +560,16 @@ pub(crate) fn empty_sum<T: Scalar>() -> ExponentialSum<Complex<Real<T>>> {
     ExponentialSum::from_finite_parts(Vec::new(), Vec::new())
 }
 
+/// The residual of the empty sum, which misses every sample by the sample
+/// itself: 0 for samples that are all zero, and 1 for others.
+pub(crate) fn residual_of_the_empty_sum<T: Scalar>(samples: &[T]) -> f64 {
+    if samples.iter().all(|&x| x == T::zero_impl()) {
+        0.0
+    } else {
+        1.0
+    }
+}
+
 /// The residual of a root fit for a sum that is not empty:
 /// `largest_residual`, the largest modulus of the difference between the
 /// samples and the sum, or `None` when a difference is not finite, relative

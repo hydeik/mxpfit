@@ -69,6 +69,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut solver = Esprit::new(n_coarse, n_coarse / 2, 100)?;
     let sum = solver.fit(&samples, grid, 1e-12)?;
     println!("# ESPRIT, N = {n_coarse}, eps = 1e-12");
+    println!("# {:?}", solver.last_fit().expect("the fit succeeded"));
     // The error is taken on the finer grid, between the samples as well.
     report(sum.as_ref(), n);
     Ok(())

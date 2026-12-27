@@ -76,7 +76,8 @@ pub enum Error {
     ///
     /// A sum that is finite and misses the samples of a fit is not an error,
     /// also when its values overflow on the grid; see
-    /// [`FitInfo::residual`](crate::FitInfo::residual) and
+    /// [`FastEspritFitInfo::residual`](crate::FastEspritFitInfo::residual),
+    /// [`EspritFitInfo::residual`](crate::EspritFitInfo::residual) and
     /// [`EspiraFitInfo::residual`](crate::EspiraFitInfo::residual).
     NumericalBreakdown {
         /// The stage that failed.

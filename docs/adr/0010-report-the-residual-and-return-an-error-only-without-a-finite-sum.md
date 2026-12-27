@@ -2,12 +2,13 @@
 
 An `f32` fit of a long signal is less accurate than the `f64` fit, also with every known defect of the arithmetic repaired (pairwise sums, ADRs 0008 and 0009), and most bad fits are an `Ok` that nothing marks. No bound on the size of the samples separates the good fits from the bad, and no threshold on the error does either: what is acceptable depends on the noise in the samples, which only the caller knows. An `f32` fit of a long signal therefore promises no accuracy, and the fit says how good it is instead.
 
-**Every fit of `FastEsprit` reports its residual**, as `residual: f64` in `FitInfo`, for all four scalars:
+**Every fit of `FastEsprit` reports its residual**, as `residual: f64` in `FastEspritFitInfo`, for all four scalars:
 
 - It is `max_k |f_k - fit_k| / max_k |f_k|` on the grid, of the sum returned, computed in the scalar of the fit.
 - It is 0 for samples that are all zero, 1 for the empty sum of samples that are not (`eps >= 1`, for one), and `f64::INFINITY` when it is not finite.
 - A miss stays an `Ok`. There is no flag, and the solver does not act on the residual. The test of ADR 0007 stays as it is.
-- `Esprit` and the function `fast_esprit` report nothing. Their documentation names `eval_into` and `FastEsprit` for a caller who needs the residual. (`Espira`, ADR 0011, reports the residual too, as `residual` in `EspiraFitInfo`.)
+- The function `fast_esprit` reports nothing. Its documentation names `FastEsprit` for a caller who needs the residual.
+- `Esprit` reports the residual too, as `residual` in `EspritFitInfo`, and so does `Espira` (ADR 0011), as `residual` in `EspiraFitInfo`. (At first `Esprit` reported nothing; added in issue #141, which also renamed the type of `FastEsprit`, once named as if it were for all solvers, to `FastEspritFitInfo`.)
 
 **A fit of finite samples returns an `Err` only when no finite sum could be formed**, never because the fit is poor. This holds for `FastEsprit` and `Esprit`.
 
@@ -47,14 +48,14 @@ Error relative to the largest sample at `N = 2^14` / `2^16` / `2^18`; for Exampl
 - **Compute the spectral matrix and its eigenvalues in `f64` for `f32` fits.** Rejected: a gain for the real Gaussian only, still about 15 times above the `f64` fit at `2^18`, for one more branch on the scalar and more workspace.
 - **A flag or an `Err` for a miss.** Rejected: the residual of a good fit of noisy samples (`5e-3` for Example 2) exceeds the threshold of ADR 0007 (`1e-3` at `eps = 1e-5`).
 - **The residual on demand.** Rejected: a bad fit would stay unmarked for a caller who does not ask.
-- **`FitInfo<R>`, with the residual in the real scalar.** Rejected: it changes the type of every use of `last_fit`.
+- **`FastEspritFitInfo<R>`, with the residual in the real scalar.** Rejected: it changes the type of every use of `last_fit`.
 - **A dense solve when the residual is large.** Rejected: no fit of the examples needs it, and noisy samples would trigger it every time.
 
 ## Consequences
 
-- `FitInfo` loses `Eq` and keeps `PartialEq`, formally a breaking change.
+- `FastEspritFitInfo` loses `Eq` and keeps `PartialEq`, formally a breaking change.
 - The cost is one residual per fit: 3 to 18 % from `N = 2^15` on, mostly below 10 % (sinc in `f32` at `2^18`: 69.7 to 73.9 ms). The residual that ADR 0007 takes of the first fit serves when that fit is returned.
 - The residual carries rounding errors itself in `f32`. It mostly agrees with the true one within a few percent, but was seen up to 2.8 times too small, and up to 5.4 times too small for sums whose roots were computed in `f64`, the option rejected above. It tells a miss from a fit; it is not a bound on the error.
 - The residual is relative to the largest sample, where the test of ADR 0007 is absolute on samples scaled by a power of two, the largest of which lies between 1 and 2. Its threshold `100 tol` is a reported residual between `50 tol` and `100 tol`.
 - The documentation names no size up to which an `f32` fit can be relied on. It gives measured examples, and recommends `f64` for `N` above about `2^14` or `eps` below `1e-4`.
-- `Esprit` can report a residual later without a break.
+- `Esprit` could report its residual later without a break, and does since issue #141.

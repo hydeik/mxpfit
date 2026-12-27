@@ -4,8 +4,8 @@
 //! about them.
 
 use mxpfit::{
-    Complex, Error, Esprit, ExponentialSum, FastEsprit, FitInfo, Grid, Parameter, Real, Stage,
-    WeightsSolve, fast_esprit,
+    Complex, Error, Esprit, EspritFitInfo, ExponentialSum, FastEsprit, FastEspritFitInfo, Grid,
+    Parameter, Real, Stage, WeightsSolve, fast_esprit,
 };
 
 /// The solvers are `Send` for the four scalars; checked when the test is
@@ -20,7 +20,8 @@ const _: fn() = || {
     assert_send::<Esprit<Complex<f32>>>();
     assert_send::<Esprit<f64>>();
     assert_send::<Esprit<Complex<f64>>>();
-    assert_send::<FitInfo>();
+    assert_send::<FastEspritFitInfo>();
+    assert_send::<EspritFitInfo>();
 };
 
 #[macro_use]
@@ -28,8 +29,8 @@ mod common;
 use common::{
     C64, DELTA, N, Random, Sample, Wide, X0, assert_recovered, assert_residual_is,
     assert_weights_are_scaled_by_a_power_of_two, eps, far_right, grid, known_samples, known_terms,
-    modes, non_finite_samples, real_modes, relative_error, two_modes, undamped_mode, unit_grid,
-    widen, widened,
+    modes, non_finite_samples, real_modes, relative_error, relative_error_on_grid, two_modes,
+    undamped_mode, unit_grid, widen, widened,
 };
 
 for_all_scalars!(
@@ -51,8 +52,12 @@ for_all_scalars!(
     a_starting_vector_in_the_null_space_of_the_hankel_matrix_gives_the_empty_sum,
     the_solver_stays_usable_after_an_error,
     last_fit_reports_the_last_successful_fit,
+    last_fit_of_esprit_reports_the_last_successful_fit,
     the_residual_reported_is_that_of_the_sum_returned,
     the_residual_of_the_empty_sum_is_one_unless_the_samples_are_all_zero,
+    a_fit_of_esprit_cut_by_the_maximum_number_of_terms_is_reported,
+    the_residual_esprit_reports_is_that_of_the_sum_returned,
+    the_empty_sum_of_esprit_is_reported,
     an_accuracy_of_one_or_more_gives_the_empty_sum,
     zero_samples_give_the_empty_sum,
     the_default_starting_vector_is_reproducible,
@@ -387,6 +392,7 @@ fn fit_unchecked_ends_in_a_breakdown_on_non_finite_samples<T: Sample>() {
             matches!(error, Error::NumericalBreakdown { .. }),
             "Esprit, index {index}: {error:?}"
         );
+        assert_eq!(plain.last_fit(), None);
     }
     // Samples that are all NaN.
     let all_nan = vec![T::of(f64::NAN, f64::NAN); N];
@@ -455,6 +461,7 @@ fn a_result_that_is_not_finite_is_a_breakdown<T: Sample>() {
     assert_eq!(fast.last_fit(), None);
     let mut plain = Esprit::<T>::new(4, 4, 1).unwrap();
     assert_eq!(plain.fit(few, grid::<T>(), accuracy).unwrap_err(), expected);
+    assert_eq!(plain.last_fit(), None);
 }
 
 fn an_invalid_starting_vector_is_rejected<T: Sample>() {
@@ -640,6 +647,41 @@ fn last_fit_reports_the_last_successful_fit<T: Sample>() {
     assert_eq!(solver.last_fit(), None);
 }
 
+fn last_fit_of_esprit_reports_the_last_successful_fit<T: Sample>() {
+    let samples = known_samples::<T>();
+    let mut bad = samples.clone();
+    bad[0] = T::of(f64::INFINITY, 0.0);
+    let accuracy = T::real_of(eps::<T>());
+    let zero = T::real_of(0.0);
+    let grid = grid::<T>();
+    let mut solver = Esprit::<T>::new(N, N / 2, 6).unwrap();
+    assert_eq!(solver.last_fit(), None);
+
+    solver.fit(&samples, grid, accuracy).unwrap();
+
+    // The samples have three terms, and so many singular values above the
+    // accuracy.
+    let info = *solver.last_fit().unwrap();
+    assert_eq!((info.rank, info.capped, info.split_roots), (3, false, 0));
+
+    // `None` after a failed call, whatever the failure.
+    type Failure<'a, T> = &'a dyn Fn(&mut Esprit<T>) -> bool;
+    let failures: [Failure<'_, T>; 6] = [
+        &|solver| solver.fit(&samples[1..], grid, accuracy).is_err(),
+        &|solver| solver.fit(&bad, grid, accuracy).is_err(),
+        &|solver| solver.fit(&samples, far_right::<T>(), accuracy).is_err(),
+        &|solver| solver.fit_unchecked(&samples[1..], grid, accuracy).is_err(),
+        &|solver| solver.fit_unchecked(&bad, grid, accuracy).is_err(),
+        &|solver| solver.fit_unchecked(&samples, grid, zero).is_err(),
+    ];
+    for (which, fails) in failures.iter().enumerate() {
+        assert!(fails(&mut solver), "{which}");
+        assert_eq!(solver.last_fit(), None, "{which}");
+        solver.fit_unchecked(&samples, grid, accuracy).unwrap();
+        assert_eq!(solver.last_fit(), Some(&info), "{which}");
+    }
+}
+
 /// The residual a fit reports is that of the sum it returns, relative to the
 /// largest sample, as evaluated in double precision: for a fit, for a miss,
 /// which has fewer terms than the samples, and whatever the size of the
@@ -683,6 +725,73 @@ fn the_residual_of_the_empty_sum_is_one_unless_the_samples_are_all_zero<T: Sampl
             assert_eq!(T::widen(sum).len(), 0);
             assert_eq!(solver.last_fit().unwrap().residual, expected);
         }
+    }
+}
+
+/// The samples have three terms: the rank is three whatever the maximum
+/// number of terms, and a maximum below it cuts the fit, one equal to it does
+/// not.
+fn a_fit_of_esprit_cut_by_the_maximum_number_of_terms_is_reported<T: Sample>() {
+    let samples = known_samples::<T>();
+    for fit in [Esprit::fit, Esprit::fit_unchecked] {
+        for max_terms in 1..=4 {
+            let mut solver = Esprit::<T>::new(N, N / 2, max_terms).unwrap();
+
+            let sum = fit(&mut solver, &samples, grid::<T>(), T::real_of(eps::<T>())).unwrap();
+
+            let info = *solver.last_fit().unwrap();
+            assert_eq!((info.rank, info.capped), (3, max_terms < 3), "{info:?}");
+            let n_terms = T::widen(sum).len();
+            assert_eq!(n_terms, max_terms.min(3) + info.split_roots, "{info:?}");
+            assert_eq!(info.residual > 0.01, max_terms < 3, "{info:?}");
+        }
+    }
+}
+
+/// As for the fast method, for a fit and for a miss, and whatever the size
+/// of the samples. `eps` is absolute and follows that size.
+fn the_residual_esprit_reports_is_that_of_the_sum_returned<T: Sample>() {
+    for (max_terms, size) in [(6, 1.0), (6, 3.0e10), (1, 1.0), (1, 3.0e10)] {
+        let samples: Vec<T> = widened(&known_samples::<T>())
+            .iter()
+            .map(|z| T::of(size * z.re, size * z.im))
+            .collect();
+        let mut solver = Esprit::<T>::new(N, N / 2, max_terms).unwrap();
+
+        let sum = solver
+            .fit(&samples, grid::<T>(), T::real_of(size * eps::<T>()))
+            .unwrap();
+
+        let info = *solver.last_fit().unwrap();
+        assert_eq!(info.rank, 3, "{size:e}: {info:?}");
+        let error = relative_error_on_grid(&T::widen(sum), &samples, X0, DELTA);
+        assert_residual_is::<T>(info.residual, error, &format!("{size:e}: {info:?}"));
+        assert_eq!(info.residual > 0.01, max_terms == 1, "{size:e}: {info:?}");
+    }
+}
+
+/// The empty sum is that of samples that are all zero, which it fits, and
+/// that of an `eps` above every singular value, where it misses the samples
+/// by all of them. `eps` is absolute: one is not above them.
+fn the_empty_sum_of_esprit_is_reported<T: Sample>() {
+    let zeros = vec![T::of(0.0, 0.0); N];
+    let known = known_samples::<T>();
+    let mut solver = Esprit::<T>::new(N, N / 2, 6).unwrap();
+    for fit in [Esprit::fit, Esprit::fit_unchecked] {
+        for (samples, accuracy, residual) in [
+            (&zeros, eps::<T>(), 0.0),
+            (&zeros, 1.0e30, 0.0),
+            (&known, 1.0e30, 1.0),
+        ] {
+            let sum = fit(&mut solver, samples, grid::<T>(), T::real_of(accuracy)).unwrap();
+
+            assert_eq!(T::widen(sum).len(), 0);
+            let info = *solver.last_fit().unwrap();
+            assert_eq!((info.rank, info.capped, info.split_roots), (0, false, 0));
+            assert_eq!(info.residual, residual);
+        }
+        fit(&mut solver, &known, grid::<T>(), T::real_of(1.0)).unwrap();
+        assert!(solver.last_fit().unwrap().rank >= 1);
     }
 }
 
@@ -976,16 +1085,16 @@ fn a_negative_real_root_of_real_samples_is_split_by_both_methods<T: Sample>() {
             .any(|a| (a - exponent).norm() <= tolerance)
     };
 
-    let plain = T::widen(
-        Esprit::<T>::new(n as usize, 32, 4)
-            .unwrap()
-            .fit(&samples, unit_grid, accuracy)
-            .unwrap(),
-    );
+    let mut solver = Esprit::<T>::new(n as usize, 32, 4).unwrap();
+    let plain = T::widen(solver.fit(&samples, unit_grid, accuracy).unwrap());
+    let plain_info = *solver.last_fit().unwrap();
     let mut solver = FastEsprit::<T>::new(n as usize, 32, 4).unwrap();
     let fast = T::widen(solver.fit(&samples, unit_grid, accuracy).unwrap());
     let split_roots = solver.last_fit().unwrap().split_roots;
 
+    // Two Prony roots, also where one gives two terms.
+    assert_eq!((plain_info.rank, plain_info.capped), (2, false));
+    assert_eq!(plain_info.split_roots, split_roots);
     assert!(has(&plain, C64::new(LN_2, 0.0)), "{plain:?}");
     assert!(has(&fast, C64::new(LN_2, 0.0)), "{fast:?}");
     if T::COMPLEX {
@@ -1230,8 +1339,8 @@ fn miss_threshold<T: Sample>() -> f64 {
     100.0 * eps::<T>().max(T::EPSILON.powf(0.75))
 }
 
-/// [`assert_residual_is`] for the residual in the [`FitInfo`] of a fit.
-fn assert_residual_reported<T: Sample>(info: &FitInfo, error: f64) {
+/// [`assert_residual_is`] for the residual in the [`FastEspritFitInfo`] of a fit.
+fn assert_residual_reported<T: Sample>(info: &FastEspritFitInfo, error: f64) {
     assert_residual_is::<T>(info.residual, error, &format!("{info:?}"));
 }
 
