@@ -539,6 +539,8 @@ mod lanczos;
 mod oracle_fits;
 mod pairwise;
 mod prony;
+#[allow(missing_docs, dead_code)]
+pub mod qr_update;
 mod quasi_cauchy_rrd;
 mod real_basis;
 mod reflector;

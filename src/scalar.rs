@@ -43,6 +43,8 @@ mod sealed {
         /// The FFT pair the products with a Hankel matrix of this scalar run
         /// on.
         type Fft: crate::hankel::FftPair<Self>;
+        /// The scalar in double precision.
+        type Wide: super::Scalar<Real = f64>;
         /// The scalar with real part `re` and imaginary part zero.
         fn from_real(re: Self::Real) -> Self;
         /// The scalar with real part `re` and imaginary part `im`; a real
@@ -105,6 +107,7 @@ macro_rules! impl_real_scalar {
         impl Field for $real {
             type Complex = Complex<$real>;
             type Fft = crate::hankel::RealFftPair<$real>;
+            type Wide = f64;
 
             #[inline(always)]
             fn from_real(re: $real) -> Self {
@@ -183,6 +186,7 @@ macro_rules! impl_complex_scalar {
         impl Field for Complex<$real> {
             type Complex = Complex<$real>;
             type Fft = crate::hankel::ComplexFftPair<$real>;
+            type Wide = Complex<f64>;
 
             #[inline(always)]
             fn from_real(re: $real) -> Self {

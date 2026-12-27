@@ -591,11 +591,31 @@ impl<T: Scalar> Espira<T> {
         // approximant without a support point is within `eps` of the DFT.
         //
         let selection = self.support.select(scaled_samples, eps)?;
-        let roots = match self.variant {
-            EspiraVariant::I => self.prony_roots.poles_of_the_approximant(&self.support)?,
-            EspiraVariant::II => self
-                .prony_roots
-                .roots_of_the_loewner_pencil(&self.support)?,
+        let mut narrowed: Vec<ComplexOf<T>> = Vec::new();
+        let in_double = crate::qr_update::is_wide::<T>()
+            && crate::qr_update::WIDE.load(std::sync::atomic::Ordering::Relaxed) == 2;
+        if in_double {
+            let wide = self.support.wide();
+            let mut solver = EspiraRoots::<T::Wide>::new();
+            let roots = match self.variant {
+                EspiraVariant::I => solver.poles_of_the_approximant(wide)?,
+                EspiraVariant::II => solver.roots_of_the_loewner_pencil(wide)?,
+            };
+            narrowed.extend(
+                roots
+                    .iter()
+                    .map(|&z| crate::qr_update::convert::<_, ComplexOf<T>>(z)),
+            );
+        }
+        let roots = if in_double {
+            &narrowed[..]
+        } else {
+            match self.variant {
+                EspiraVariant::I => self.prony_roots.poles_of_the_approximant(&self.support)?,
+                EspiraVariant::II => self
+                    .prony_roots
+                    .roots_of_the_loewner_pencil(&self.support)?,
+            }
         };
         debug_assert!(roots.len() <= self.max_terms);
 

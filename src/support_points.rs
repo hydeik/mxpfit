@@ -27,9 +27,12 @@ use crate::dense_decomposition::{SingularVectors, SvdWorkspace};
 use crate::error::{Error, Stage};
 use crate::hankel::FftPair;
 use crate::prony::{ComplexOf, real_of};
+use crate::qr_update::{self as proto, UpdatedQr};
 use crate::real_basis::RealBasis;
 use crate::reflector::Reflector;
 use crate::scalar::{Field, Real, Scalar};
+use std::sync::atomic::Ordering::Relaxed;
+use std::time::Instant;
 
 /// The smallest `eps` of a selection, in units of the machine epsilon
 /// (ADR 0011).
@@ -249,6 +252,11 @@ pub(crate) struct SupportPoints<T: Scalar> {
     /// The Loewner matrix, column-major.
     loewner: Vec<T>,
     svd: SvdWorkspace<T>,
+    qr: UpdatedQr<T>,
+    r: Vec<T>,
+    offsets: Vec<usize>,
+    cauchy: Vec<ComplexOf<T>>,
+    wide: Option<Box<dyn std::any::Any + Send + Sync>>,
 }
 
 impl<T: Scalar> SupportPoints<T> {
@@ -283,6 +291,11 @@ impl<T: Scalar> SupportPoints<T> {
             coordinates: Vec::new(),
             loewner: Vec::new(),
             svd: SvdWorkspace::new(),
+            qr: UpdatedQr::new(),
+            r: Vec::new(),
+            offsets: Vec::new(),
+            cauchy: Vec::new(),
+            wide: None,
         }
     }
 
@@ -296,6 +309,14 @@ impl<T: Scalar> SupportPoints<T> {
             support.add(k);
         }
         support
+    }
+
+    pub(crate) fn wide(&self) -> &SupportPoints<T::Wide> {
+        self.wide
+            .as_ref()
+            .expect("the selection was wide")
+            .downcast_ref()
+            .unwrap()
     }
 
     /// The maximum number of terms.
@@ -333,11 +354,35 @@ impl<T: Scalar> SupportPoints<T> {
         samples: &[T],
         eps: Real<T>,
     ) -> Result<Selection<Real<T>>, Error> {
+        proto::from_env();
         self.start(samples)?;
         let eps = Float::max(
             eps,
             real_of::<T>(LOWEST_EPS_FACTOR) * <Real<T> as Float>::epsilon(),
         );
+        if proto::is_wide::<T>() {
+            let (n, m) = (samples.len(), self.max_terms);
+            let samples: Vec<T::Wide> = samples.iter().map(|&x| proto::convert(x)).collect();
+            let wide = self
+                .wide
+                .get_or_insert_with(|| Box::new(SupportPoints::<T::Wide>::new(n, m)))
+                .downcast_mut::<SupportPoints<T::Wide>>()
+                .unwrap();
+            let selection =
+                wide.select(&samples, <f64 as num_traits::NumCast>::from(eps).unwrap())?;
+            self.points.clone_from(&wide.points);
+            self.others.clone_from(&wide.others);
+            self.constraint = wide.constraint;
+            self.coordinates
+                .extend(wide.coordinates.iter().map(|&x| proto::convert::<_, T>(x)));
+            return Ok(Selection {
+                approximant_error: <Real<T> as num_traits::NumCast>::from(
+                    selection.approximant_error,
+                )
+                .unwrap(),
+                capped: selection.capped,
+            });
+        }
         let mut differences: Vec<_> = self.spectrum.g.iter().map(|g| g.abs()).collect();
         let mut selection = Selection {
             approximant_error: if self.spectrum.size > Real::<T>::zero() {
@@ -354,6 +399,7 @@ impl<T: Scalar> SupportPoints<T> {
             }
             self.add(self.others[position_of_the_largest(&differences)]);
 
+            self.prepare();
             let count = self.points.len();
             let mut candidate = None;
             if count <= self.max_terms + 1 {
@@ -425,6 +471,207 @@ impl<T: Scalar> SupportPoints<T> {
         self.spectrum.transform(samples)?;
         self.others.clear();
         self.others.extend(0..self.spectrum.len());
+        self.offsets.clear();
+        let mut at = 0;
+        for l in 0..self.spectrum.len() {
+            self.offsets.push(at);
+            at += if self.spectrum.basis.partner(l).is_some() {
+                2
+            } else {
+                1
+            };
+        }
+        self.offsets.push(at);
+        self.qr.start(at, Self::most_points(self.max_terms));
+        self.cauchy.clear();
+        self.r.clear();
+        Ok(())
+    }
+
+    /// The columns of L for `points`, scattered to all rows, appended to the QR.
+    fn append_columns(&mut self, points: &[usize]) {
+        let t = Instant::now();
+        let mut columns = Vec::new();
+        self.spectrum
+            .append_loewner(LoewnerValues::G, &self.others, points, &mut columns);
+        let rows = columns.len() / points.len();
+        proto::stat(|s| s.t[0] += t.elapsed().as_secs_f64());
+        let mut v = Vec::new();
+        for column in columns.chunks_exact(rows) {
+            v.clear();
+            v.resize(self.qr.n, T::zero_impl());
+            let mut at = 0;
+            for &l in &self.others {
+                for i in self.offsets[l]..self.offsets[l + 1] {
+                    v[i] = column[at];
+                    at += 1;
+                }
+            }
+            self.qr.append(&mut v);
+        }
+    }
+
+    /// Brings the factor R up to date after `add`.
+    fn prepare(&mut self) {
+        proto::stat(|s| s.steps += 1);
+        let mode = proto::mode();
+        if proto::CACHE.load(Relaxed) == 1 {
+            let t = Instant::now();
+            let n = self.spectrum.len();
+            for &k in &self.points[self.cauchy.len() / n..] {
+                for l in 0..n {
+                    self.cauchy.push(if l == k {
+                        <ComplexOf<T> as ComplexField>::zero_impl()
+                    } else {
+                        self.spectrum.inverse_difference(l, k)
+                    });
+                }
+            }
+            proto::stat(|s| s.t[0] += t.elapsed().as_secs_f64());
+        }
+        if mode == 0 {
+            return;
+        }
+        let t = Instant::now();
+        let before = proto::STATS.with(|s| s.borrow().t[0]);
+        if mode == 1 {
+            self.loewner.clear();
+            self.spectrum.append_loewner(
+                LoewnerValues::G,
+                &self.others,
+                &self.points,
+                &mut self.loewner,
+            );
+            let build = t.elapsed().as_secs_f64();
+            proto::stat(|s| s.t[0] += build);
+            let m = self.points.len();
+            let rows = self.loewner.len() / m;
+            self.r = proto::fresh_r(&mut self.loewner, rows, m);
+        } else {
+            let tau = 10f64.powi(-(proto::THRESHOLD.load(Relaxed) as i32));
+            let old = self.qr.m;
+            let new = self.points[old..].to_vec();
+            let k = new
+                .iter()
+                .copied()
+                .find(|&k| k < self.spectrum.len())
+                .unwrap();
+            let ok = self.qr.delete(self.offsets[k]..self.offsets[k + 1], tau);
+            let pivot = self.qr.min_pivot;
+            proto::stat(|s| s.min_pivot = s.min_pivot.min(pivot - 1.0));
+            if ok {
+                self.append_columns(&new);
+            } else {
+                proto::stat(|s| s.rebuilds += 1);
+                self.qr.start(self.qr.n, Self::most_points(self.max_terms));
+                let all = self.points.clone();
+                self.append_columns(&all);
+            }
+            self.r = self.qr.r();
+        }
+        let total = t.elapsed().as_secs_f64();
+        proto::stat(|s| s.t[1] += total - (s.t[0] - before));
+    }
+
+    fn small_vector(&mut self, constraint: Constraint) -> Result<Vec<T>, Error> {
+        let m = self.points.len();
+        let mut r = self.r.clone();
+        let reflector = (constraint == Constraint::ZeroSum)
+            .then(|| sum_reflector(self.spectrum.basis, &self.points));
+        let cols = if let Some(h) = &reflector {
+            h.apply_on_the_right(&mut r, m);
+            m - 1
+        } else {
+            m
+        };
+        let part = r[(m - cols) * m..].to_vec();
+        let iterated = if proto::mode() == 3 {
+            let mut part = part.clone();
+            let mut tri = if reflector.is_some() {
+                proto::fresh_r(&mut part, m, cols)
+            } else {
+                part
+            };
+            proto::inverse_iteration(&mut tri, cols).filter(|x| x.iter().all(|x| x.is_finite()))
+        } else {
+            None
+        };
+        let y = if let Some(y) = iterated {
+            y
+        } else {
+            let svd = self.svd.compute(
+                MatRef::from_column_major_slice(&part, m, cols),
+                SingularVectors::FullRight,
+                Stage::PronyRoots,
+            )?;
+            svd.v.col(cols - 1).iter().copied().collect()
+        };
+        Ok(match reflector {
+            None => y,
+            Some(h) => {
+                let mut x = vec![T::zero_impl()];
+                x.extend(y);
+                h.apply_on_the_right(&mut x, 1);
+                x
+            }
+        })
+    }
+
+    /// Compares `w` with the full SVD of the same matrix.
+    fn trace(&mut self, constraint: Constraint, w: &[T]) -> Result<(), Error> {
+        let f = |x: Real<T>| <f64 as num_traits::NumCast>::from(x).unwrap();
+        self.loewner.clear();
+        self.spectrum.append_loewner(
+            LoewnerValues::G,
+            &self.others,
+            &self.points,
+            &mut self.loewner,
+        );
+        let m = self.points.len();
+        let rows = self.loewner.len() / m;
+        let mut lw = vec![T::zero_impl(); rows];
+        for (c, &x) in self.loewner.chunks_exact(rows).zip(w) {
+            for (y, &a) in lw.iter_mut().zip(c) {
+                *y += a * x;
+            }
+        }
+        let mut w = w.to_vec();
+        let mut cols = m;
+        if constraint == Constraint::ZeroSum {
+            let h = sum_reflector(self.spectrum.basis, &self.points);
+            h.apply_on_the_right(&mut self.loewner, rows);
+            h.apply_on_the_right(&mut w, 1);
+            w.remove(0);
+            cols -= 1;
+        }
+        let a = &self.loewner[(m - cols) * rows..];
+        let svd = self.svd.compute(
+            MatRef::from_column_major_slice(a, rows, cols),
+            SingularVectors::FullRight,
+            Stage::PronyRoots,
+        )?;
+        let mut dot = T::zero_impl();
+        for i in 0..cols {
+            dot += svd.v[(i, cols - 1)].conj() * w[i];
+        }
+        let sine = (1.0 - f(dot.abs2())).max(0.0).sqrt();
+        let (top, low) = (f(svd.values[0]), f(svd.values[cols - 1]));
+        let eps = f(<Real<T> as Float>::epsilon());
+        let residual = f(proto::norm(&lw));
+        let next = if cols > 1 {
+            f(svd.values[cols - 2])
+        } else {
+            f64::INFINITY
+        };
+        proto::stat(|s| {
+            s.excess = s.excess.max((residual - low) / (eps * top));
+            if low > 1e3 * eps * top {
+                s.ratio = s.ratio.max(residual / low);
+                if next > 2.0 * low {
+                    s.sine = s.sine.max(sine);
+                }
+            }
+        });
         Ok(())
     }
 
@@ -445,16 +692,25 @@ impl<T: Scalar> SupportPoints<T> {
     /// singular value decomposition fails and [`Error::NumericalBreakdown`]
     /// when the Loewner matrix or the result is not finite.
     fn approximant(&mut self, constraint: Constraint) -> Result<Approximant<T>, Error> {
-        self.loewner.clear();
-        self.spectrum.append_loewner(
-            LoewnerValues::G,
-            &self.others,
-            &self.points,
-            &mut self.loewner,
-        );
+        let small = proto::mode() > 0
+            && self.r.len() == self.points.len() * self.points.len()
+            && self.qr.n >= 3 * self.points.len();
+        let t = Instant::now();
+        if !small {
+            self.loewner.clear();
+            self.spectrum.append_loewner(
+                LoewnerValues::G,
+                &self.others,
+                &self.points,
+                &mut self.loewner,
+            );
+            proto::stat(|s| s.t[0] += t.elapsed().as_secs_f64());
+        }
+        let t = Instant::now();
         let cols = self.points.len();
         let rows = self.loewner.len() / cols;
         let coordinates = match constraint {
+            _ if small => self.small_vector(constraint)?,
             Constraint::Norm => self.smallest_right_singular_vector(rows, cols)?.to_vec(),
             Constraint::ZeroSum => {
                 // The reflector that maps the constraint to the first
@@ -468,7 +724,19 @@ impl<T: Scalar> SupportPoints<T> {
                 coordinates
             }
         };
-        let differences = self.differences(&coordinates);
+        proto::stat(|s| s.t[2] += t.elapsed().as_secs_f64());
+        if proto::TRACE.load(Relaxed) == 1 {
+            self.trace(constraint, &coordinates)?;
+        }
+        let t = Instant::now();
+        let differences = if proto::CACHE.load(Relaxed) == 1
+            && self.cauchy.len() == self.spectrum.len() * self.points.len()
+        {
+            self.cached_differences(&coordinates)
+        } else {
+            self.differences(&coordinates)
+        };
+        proto::stat(|s| s.t[3] += t.elapsed().as_secs_f64());
         Ok(Approximant {
             constraint,
             coordinates,
@@ -492,6 +760,36 @@ impl<T: Scalar> SupportPoints<T> {
         )?;
         let vector = svd.v.col(cols - 1).try_as_col_major();
         Ok(vector.expect("the columns are contiguous").as_slice())
+    }
+
+    fn cached_differences(&self, coordinates: &[T]) -> Vec<Real<T>> {
+        let sp = &self.spectrum;
+        let (n, m) = (sp.len(), self.points.len());
+        let mut w = sp.basis.weights(&self.points, coordinates);
+        for i in 0..m {
+            let x = w[i] * sp.value(&sp.g, self.points[i]);
+            w.push(x);
+        }
+        let mut out = vec![<ComplexOf<T> as ComplexField>::zero_impl(); 2 * n];
+        faer::linalg::matmul::matmul(
+            faer::MatMut::from_column_major_slice_mut(&mut out, n, 2),
+            faer::Accum::Replace,
+            MatRef::from_column_major_slice(&self.cauchy, n, m),
+            MatRef::from_column_major_slice(&w, m, 2),
+            <ComplexOf<T> as ComplexField>::one_impl(),
+            faer::Par::Seq,
+        );
+        self.others
+            .iter()
+            .map(|&l| {
+                let d = (Field::div(out[n + l], out[l]) - sp.g[l]).abs();
+                if Float::is_finite(d) {
+                    d
+                } else {
+                    Real::<T>::infinity()
+                }
+            })
+            .collect()
     }
 
     /// The modulus of the difference between $g$ and the approximant whose
