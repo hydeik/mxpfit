@@ -27,9 +27,9 @@ const _: fn() = || {
 mod common;
 use common::{
     C64, DELTA, N, Random, Sample, Wide, X0, assert_recovered, assert_residual_is,
-    assert_weights_are_scaled_by_a_power_of_two, eps, grid, known_samples, known_terms, modes,
-    non_finite_samples, real_modes, relative_error, two_modes, undamped_mode, unit_grid, widen,
-    widened,
+    assert_weights_are_scaled_by_a_power_of_two, eps, far_right, grid, known_samples, known_terms,
+    modes, non_finite_samples, real_modes, relative_error, two_modes, undamped_mode, unit_grid,
+    widen, widened,
 };
 
 for_all_scalars!(
@@ -434,15 +434,9 @@ fn fit_unchecked_ends_in_a_breakdown_on_non_finite_samples_for_an_accuracy_of_on
 fn a_result_that_is_not_finite_is_a_breakdown<T: Sample>() {
     let samples = known_samples::<T>();
     let accuracy = T::real_of(eps::<T>());
-    // The weights are scaled by exp(x0 a): with a first point far to the
-    // right they overflow.
-    let far_right = Grid {
-        x0: T::real_of(1.0e30),
-        delta: T::real_of(DELTA),
-    };
     on_every_entry_point::<T>(|entry, fit| {
         assert_eq!(
-            fit(&samples, far_right, accuracy).unwrap_err(),
+            fit(&samples, far_right::<T>(), accuracy).unwrap_err(),
             Error::NumericalBreakdown {
                 stage: Stage::Weights
             },
@@ -579,10 +573,6 @@ fn the_solver_stays_usable_after_an_error<T: Sample>() {
     let accuracy = T::real_of(eps::<T>());
     let mut bad = samples.clone();
     bad[N / 2] = T::of(f64::NAN, 0.0);
-    let far_right = Grid {
-        x0: T::real_of(1.0e30),
-        delta: T::real_of(DELTA),
-    };
     let mut fast = FastEsprit::<T>::new(N, N / 2, 6).unwrap();
     let mut plain = Esprit::<T>::new(N, N / 2, 6).unwrap();
     let fast_reference = fast.fit(&samples, grid::<T>(), accuracy).unwrap();
@@ -592,7 +582,7 @@ fn the_solver_stays_usable_after_an_error<T: Sample>() {
     assert!(fast.fit(&bad, grid::<T>(), accuracy).is_err());
     assert!(fast.fit_unchecked(&bad, grid::<T>(), accuracy).is_err());
     assert!(fast.fit(&samples[..3], grid::<T>(), accuracy).is_err());
-    assert!(fast.fit(&samples, far_right, accuracy).is_err());
+    assert!(fast.fit(&samples, far_right::<T>(), accuracy).is_err());
     assert!(fast.set_start_vector(&[]).is_err());
     assert_eq!(
         fast.fit(&samples, grid::<T>(), accuracy).unwrap(),
@@ -602,7 +592,7 @@ fn the_solver_stays_usable_after_an_error<T: Sample>() {
     assert!(plain.fit(&bad, grid::<T>(), accuracy).is_err());
     assert!(plain.fit_unchecked(&bad, grid::<T>(), accuracy).is_err());
     assert!(plain.fit(&samples[..3], grid::<T>(), accuracy).is_err());
-    assert!(plain.fit(&samples, far_right, accuracy).is_err());
+    assert!(plain.fit(&samples, far_right::<T>(), accuracy).is_err());
     assert_eq!(
         plain.fit(&samples, grid::<T>(), accuracy).unwrap(),
         plain_reference

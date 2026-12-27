@@ -467,7 +467,7 @@
 //!   them is an `Ok` that misses the samples, or
 //!   [`Error::NumericalBreakdown`]; see the limits of [`FastEsprit`].
 //! - **`Espira`.** Its $\varepsilon$ does not bound the residual, which
-//!   exceeded it by up to three orders of magnitude for one of the functions
+//!   exceeded it by more than three orders of magnitude for one of the functions
 //!   measured. In single precision no accuracy is promised, and with
 //!   $\varepsilon$ below the noise of the samples a fit has surplus roots,
 //!   which can grow strongly. See the documentation of [`Espira`]

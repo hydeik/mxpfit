@@ -648,7 +648,8 @@ pub(crate) fn empty_sum<T: Scalar>() -> ExponentialSum<Complex<Real<T>>> {
 /// The residual a solver reports for a sum that is not empty:
 /// `largest_residual`, the largest modulus of the difference between the
 /// samples and the sum, or `None` when a difference is not finite, relative
-/// to the largest modulus of `samples`. These are the scaled samples of the fit, not all zero.
+/// to the largest modulus of `samples`. These are the scaled samples of the
+/// fit, not all zero.
 pub(crate) fn relative_residual<T: Scalar>(
     largest_residual: Option<Real<T>>,
     samples: &[T],

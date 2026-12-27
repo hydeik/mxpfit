@@ -22,25 +22,19 @@ use crate::weights_solve::WeightsWorkspace;
 /// How an [`Espira`] obtains the Prony roots from the support points.
 ///
 /// Both variants select the same support points, and solve for the weights of
-/// the sum in the same way. The measurements favor neither throughout, so
-/// there is no default.
+/// the sum in the same way. There is no default, as neither is recommended
+/// over the other.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum EspiraVariant {
     /// ESPIRA-I: the roots are the poles of the approximant.
-    ///
-    /// In double precision the residual mostly stays small with more terms
-    /// than the samples need. In noise the roots are a little less accurate
-    /// than those of the other variant.
     I,
     /// ESPIRA-II: the roots are the eigenvalues of a matrix pencil, formed by
     /// the Loewner matrices of the DFT for the support points.
     ///
     /// The rank of the pencil is cut at the rounding errors, one below the
-    /// number of support points, and at the maximum number of terms. In noise
-    /// the roots are as accurate as those of [`Esprit`](crate::Esprit) and
-    /// [`FastEsprit`](crate::FastEsprit). The residual can grow with more
-    /// terms than the samples need, and a fit takes a little longer than with
-    /// the other variant.
+    /// number of support points, and at the maximum number of terms. It takes
+    /// a singular value decomposition of both Loewner matrices beyond the work
+    /// of the other variant.
     II,
 }
 
@@ -122,28 +116,37 @@ pub struct EspiraFitInfo {
 ///
 /// Use [`FastEsprit`](crate::FastEsprit), unless the ESPIRA method itself is
 /// wanted: to compare with the literature, with another solver, or with a
-/// faster version of the method. In measurements on prototypes `FastEsprit`
-/// was several times faster and needed as many terms or fewer for almost all
-/// functions, and in noise neither variant was more accurate. A fit by
-/// `Espira` costs $O(N M^3)$ operations for $M$ terms: a new singular value
-/// decomposition for every support point.
+/// faster version of the method. A fit by `Espira` costs $O(N M^3)$
+/// operations for $M$ terms: a new singular value decomposition for every
+/// support point.
 ///
 /// # The accuracy `eps`
 ///
 /// `eps` bounds the approximant error, relative to the largest DFT value
 /// ([`EspiraFitInfo::approximant_error`]). It is **not a bound on the
 /// residual** of the fit, for which look at [`EspiraFitInfo::residual`]. The
-/// residual was measured for nine functions, among them $\sin(x) / x$,
-/// $1/(1+t)$, a Bessel function and several Gaussians, on arm64:
+/// largest ratio of the residual to `eps` was measured on arm64 for the
+/// samples $f(x_0 + k \\, \delta)$, $k = 0, \dots, N - 1$, of nine functions,
+/// with 20 values of `eps` in every decade, from `1e-4` to `1e-10` in double
+/// and from `1e-2` to `1e-4` in single precision:
 ///
-/// - In double precision, with `eps` from `1e-4` to `1e-10`, it was up to 30
-///   times `eps` with ESPIRA-I. With ESPIRA-II it was up to 26 times `eps` for
-///   seven of the functions, up to 63 times for $e^{-x^2/2}$, and up to 1500
-///   times for $e^{-x^2/2} \cos(1.3 x)$.
-/// - In single precision, with `eps` from `1e-2` to `1e-4`, it was up to 22
-///   times `eps` with ESPIRA-I and up to 17 times with ESPIRA-II for eight of
-///   the functions. The ninth, a Dirichlet kernel with 101 modes, was
-///   missed.
+/// | $f(x)$ | $x_0$ | $\delta$ | $N$ | I, `f64` | II, `f64` | I, `f32` | II, `f32` |
+/// |---|---|---|---|---|---|---|---|
+/// | $\sin(x) / x$ | 0 | 1/16 | 1024 | 8.9 | 4.5 | 2.3 | 0.5 |
+/// | $1 / (1 + x)$ | 0 | 1/120 | 120 | 18 | 7.3 | 2.7 | 1.5 |
+/// | $J_0(100 \pi x)$ | 0 | 1/1030 | 1030 | 13 | 14 | 3.7 | 3.5 |
+/// | $x^2 e^{-x^2/2}$ | 0 | 20/256 | 256 | 6.9 | 7.4 | 6.6 | 1.9 |
+/// | $e^{-x^2/2}$ | -4 | 12/256 | 256 | 27 | 78 | 2.0 | 0.9 |
+/// | $e^{-x^2/2} \cos(1.3 x)$ | -4 | 12/256 | 256 | 38 | 2400 | 6.0 | 3.3 |
+/// | $e^{-x^2/2 + 1.3 i x}$ | -4 | 12/256 | 256 | 12 | 6.3 | 10 | 2.9 |
+/// | $H_0^{(1)}(1 + x)$ | 0 | 1/16 | 1024 | 57 | 46 | 22 | 17 |
+/// | $\sin(101 \pi x) / (101 \sin(\pi x))$ | 0 | 1/2000 | 2000 | 3.3 | 0.8 | missed | missed |
+///
+/// The last function is missed in single precision at `eps = 1e-4`, with a
+/// residual of 0.24 (I) and 0.33 (II). Its samples have a second peak, at the
+/// end of the grid, and the terms that make it up grow over the samples by
+/// more than the range of `f32`, so that the rule for the growth below drops
+/// them. [`FastEsprit`](crate::FastEsprit) misses it in `f32` as well.
 ///
 /// An `eps` below 100 times the machine epsilon of the scalar, `2.2e-14` in
 /// double and `1.2e-5` in single precision, is raised to that.
@@ -186,8 +189,10 @@ pub struct EspiraFitInfo {
 /// # Accuracy in single precision
 ///
 /// No accuracy is promised for a fit in `f32` or `Complex<f32>`; look at
-/// [`EspiraFitInfo::residual`]. Convert the samples to `f64` where the accuracy
-/// counts.
+/// [`EspiraFitInfo::residual`]. With a small `eps` ESPIRA-I can carry surplus
+/// terms: at `eps = 1e-5` it takes 16 terms for the first function of the
+/// table above in `f32`, and 11 in `f64`. Convert the samples to `f64` where
+/// the accuracy or the number of terms counts.
 ///
 /// # Differences from the paper
 ///
@@ -248,7 +253,7 @@ pub struct Espira<T: Scalar> {
     max_terms: usize,
     variant: EspiraVariant,
     support: SupportPoints<T>,
-    kernel: EspiraRoots<T>,
+    prony_roots: EspiraRoots<T>,
     /// The samples of the fit times a power of two, the largest of size one.
     scaled_samples: Vec<T>,
     /// The scaled samples in the complex type.
@@ -289,8 +294,7 @@ impl<T: Scalar> Espira<T> {
     ///   memory for a storage within it, this function or a fit aborts the
     ///   process, see [Memory](crate#memory).
     pub fn new(n_samples: usize, max_terms: usize, variant: EspiraVariant) -> Result<Self, Error> {
-        // `2 max_terms + 2 <= n_samples`, which overflows as it stands.
-        if max_terms < 1 || n_samples < 4 || max_terms > (n_samples - 2) / 2 {
+        if !SupportPoints::<T>::accepts(n_samples, max_terms) {
             return Err(Error::InvalidMaxTerms {
                 n_samples,
                 max_terms,
@@ -302,7 +306,7 @@ impl<T: Scalar> Espira<T> {
             max_terms,
             variant,
             support: SupportPoints::new(n_samples, max_terms),
-            kernel: EspiraRoots::new(),
+            prony_roots: EspiraRoots::new(),
             scaled_samples: Vec::with_capacity(n_samples),
             complex_samples: Vec::new(),
             roots: Vec::new(),
@@ -314,9 +318,7 @@ impl<T: Scalar> Espira<T> {
     /// The large buffers of a solver in a fit with the most support points,
     /// unless `max_terms` violates the condition of [`new`](Self::new).
     fn storage(n_samples: usize, max_terms: usize, variant: EspiraVariant) -> Storage {
-        // The largest number of support points. It does not overflow, as
-        // `2 max_terms + 2 <= n_samples`.
-        let points = max_terms + if T::IS_REAL { 2 } else { 1 };
+        let points = SupportPoints::<T>::most_points(max_terms);
         let storage = prony::fit_storage::<T>(n_samples, max_terms)
             // The scaled samples and the input of the FFT.
             .vectors::<T>(2, n_samples)
@@ -334,13 +336,13 @@ impl<T: Scalar> Espira<T> {
             .vectors::<Real<T>>(3, n_samples)
             // The matrix of the unit roots and that of the eigenvalue solve.
             .matrices::<T>(2, points, points);
-        let storage = Self::decomposition(storage, n_samples, points);
+        let storage = Self::add_decomposition(storage, n_samples, points);
         match variant {
             EspiraVariant::I => storage,
             // Both Loewner matrices, then the upper half of their singular
             // vectors.
-            EspiraVariant::II => Self::decomposition(
-                Self::decomposition(storage, n_samples, points.saturating_mul(2)),
+            EspiraVariant::II => Self::add_decomposition(
+                Self::add_decomposition(storage, n_samples, points.saturating_mul(2)),
                 points,
                 points,
             )
@@ -353,7 +355,7 @@ impl<T: Scalar> Espira<T> {
     /// `Esprit::storage`. The matrix grows with the support points: its
     /// buffer can have twice the size needed, and the one it replaces is held
     /// until the entries are moved.
-    fn decomposition(storage: Storage, rows: usize, cols: usize) -> Storage {
+    fn add_decomposition(storage: Storage, rows: usize, cols: usize) -> Storage {
         storage
             .matrices::<T>(4, rows, cols)
             .matrices::<T>(2, cols, cols)
@@ -487,8 +489,10 @@ impl<T: Scalar> Espira<T> {
         //
         let selection = self.support.select(&self.scaled_samples, eps)?;
         let roots = match self.variant {
-            EspiraVariant::I => self.kernel.poles_of_the_approximant(&self.support)?,
-            EspiraVariant::II => self.kernel.roots_of_the_loewner_pencil(&self.support)?,
+            EspiraVariant::I => self.prony_roots.poles_of_the_approximant(&self.support)?,
+            EspiraVariant::II => self
+                .prony_roots
+                .roots_of_the_loewner_pencil(&self.support)?,
         };
         self.roots.clear();
         self.roots.extend_from_slice(roots);
@@ -574,7 +578,7 @@ mod tests {
     /// selection and, with twice the columns, for ESPIRA-II.
     fn the_storage_is_not_below_what_the_decompositions_need<T: Scalar>() {
         for (n_samples, max_terms) in [(1000, 1), (1000, 100), (1000, 499), (100_000, 50)] {
-            let points = max_terms + if T::IS_REAL { 2 } else { 1 };
+            let points = SupportPoints::<T>::most_points(max_terms);
             let rows = n_samples - points;
             let needed = |cols: usize, vectors| {
                 let (no, params) = (ComputeSvdVectors::No, svd_params_without_qr::<T>());

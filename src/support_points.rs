@@ -341,14 +341,28 @@ pub(crate) struct SupportPoints<T: Scalar> {
 }
 
 impl<T: Scalar> SupportPoints<T> {
+    /// Whether a selection is possible for `n_samples` samples and at most
+    /// `max_terms` Prony roots: `1 <= max_terms` and
+    /// `2 max_terms + 2 <= n_samples`, which overflows as it stands.
+    pub(crate) fn accepts(n_samples: usize, max_terms: usize) -> bool {
+        max_terms >= 1 && n_samples >= 4 && max_terms <= (n_samples - 2) / 2
+    }
+
+    /// The largest number of support points of a selection for at most
+    /// `max_terms` Prony roots. It does not overflow for a `max_terms` that
+    /// is [accepted](Self::accepts).
+    pub(crate) fn most_points(max_terms: usize) -> usize {
+        max_terms + if T::IS_REAL { 2 } else { 1 }
+    }
+
     /// The storage for `n_samples` samples and at most `max_terms` Prony
     /// roots.
     ///
     /// # Panics
     ///
-    /// Unless `1 <= max_terms` and `2 max_terms + 2 <= n_samples`.
+    /// Unless the numbers are [accepted](Self::accepts).
     pub(crate) fn new(n_samples: usize, max_terms: usize) -> Self {
-        assert!(max_terms >= 1 && n_samples >= 4 && max_terms <= (n_samples - 2) / 2);
+        assert!(Self::accepts(n_samples, max_terms));
         Self {
             max_terms,
             spectrum: Spectrum::new(n_samples),

@@ -22,8 +22,9 @@ const _: fn() = || {
 mod common;
 use common::{
     C64, DELTA, N, Random, Sample, Wide, X0, assert_residual_is,
-    assert_weights_are_scaled_by_a_power_of_two, eps, grid, known_samples, known_terms,
-    non_finite_samples, real_modes, relative_error, two_modes, unit_grid, widened,
+    assert_weights_are_scaled_by_a_power_of_two, eps, far_right, grid, known_samples, known_terms,
+    non_finite_samples, real_modes, relative_error, relative_error_on_grid, two_modes, unit_grid,
+    widened,
 };
 
 for_all_scalars!(
@@ -162,6 +163,12 @@ impl KnownSum {
             })
             .collect()
     }
+
+    /// The largest error of `fitted` on the grid, relative to the largest of
+    /// `samples`.
+    fn relative_error<T: Sample>(&self, fitted: &Wide, samples: &[T]) -> f64 {
+        relative_error_on_grid(fitted, samples, self.x0, self.delta)
+    }
 }
 
 /// The number of trials with samples moved by rounding errors, beside the
@@ -208,9 +215,33 @@ fn roots_and_weights(sum: &Wide, delta: f64) -> Vec<(C64, C64)> {
     found
 }
 
-/// The largest errors of a number of fits of known sums.
+/// Fits `known` with `solver` from the samples as they are and moved by
+/// rounding errors, and calls `check` with a description of the fit, the
+/// samples, the sum and what the fit reports.
+fn for_every_trial<T: Sample>(
+    solver: &mut Espira<T>,
+    known: &KnownSum,
+    accuracy: f64,
+    mut check: impl FnMut(&str, &[T], &Wide, &EspiraFitInfo),
+) {
+    let exact = known.samples::<T>();
+    let mut random = Random(1220);
+    for trial in 0..=PERTURBED_TRIALS {
+        let what = format!("{}, {}, {trial}: {solver:?}", known.name, known.n_samples);
+        let samples = samples_of_trial(trial, &exact, &mut random);
+
+        let sum = solver
+            .fit(&samples, known.grid::<T>(), T::real_of(accuracy))
+            .unwrap_or_else(|error| panic!("{what}: {error:?}"));
+
+        check(&what, &samples, &T::widen(sum), solver.last_fit().unwrap());
+    }
+}
+
+/// The largest errors of a number of fits of known sums, or the tolerances
+/// for them.
 #[derive(Default)]
-struct Worst {
+struct Errors {
     /// Of a Prony root that belongs to a term of the samples.
     root: f64,
     /// Of its weight, and the weight of a surplus root.
@@ -219,23 +250,12 @@ struct Worst {
     residual: f64,
 }
 
-impl Worst {
-    /// Fits `known` with `solver`, from the samples as they are and moved by
-    /// rounding errors, and checks that every term has a root of its own.
+impl Errors {
+    /// Takes in the fits of `known` by `solver`, and checks that every term
+    /// has a root of its own.
     fn add<T: Sample>(&mut self, solver: &mut Espira<T>, known: &KnownSum, accuracy: f64) {
-        let exact = known.samples::<T>();
-        let mut random = Random(1220);
-        for trial in 0..=PERTURBED_TRIALS {
-            let what = format!("{}, {}, {trial}: {solver:?}", known.name, known.n_samples);
-            let samples = samples_of_trial(trial, &exact, &mut random);
-
-            let sum = solver
-                .fit(&samples, known.grid::<T>(), T::real_of(accuracy))
-                .unwrap_or_else(|error| panic!("{what}: {error:?}"));
-
-            let fitted = T::widen(sum);
-            let info = *solver.last_fit().unwrap();
-            let mut found = roots_and_weights(&fitted, known.delta);
+        for_every_trial(solver, known, accuracy, |what, samples, fitted, info| {
+            let mut found = roots_and_weights(fitted, known.delta);
             assert_eq!(found.len(), fitted.len() - info.split_roots, "{what}");
             for (z, w) in roots_and_weights(&known.sum, known.delta) {
                 let (nearest, _) = found
@@ -250,51 +270,22 @@ impl Worst {
             for (_, w) in found {
                 self.weight = self.weight.max(w.norm());
             }
-            self.residual = self.residual.max(residual(&fitted, &samples, known));
-        }
+            self.residual = self.residual.max(known.relative_error(fitted, samples));
+        });
     }
 
-    /// [`add`](Self::add) for a sum whose roots the samples do not determine:
-    /// only the residual counts.
-    fn add_residual<T: Sample>(&mut self, solver: &mut Espira<T>, known: &KnownSum, accuracy: f64) {
-        let exact = known.samples::<T>();
-        let mut random = Random(1220);
-        for trial in 0..=PERTURBED_TRIALS {
-            let samples = samples_of_trial(trial, &exact, &mut random);
-            let sum = solver
-                .fit(&samples, known.grid::<T>(), T::real_of(accuracy))
-                .unwrap();
-            self.residual = self.residual.max(residual(&T::widen(sum), &samples, known));
-        }
-    }
-
-    /// Checks the three errors against the tolerances for the precision of
-    /// the scalar.
-    fn check<T: Sample>(
-        &self,
-        what: &str,
-        variant: EspiraVariant,
-        single: [f64; 3],
-        double: [f64; 3],
-    ) {
+    /// Checks the errors against the tolerances for the precision of the
+    /// scalar.
+    fn check<T: Sample>(&self, what: &str, variant: EspiraVariant, single: Self, double: Self) {
         let tolerances = if T::SINGLE { single } else { double };
-        let errors = [
-            ("root", self.root),
-            ("weight", self.weight),
-            ("residual", self.residual),
-        ];
-        for ((error, value), tolerance) in errors.into_iter().zip(tolerances) {
+        for (error, value, tolerance) in [
+            ("root", self.root, tolerances.root),
+            ("weight", self.weight, tolerances.weight),
+            ("residual", self.residual, tolerances.residual),
+        ] {
             assert_within::<T>(&format!("{what}, {error}, {variant:?}"), value, tolerance);
         }
     }
-}
-
-/// The largest error of `sum` on the grid of `known`, relative to the largest
-/// of `samples`.
-fn residual<T: Sample>(sum: &Wide, samples: &[T], known: &KnownSum) -> f64 {
-    let wide = widened(samples);
-    let largest = wide.iter().map(|z| z.norm()).fold(0.0, f64::max);
-    sum.max_error(&wide, known.x0, known.delta) / largest
 }
 
 /// The roots and the weights of example 5.1 of the paper.
@@ -340,7 +331,7 @@ fn known_sums<T: Sample>() -> Vec<KnownSum> {
 
 fn known_sums_are_recovered<T: Sample>() {
     for variant in VARIANTS {
-        let mut worst = Worst::default();
+        let mut worst = Errors::default();
         for known in known_sums::<T>() {
             let mut solver = Espira::<T>::new(known.n_samples, 20, variant).unwrap();
             worst.add(&mut solver, &known, eps::<T>());
@@ -348,8 +339,16 @@ fn known_sums_are_recovered<T: Sample>() {
         worst.check::<T>(
             "known sums",
             variant,
-            [4.8e-6, 8.4e-4, 1.0e-4],
-            [1.5e-14, 2.1e-12, 1.8e-13],
+            Errors {
+                root: 4.8e-6,
+                weight: 8.4e-4,
+                residual: 1.0e-4,
+            },
+            Errors {
+                root: 1.5e-14,
+                weight: 2.1e-12,
+                residual: 1.8e-13,
+            },
         );
     }
 }
@@ -375,14 +374,16 @@ fn ill_conditioned_sums_are_fitted() {
         cases.push(KnownSum::of_roots("example 5.3", n, &example_5_3));
     }
     for variant in VARIANTS {
-        let mut worst = Worst::default();
+        let mut worst = 0.0f64;
         for known in &cases {
             let max_terms = (known.n_samples / 2 - 2).min(20);
             let mut solver = Espira::<C64>::new(known.n_samples, max_terms, variant).unwrap();
-            worst.add_residual(&mut solver, known, 1.0e-10);
+            for_every_trial(&mut solver, known, 1.0e-10, |_, samples, fitted, _| {
+                worst = worst.max(known.relative_error(fitted, samples));
+            });
         }
         let what = format!("ill-conditioned sums, residual, {variant:?}");
-        assert_within::<C64>(&what, worst.residual, 1.4e-9);
+        assert_within::<C64>(&what, worst, 1.4e-9);
     }
 }
 
@@ -409,8 +410,8 @@ fn power(z: f64) -> Vec<(C64, C64)> {
 fn worst_of_signals<T: Sample>(
     signals: &[(&str, Vec<(C64, C64)>)],
     variant: EspiraVariant,
-) -> Worst {
-    let mut worst = Worst::default();
+) -> Errors {
+    let mut worst = Errors::default();
     for (name, terms) in signals {
         for n in [64, 65] {
             let known = KnownSum::of_roots(name, n, terms);
@@ -451,18 +452,30 @@ fn roots_on_and_near_the_dft_frequencies_are_recovered<T: Sample>() {
         worst.check::<T>(
             "undamped modes",
             variant,
-            [4.4e-6, 1.7e-4, 9.2e-5],
-            [8.0e-15, 2.9e-13, 1.5e-13],
+            Errors {
+                root: 4.4e-6,
+                weight: 1.7e-4,
+                residual: 9.2e-5,
+            },
+            Errors {
+                root: 8.0e-15,
+                weight: 2.9e-13,
+                residual: 1.5e-13,
+            },
         );
     }
 }
 
-/// The roots 1 and 0.9 are less accurate than others for a real scalar. With
-/// 65 samples of the constant and `0.9^k` the selection reaches `eps` at the
-/// DFT frequencies 0, 32 and 33: the last two are far from both roots, and
-/// the DFT there is about 0.5, against 75 at 0. A rounding error of the
-/// largest DFT value moves the poles of the approximant by up to some
-/// thousand times its relative size, and the roots of ESPIRA-II less.
+/// The roots 1 and 0.9 are less accurate than others for a real scalar, and
+/// in single precision the weights of ESPIRA-I most of all. With 65 samples
+/// of the constant and `0.9^k` the selection reaches `eps` at the DFT
+/// frequencies 0, 32 and 33, of which the last two are far from both roots.
+/// The error comes from the computation of the poles in single precision:
+/// with the same support points and the same approximant, rounded to single
+/// precision, the poles computed in double precision give the weights to
+/// `2e-4`, and those computed in single precision to `1e-2`. The DFT, the
+/// weights of the approximant and the solve for the weights of the sum have
+/// little part in it.
 fn a_constant_and_a_decaying_mode_are_recovered<T: Sample>() {
     let signals = [
         ("constant + 0.9^k", [power(1.0), power(0.9)].concat()),
@@ -474,9 +487,31 @@ fn a_constant_and_a_decaying_mode_are_recovered<T: Sample>() {
     for variant in VARIANTS {
         let worst = worst_of_signals::<T>(&signals, variant);
         let (single, double) = if T::COMPLEX {
-            ([2.9e-5, 1.7e-4, 3.1e-5], [5.0e-14, 3.5e-13, 6.6e-14])
+            (
+                Errors {
+                    root: 2.9e-5,
+                    weight: 1.7e-4,
+                    residual: 3.1e-5,
+                },
+                Errors {
+                    root: 5.0e-14,
+                    weight: 3.5e-13,
+                    residual: 6.6e-14,
+                },
+            )
         } else {
-            ([1.3e-3, 3.3e-2, 6.2e-3], [3.3e-12, 5.1e-11, 9.6e-12])
+            (
+                Errors {
+                    root: 1.3e-3,
+                    weight: 3.3e-2,
+                    residual: 6.2e-3,
+                },
+                Errors {
+                    root: 3.3e-12,
+                    weight: 5.1e-11,
+                    residual: 9.6e-12,
+                },
+            )
         };
         worst.check::<T>("constant and decaying", variant, single, double);
     }
@@ -535,7 +570,7 @@ fn random_sum<T: Sample>(n_samples: usize, count: usize, random: &mut Random) ->
 fn exact_sums_with_the_fewest_samples_are_fitted<T: Sample>() {
     for variant in VARIANTS {
         let mut random = Random(1222);
-        let mut worst = Worst::default();
+        let mut worst = Errors::default();
         for terms in [1, 2, 3, 5, 8] {
             let n = 2 * terms + 2;
             let mut solver = Espira::<T>::new(n, terms, variant).unwrap();
@@ -547,8 +582,16 @@ fn exact_sums_with_the_fewest_samples_are_fitted<T: Sample>() {
         worst.check::<T>(
             "fewest samples",
             variant,
-            [1.2e-4, 1.0e-3, 1.4e-4],
-            [1.9e-13, 1.5e-12, 1.7e-13],
+            Errors {
+                root: 1.2e-4,
+                weight: 1.0e-3,
+                residual: 1.4e-4,
+            },
+            Errors {
+                root: 1.9e-13,
+                weight: 1.5e-12,
+                residual: 1.7e-13,
+            },
         );
     }
 }
@@ -651,7 +694,7 @@ fn a_negative_real_root_is_split_and_counts_once<T: Sample>() {
     use std::f64::consts::PI;
     let (negative, positive) = (C64::new(-0.98, 0.0), C64::new(0.9, 0.0));
     for variant in VARIANTS {
-        let mut worst = Worst::default();
+        let mut worst = Errors::default();
         for n in [64, 65] {
             let terms = [(negative, C64::ONE), (positive, C64::new(2.0, 0.0))];
             let known = KnownSum::of_roots("a negative root", n, &terms);
@@ -681,8 +724,16 @@ fn a_negative_real_root_is_split_and_counts_once<T: Sample>() {
         worst.check::<T>(
             "a negative root",
             variant,
-            [7.0e-6, 6.7e-5, 2.0e-5],
-            [1.3e-14, 1.3e-13, 4.6e-14],
+            Errors {
+                root: 7.0e-6,
+                weight: 6.7e-5,
+                residual: 2.0e-5,
+            },
+            Errors {
+                root: 1.3e-14,
+                weight: 1.3e-13,
+                residual: 4.6e-14,
+            },
         );
     }
 }
@@ -743,20 +794,40 @@ fn sinc<T: Sample>(n: usize) -> Vec<T> {
         .collect()
 }
 
+/// The accuracies of the fits of the analytic functions.
+const SINGLE_ACCURACIES: [f64; 3] = [1.0e-2, 1.0e-3, 1.0e-4];
+const DOUBLE_ACCURACIES: [f64; 4] = [1.0e-4, 1.0e-6, 1.0e-8, 1.0e-10];
+
+/// Bounds of the residual relative to `eps`, one for each of the accuracies
+/// above.
+struct ResidualBounds {
+    variant: EspiraVariant,
+    single: [f64; 3],
+    double: [f64; 4],
+}
+
 /// `eps` bounds the approximant error, and the residual follows it by a
-/// factor, which is bounded here for the ESPIRA-I and ESPIRA-II fits of
-/// `samples` to several accuracies.
-fn assert_residuals_follow_the_accuracy<T: Sample>(name: &str, samples: &[T], bounds: [f64; 2]) {
-    let accuracies: &[f64] = if T::SINGLE {
-        &[1.0e-2, 1.0e-3, 1.0e-4]
-    } else {
-        &[1.0e-4, 1.0e-6, 1.0e-8, 1.0e-10]
-    };
+/// factor that depends on the samples, on `eps` and on the variant.
+fn assert_residuals_follow_the_accuracy<T: Sample>(
+    name: &str,
+    samples: &[T],
+    bounds: [ResidualBounds; 2],
+) {
     let mut random = Random(1225);
-    for (variant, bound) in VARIANTS.into_iter().zip(bounds) {
-        let mut largest_ratio = 0.0f64;
+    for ResidualBounds {
+        variant,
+        single,
+        double,
+    } in bounds
+    {
+        let (accuracies, bounds): (&[f64], &[f64]) = if T::SINGLE {
+            (&SINGLE_ACCURACIES, &single)
+        } else {
+            (&DOUBLE_ACCURACIES, &double)
+        };
         let mut solver = Espira::<T>::new(samples.len(), 40, variant).unwrap();
-        for &accuracy in accuracies {
+        for (&accuracy, &bound) in accuracies.iter().zip(bounds) {
+            let mut largest_ratio = 0.0f64;
             for trial in 0..=PERTURBED_TRIALS {
                 let samples = samples_of_trial(trial, samples, &mut random);
 
@@ -767,27 +838,59 @@ fn assert_residuals_follow_the_accuracy<T: Sample>(name: &str, samples: &[T], bo
                 let info = *solver.last_fit().unwrap();
                 assert!(!info.capped, "{name}: {info:?}");
                 // `eps` in the precision of the scalar.
-                let bound = accuracy * (1.0 + T::EPSILON);
-                assert!(info.approximant_error <= bound, "{name}: {info:?}");
+                let highest = accuracy * (1.0 + T::EPSILON);
+                assert!(info.approximant_error <= highest, "{name}: {info:?}");
                 let error = relative_error(&T::widen(sum), &samples);
                 largest_ratio = largest_ratio.max(error / accuracy);
             }
+            let what = format!("{name}, residual / eps at {accuracy:e}, {variant:?}");
+            assert_within::<T>(&what, largest_ratio, bound);
         }
-        let what = format!("{name}, residual / eps, {variant:?}");
-        assert_within::<T>(&what, largest_ratio, bound);
     }
 }
 
+/// The bounds are about four times the values measured, in the same order.
 fn analytic_functions_are_fitted<T: Sample>() {
-    assert_residuals_follow_the_accuracy("sinc", &sinc::<T>(1024), [11.0, 12.0]);
-    if !T::SINGLE {
-        let inverse: Vec<T> = (0..120)
-            .map(|k| T::of(1.0 / (1.0 + k as f64 / 120.0), 0.0))
-            .collect();
-        assert_residuals_follow_the_accuracy("1/(1+t)", &inverse, [47.0, 19.0]);
-    }
+    let bounds = |single_1, double_1, single_2, double_2| {
+        [
+            ResidualBounds {
+                variant: EspiraVariant::I,
+                single: single_1,
+                double: double_1,
+            },
+            ResidualBounds {
+                variant: EspiraVariant::II,
+                single: single_2,
+                double: double_2,
+            },
+        ]
+    };
+    assert_residuals_follow_the_accuracy(
+        "sinc",
+        &sinc::<T>(1024),
+        bounds(
+            [3.1, 6.5, 6.1],
+            [1.5, 9.2, 11.0, 2.0],
+            [1.9, 7.7, 4.6],
+            [1.8, 11.0, 5.4, 2.9],
+        ),
+    );
+    let inverse: Vec<T> = (0..120)
+        .map(|k| T::of(1.0 / (1.0 + k as f64 / 120.0), 0.0))
+        .collect();
+    assert_residuals_follow_the_accuracy(
+        "1/(1+t)",
+        &inverse,
+        bounds(
+            [1.6, 19.0, 5.9],
+            [29.0, 16.0, 47.0, 23.0],
+            [0.19, 1.9, 1.7],
+            [0.19, 19.0, 0.19, 19.0],
+        ),
+    );
 
-    // exp(-x^2/2 + 1.3 i x) on [-4, 8), and for a real scalar its real part.
+    // The complex Gaussian exp(-x^2/2 + 1.3 i x) on [-4, 8). A real scalar
+    // cannot hold it; its real part exp(-x^2/2) cos(1.3 x) takes its place.
     let gaussian: Vec<T> = (0..256)
         .map(|k| {
             let x = k as f64 * 12.0 / 256.0 - 4.0;
@@ -796,14 +899,31 @@ fn analytic_functions_are_fitted<T: Sample>() {
         })
         .collect();
     if T::COMPLEX {
-        assert_residuals_follow_the_accuracy("complex Gaussian", &gaussian, [26.0, 12.0]);
+        assert_residuals_follow_the_accuracy(
+            "complex Gaussian",
+            &gaussian,
+            bounds(
+                [15.0, 26.0, 24.0],
+                [23.0, 5.5, 13.0, 7.5],
+                [2.5, 12.0, 6.0],
+                [5.2, 5.0, 9.2, 3.2],
+            ),
+        );
     } else {
-        // ESPIRA-II exceeds `eps` by far for this one, and by a factor that
-        // grows as `eps` falls: 63, 150 and 840 for the last three
-        // accuracies in double precision. Rounding errors have no part in
-        // it: samples moved by them give the same factors, and so does an
-        // independent implementation of the method.
-        assert_residuals_follow_the_accuracy("Gaussian cosine", &gaussian, [120.0, 3400.0]);
+        // In double precision ESPIRA-II exceeds `eps` by far for the real
+        // part, and by a factor that grows as `eps` falls. Rounding errors
+        // have no part in it: samples moved by them give the same factors,
+        // and so does an independent implementation of the method.
+        assert_residuals_follow_the_accuracy(
+            "Gaussian cosine",
+            &gaussian,
+            bounds(
+                [3.2, 3.0, 41.0],
+                [15.0, 15.0, 20.0, 120.0],
+                [4.1, 4.3, 6.6],
+                [6.5, 260.0, 600.0, 3400.0],
+            ),
+        );
     }
 }
 
@@ -951,8 +1071,12 @@ fn four_pairs_in_noise_are_recovered() {
 }
 
 /// With an odd number of real roots the support points in pairs cost accuracy
-/// in noise. The error of the roots is a known limit and is not pinned here.
-/// The residual is: over the draws it reaches some seven times the noise.
+/// in noise, a limit that ADR 0012 accepts. The error of the roots is not
+/// pinned here. The residual is, although it is not at the level of the noise
+/// either: relative to the largest sample it reaches 7e-3, about seven times
+/// the noise of 1e-3. The pairs are the cause: for the same samples in a
+/// complex scalar, whose support points are chosen one at a time, it stays
+/// below 2e-3.
 #[test]
 fn one_real_root_and_two_pairs_in_noise_are_fitted() {
     for variant in VARIANTS {
@@ -1119,15 +1243,6 @@ fn fit_unchecked_ends_in_a_breakdown_on_non_finite_samples<T: Sample>() {
     }
 }
 
-/// The weights are scaled by `exp(x0 a)`: with a first point far to the right
-/// they overflow.
-fn far_right<T: Sample>() -> Grid<Real<T>> {
-    Grid {
-        x0: T::real_of(1.0e30),
-        delta: T::real_of(DELTA),
-    }
-}
-
 fn weights_that_are_not_finite_are_a_breakdown<T: Sample>() {
     let samples = known_samples::<T>();
     on_every_entry_point::<T>(|entry, fit| {
@@ -1218,9 +1333,7 @@ fn the_residual_reported_is_that_of_the_sum_returned<T: Sample>() {
             let sum = solver.fit(&samples, grid::<T>(), accuracy).unwrap();
 
             let info = *solver.last_fit().unwrap();
-            let wide = widened(&samples);
-            let largest = wide.iter().map(|z| z.norm()).fold(0.0, f64::max);
-            let error = T::widen(sum).max_error(&wide, X0, DELTA) / largest;
+            let error = relative_error_on_grid(&T::widen(sum), &samples, X0, DELTA);
             assert_residual_is::<T>(info.residual, error, &format!("{info:?}"));
             assert_eq!(info.residual > 0.01, max_terms == 1, "{size:e}: {info:?}");
         }

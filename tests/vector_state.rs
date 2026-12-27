@@ -19,7 +19,7 @@ use mxpfit::{
 
 #[macro_use]
 mod common;
-use common::Literal;
+use common::{Literal, far_right};
 
 for_all_scalars!(
     fast_esprit_leaves_the_upper_parts_clear,
@@ -255,14 +255,10 @@ fn espira_leaves_the_upper_parts_clear_after_an_error<T: Literal>() {
         return;
     }
     let samples = samples::<T>();
-    let far_right = Grid {
-        x0: T::real_of(1.0e30),
-        ..grid::<T>()
-    };
     for variant in [EspiraVariant::I, EspiraVariant::II] {
         let mut solver = Espira::<T>::new(N, 20, variant).unwrap();
 
-        let fit = assert_clear_after(|| solver.fit(&samples, far_right, eps::<T>()));
+        let fit = assert_clear_after(|| solver.fit(&samples, far_right::<T>(), eps::<T>()));
 
         assert!(matches!(fit, Err(Error::NumericalBreakdown { .. })));
     }
