@@ -43,6 +43,13 @@
 //! decomposition is [`Esprit`]; it is the reference the fast one is tested
 //! against.
 //!
+//! [`Espira`] is a solver of another kind, with the methods ESPIRA-I and
+//! ESPIRA-II ([`EspiraVariant`]): it approximates the DFT of the samples by a
+//! rational function and takes the Prony roots from it. It is there as a
+//! reference for these methods; [`FastEsprit`] stays the recommended solver.
+//! Its $\varepsilon$ bounds the error of the rational approximation and not
+//! that of the fit.
+//!
 //! ```
 //! use mxpfit::{FastEsprit, Grid};
 //!
@@ -115,7 +122,8 @@
 //! panic, and so is a computation that does not converge or leaves the
 //! finite numbers. A sum that is returned has finite exponents and weights.
 //! It can miss the samples all the same: a poor fit is not an error, and
-//! [`FitInfo::residual`] tells how good a fit by [`FastEsprit`] is.
+//! [`FitInfo::residual`] tells how good a fit by [`FastEsprit`] is, and
+//! [`EspiraFitInfo::residual`] one by [`Espira`].
 //! The methods `fit_unchecked` and `truncate_unchecked` skip the scans of
 //! the input, for a caller who knows it to be valid; they keep these
 //! guarantees.
@@ -128,9 +136,9 @@
 //!
 //! The crate is single-threaded: no part of a fit or of a truncation runs in
 //! parallel, and the crate starts no thread. [`FastEsprit`], [`Esprit`],
-//! [`BalancedTruncation`] and [`ExponentialSum`] are `Send`. A solver holds
-//! the work space of its fits, so `fit` and `truncate` take `&mut self`: to
-//! fit on several threads, hold one solver per thread.
+//! [`Espira`], [`BalancedTruncation`] and [`ExponentialSum`] are `Send`. A
+//! solver holds the work space of its fits, so `fit` and `truncate` take
+//! `&mut self`: to fit on several threads, hold one solver per thread.
 //!
 //! # Memory
 //!
@@ -145,7 +153,10 @@
 //! platform: a Lanczos rank of about 30 as measured on arm64 with faer
 //! 0.24. The dense solve for the weights, when a fit falls back to it, and
 //! the singular value decomposition in a fit by [`Esprit`] allocate as
-//! well. A [`BalancedTruncation`] keeps only a small buffer between calls.
+//! well. An [`Espira`] plans its FFT when it is created and keeps its larger
+//! buffers, but every fit allocates: the approximant of each step of the
+//! selection, and the singular vectors for the Prony roots.
+//! A [`BalancedTruncation`] keeps only a small buffer between calls.
 //!
 //! The constructors of the solvers and the truncation add up the bytes of
 //! their large buffers before they allocate any, and return
@@ -379,6 +390,7 @@
 //!   return a `Result`. The functions [`fast_esprit`] and
 //!   [`balanced_truncation`] are new, as are the methods `fit_unchecked` and
 //!   `truncate_unchecked`.
+//! - The solver [`Espira`] is new; the C++ version has no ESPIRA.
 //! - What a call did is reported by [`FastEsprit::last_fit`] ([`FitInfo`])
 //!   and [`BalancedTruncation::last_truncation`] ([`TruncationInfo`]).
 //!   [`FitInfo::residual`] is the residual of the sum returned, relative to
@@ -454,10 +466,16 @@
 //!   (`n_samples - window_len + 1`) for samples of $M$ terms. A fit with
 //!   them is an `Ok` that misses the samples, or
 //!   [`Error::NumericalBreakdown`]; see the limits of [`FastEsprit`].
+//! - **`Espira`.** Its $\varepsilon$ does not bound the residual, which
+//!   exceeded it by more than three orders of magnitude for one of the functions
+//!   measured. In single precision no accuracy is promised, and with
+//!   $\varepsilon$ below the noise of the samples a fit has surplus roots,
+//!   which can grow strongly. See the documentation of [`Espira`]
+//!   (ADRs 0011 and 0012).
 //! - **Samples that grow beyond the range of the scalar.** A Prony root whose
 //!   growth $|z|^{N-1}$ over the $N$ samples exceeds `1 / MIN_POSITIVE` of the
 //!   scalar is dropped. Samples with such a term of their own are an `Ok`
-//!   that misses them, by [`FastEsprit`] and [`Esprit`] alike.
+//!   that misses them, by [`FastEsprit`], [`Esprit`] and [`Espira`] alike.
 //! - **Extrapolation of a fit.** The accuracy of a fit holds on the grid. A
 //!   fit can have terms that grow over the samples, from the samples or from
 //!   their noise; they make its values beyond the grid worse.
@@ -483,6 +501,12 @@
 //!    approximations", J. Sci. Comput. **55** (2013) 16-39.
 //! 6. C. J. Demeure, "Fast QR factorization of Vandermonde matrices",
 //!    Linear Algebra Appl. **122-124** (1989) 165-194.
+//! 7. N. Derevianko, G. Plonka and M. Petz, "From ESPRIT to ESPIRA:
+//!    estimation of signal parameters by iterative rational approximation",
+//!    IMA J. Numer. Anal. **43** (2023) 789-827.
+//! 8. Y. Nakatsukasa, O. Sète and L. N. Trefethen, "The AAA algorithm for
+//!    rational approximation", SIAM J. Sci. Comput. **40** (2018)
+//!    A1494-A1522.
 
 #![warn(missing_docs)]
 
@@ -496,6 +520,7 @@ mod allocations;
 mod balanced_truncation;
 mod coneigensolver;
 mod error;
+mod espira;
 mod espira_roots;
 mod esprit;
 mod exponential_sum;
@@ -510,8 +535,6 @@ mod oracle_fits;
 mod pairwise;
 mod prony;
 mod quasi_cauchy_rrd;
-// Used by the ESPIRA kernels only, which are not used before issue #131.
-#[cfg_attr(not(test), allow(dead_code))]
 mod reflector;
 mod scalar;
 mod scratch;
@@ -525,6 +548,7 @@ mod weights_solve;
 
 pub use balanced_truncation::{BalancedTruncation, TruncationInfo, balanced_truncation};
 pub use error::{Error, Parameter, Stage};
+pub use espira::{Espira, EspiraFitInfo, EspiraVariant};
 pub use esprit::Esprit;
 pub use exponential_sum::{ExponentialSum, ExponentialSumRef};
 pub use fast_esprit::{FastEsprit, FitInfo, WeightsSolve, fast_esprit};

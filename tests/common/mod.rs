@@ -211,6 +211,15 @@ pub fn grid<T: Sample>() -> Grid<Real<T>> {
     }
 }
 
+/// A grid with the first point far to the right. The weights are scaled by
+/// `exp(x0 a)`, which overflows there.
+pub fn far_right<T: Literal>() -> Grid<Real<T>> {
+    Grid {
+        x0: T::real_of(1.0e30),
+        delta: T::real_of(DELTA),
+    }
+}
+
 /// The accuracy the tests ask of a fit.
 pub fn eps<T: Sample>() -> f64 {
     if T::SINGLE { 1.0e-4 } else { 1.0e-10 }
@@ -270,9 +279,15 @@ pub fn assert_recovered<T: Sample>(fitted: &Wide, what: &str) {
 /// The largest error of `sum` on the grid of [`unit_grid`], relative to the
 /// largest sample.
 pub fn relative_error<T: Sample>(sum: &Wide, samples: &[T]) -> f64 {
+    relative_error_on_grid(sum, samples, 0.0, 1.0)
+}
+
+/// The largest error of `sum` on the grid `x0 + k delta`, relative to the
+/// largest sample.
+pub fn relative_error_on_grid<T: Sample>(sum: &Wide, samples: &[T], x0: f64, delta: f64) -> f64 {
     let wide = widened(samples);
     let largest = wide.iter().map(|z| z.norm()).fold(0.0, f64::max);
-    sum.max_error(&wide, 0.0, 1.0) / largest
+    sum.max_error(&wide, x0, delta) / largest
 }
 
 /// The residual a fit reports is `error`, that of the sum it returned as

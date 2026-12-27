@@ -18,6 +18,14 @@ pub enum Error {
         /// Maximum number of terms.
         max_terms: usize,
     },
+    /// The maximum number of terms of an [`Espira`](crate::Espira) violates
+    /// `1 <= max_terms` or `2 max_terms + 2 <= n_samples`.
+    InvalidMaxTerms {
+        /// Number of samples.
+        n_samples: usize,
+        /// Maximum number of terms.
+        max_terms: usize,
+    },
     /// The storage of a solver, or of a truncation, has more bytes than an
     /// allocation can have: an upper estimate of it, for the largest fit of
     /// the solver or for a truncation that discards no term, exceeds
@@ -68,7 +76,8 @@ pub enum Error {
     ///
     /// A sum that is finite and misses the samples of a fit is not an error,
     /// also when its values overflow on the grid; see
-    /// [`FitInfo::residual`](crate::FitInfo::residual).
+    /// [`FitInfo::residual`](crate::FitInfo::residual) and
+    /// [`EspiraFitInfo::residual`](crate::EspiraFitInfo::residual).
     NumericalBreakdown {
         /// The stage that failed.
         stage: Stage,
@@ -114,6 +123,15 @@ impl fmt::Display for Error {
                 "invalid dimensions (n_samples = {n_samples}, window_len = {window_len}, \
                  max_terms = {max_terms}): \
                  1 <= max_terms <= min(window_len, n_samples - window_len + 1) is required"
+            ),
+            Error::InvalidMaxTerms {
+                n_samples,
+                max_terms,
+            } => write!(
+                f,
+                "invalid maximum number of terms (n_samples = {n_samples}, \
+                 max_terms = {max_terms}): \
+                 1 <= max_terms and 2 max_terms + 2 <= n_samples are required"
             ),
             Error::StorageTooLarge => f.write_str(
                 "the storage of the computation has more bytes than an allocation can have",

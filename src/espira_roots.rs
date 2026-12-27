@@ -48,9 +48,6 @@
 //! $V = W^{\ast}$, which faer returns, the matrix is the conjugate of
 //! $V_{1:m,\\,1:M}^{+} V_{m+1:2m,\\,1:M}$.
 
-// The module is not used before the solver is added (issue #131).
-#![cfg_attr(not(test), allow(dead_code))]
-
 use faer::linalg::svd::{self, ComputeSvdVectors};
 use faer::{MatMut, MatRef, Par};
 use num_complex::Complex;
