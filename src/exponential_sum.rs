@@ -65,6 +65,13 @@ impl<T> ExponentialSum<T> {
         debug_assert_eq!(exponents.len(), weights.len());
         Self { exponents, weights }
     }
+
+    /// The exponents and the weights, for the generic tests of the fits,
+    /// which cannot name the scalar of their sums as a `Scalar` either.
+    #[cfg(test)]
+    pub(crate) fn parts(&self) -> (&[T], &[T]) {
+        (&self.exponents, &self.weights)
+    }
 }
 
 impl<T: Scalar> ExponentialSum<T> {

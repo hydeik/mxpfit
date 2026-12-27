@@ -537,6 +537,7 @@ mod pairwise;
 mod prony;
 mod quasi_cauchy_rrd;
 mod reflector;
+mod root_fit;
 mod scalar;
 mod scratch;
 mod sorted_svd;
