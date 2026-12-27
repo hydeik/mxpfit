@@ -11,13 +11,14 @@
 //! $$ \frac{1}{\sqrt 2} \begin{pmatrix} 1 & i \\\\ 1 & -i \end{pmatrix} , $$
 //!
 //! and the unit vector for a DFT frequency that is its own partner. It is
-//! orthonormal. Every factor $\sqrt 2$ of the ESPIRA methods comes from it,
-//! and is in this module.
+//! orthonormal. Every factor $\sqrt 2$ in the kernels of the ESPIRA methods
+//! comes from it, and is in this module.
 //!
 //! For complex samples every DFT frequency counts as its own partner, and the
 //! basis is that of the unit vectors.
 //!
-//! A list of DFT frequencies has a partner right after the one it belongs to.
+//! In a list `points` of support points a partner comes right after the DFT
+//! frequency it belongs to.
 
 use std::marker::PhantomData;
 
@@ -296,21 +297,24 @@ mod tests {
         in_all_scalars!(a_diagonal_matrix_is_that_of_the_basis_vectors);
     }
 
-    /// The matrix with the entries `p_l q_k + q_l p_k`, for two numbers `p`
-    /// and `q` for each DFT frequency.
+    /// The matrix with the entries `p_l q_k`, for two numbers `p` and `q` for
+    /// each DFT frequency. It is not symmetric.
     fn a_matrix_is_that_of_the_basis_vectors<T: TestScalar>() {
         let mut random = Random(160);
         for (n, points) in CASES {
             let basis = RealBasis::<T>::new(n);
             let p = values::<T>(n, &mut random);
             let q = values::<T>(n, &mut random);
-            let entry = |l: usize, k: usize| p[l] * q[k] + q[l] * p[k];
+            let entry = |l: usize, k: usize| p[l] * q[k];
             let rows: Vec<usize> = (0..n)
                 .filter(|l| !points.contains(l) && (!T::IS_REAL || 2 * l <= n))
                 .collect();
             let all_rows: Vec<usize> = rows
                 .iter()
-                .flat_map(|&l| std::iter::once(l).chain(basis.partner(l)))
+                .flat_map(|&l| match (n - l) % n {
+                    partner if T::IS_REAL && partner != l => vec![l, partner],
+                    _ => vec![l],
+                })
                 .collect();
 
             // What is there stays.

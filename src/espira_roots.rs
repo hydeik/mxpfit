@@ -490,7 +490,7 @@ mod tests {
             }
         }
         let unit_roots = unit_roots.iter().map(|x| {
-            // The kernel has exact numbers for 1 and -1.
+            // The unit roots 1 and -1 of a selection are exact.
             let im = if x.im.abs() < 1e-10 { 0.0 } else { x.im };
             <ComplexOf<T> as TestScalar>::from_parts(x.re, im)
         });

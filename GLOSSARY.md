@@ -73,7 +73,7 @@ The DFT frequency `N - k` of a DFT frequency `k` for real samples. 0 and `N/2` a
 _Avoid_: Conjugate frequency, mirror frequency
 
 **Real basis**:
-The orthonormal basis in which the weights and the Loewner matrices of real samples are real: two vectors for a pair of partners, one for a DFT frequency that is its own partner.
+The orthonormal basis in which the Loewner matrices of real samples and the coordinates of their weights are real: two vectors for a pair of partners, one for a DFT frequency that is its own partner.
 _Avoid_: Real form, pair basis
 
 **Approximant**:

@@ -691,8 +691,8 @@ mod tests {
             .fold(0.0, f64::max)
     }
 
-    /// The matrix of the kernel, which is the real form for real samples, has
-    /// the singular values of the complex matrix of the definition.
+    /// The matrix of the kernel, which is in the real basis for real samples,
+    /// has the singular values of the complex matrix of the definition.
     fn the_loewner_matrix_has_the_singular_values_of_the_definition<T: TestScalar>()
     where
         ComplexOf<T>: TestScalar,
