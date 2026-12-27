@@ -12,7 +12,7 @@ use std::fmt;
 use num_complex::Complex;
 use num_traits::One;
 
-use crate::error::{Error, Stage};
+use crate::error::Error;
 use crate::exponential_sum::ExponentialSum;
 use crate::prony::{Dimensions, Grid, PronyRoots, check_finite, check_parameters};
 use crate::root_fit::{self, RootFit, RootPolicy};
@@ -412,8 +412,9 @@ impl<T: Scalar> FastEsprit<T> {
     ///   index of the first;
     /// - [`Error::NoConvergence`] when the eigenvalue solve for the Prony
     ///   roots, or a singular value decomposition, does not converge. At the
-    ///   stage [`Stage::Weights`] this is not expected for finite samples,
-    ///   and not guaranteed against, the decomposition being iterative;
+    ///   stage [`Stage::Weights`](crate::Stage::Weights) this is not
+    ///   expected for finite samples, and not guaranteed against, the
+    ///   decomposition being iterative;
     /// - [`Error::NumericalBreakdown`] when an exponent or a weight is not
     ///   finite, so that there is no sum to return.
     ///
@@ -423,12 +424,12 @@ impl<T: Scalar> FastEsprit<T> {
     ///
     /// The known causes of [`Error::NumericalBreakdown`], and what to do:
     ///
-    /// - At the stage [`Stage::PronyRoots`], the Hankel matrix has too few
-    ///   columns, as with `window_len = n_samples`, or the samples are
+    /// - At the stage [`Stage::PronyRoots`](crate::Stage::PronyRoots), the
+    ///   Hankel matrix has too few columns, as with `window_len = n_samples`, or the samples are
     ///   concentrated in the last one, as `[0, 0, 1]`. Use a shorter window,
     ///   which gives more columns, and look at the end of the samples.
-    /// - At the stage [`Stage::Weights`], a weight leaves the range of the
-    ///   scalar as it is scaled back to the size of the samples or shifted
+    /// - At the stage [`Stage::Weights`](crate::Stage::Weights), a weight
+    ///   leaves the range of the scalar as it is scaled back to the size of the samples or shifted
     ///   by `grid.x0`: the samples are close to the largest number of the
     ///   scalar, or `grid.x0` is large. Use smaller samples, an origin of
     ///   $x$ close to the grid, so that `grid.x0` is small, or `f64`. So it
@@ -455,9 +456,9 @@ impl<T: Scalar> FastEsprit<T> {
     /// With a sample that is not finite the call neither panics nor fails to
     /// return; it ends with [`Error::NumericalBreakdown`], and does not say
     /// which sample it was. A sum that is returned has finite exponents and
-    /// weights. The samples are read once all the same: for their size,
-    /// by which the fit scales them, or with `eps >= 1`, where the fit is
-    /// the empty sum and nothing is computed, for such a value.
+    /// weights. The samples are read once all the same, for their size, by
+    /// which the fit scales them; also with `eps >= 1`, where the fit is the
+    /// empty sum and no Prony roots are computed.
     ///
     /// # Errors
     ///
@@ -489,47 +490,32 @@ impl<T: Scalar> FastEsprit<T> {
         grid: Grid<Real<T>>,
         eps: Real<T>,
     ) -> Result<ExponentialSum<Complex<Real<T>>>, Error> {
-        let empty = |lanczos_rank: usize| FastEspritFitInfo {
-            lanczos_rank,
-            capped: false,
-            weights_solve: WeightsSolve::Iterative { iterations: 0 },
-            split_roots: 0,
-            residual: root_fit::residual_of_the_empty_sum(samples),
-        };
-        if eps >= Real::<T>::one() {
-            // The zero function is within `eps` of the samples, relative to
-            // their size. Nothing is computed that samples which are not
-            // finite would break, so they are looked for here: an `Ok` of
-            // `fit_unchecked` is a fit of finite samples.
-            if !samples.iter().all(|x| x.is_finite()) {
-                return Err(Error::NumericalBreakdown {
-                    stage: Stage::PronyRoots,
-                });
-            }
-            self.last_fit = Some(empty(0));
-            return Ok(root_fit::empty_sum::<T>());
-        }
-
         let scaled_samples = self.root_fit.scale(samples)?;
 
-        let subspace = self.signal_subspace.compute(scaled_samples, eps)?;
-        if subspace.basis.ncols() == 0 {
-            // The samples are all zero, or a starting vector of the caller
-            // hides them (see `set_start_vector`).
-            self.last_fit = Some(empty(subspace.lanczos_rank));
-            return Ok(root_fit::empty_sum::<T>());
-        }
-        let roots = self
-            .prony_roots
-            .compute(subspace.basis, &mut self.scratch)?;
+        let (lanczos_rank, capped, roots) = if eps >= Real::<T>::one() {
+            // The zero function is within `eps` of the samples, relative to
+            // their size.
+            (0, false, &[][..])
+        } else {
+            let subspace = self.signal_subspace.compute(scaled_samples, eps)?;
+            let roots = if subspace.basis.ncols() == 0 {
+                // The samples are all zero, or a starting vector of the
+                // caller hides them (see `set_start_vector`).
+                &[]
+            } else {
+                self.prony_roots
+                    .compute(subspace.basis, &mut self.scratch)?
+            };
+            (subspace.lanczos_rank, subspace.capped, roots)
+        };
         debug_assert!(roots.len() <= self.dimensions.max_terms);
 
         let fitted = self
             .root_fit
             .fit(roots, grid, RootPolicy::RefitAfterMiss { eps })?;
         self.last_fit = Some(FastEspritFitInfo {
-            lanczos_rank: subspace.lanczos_rank,
-            capped: subspace.capped,
+            lanczos_rank,
+            capped,
             weights_solve: match fitted.weights_path {
                 WeightsPath::ConjugateGradient { iterations } => {
                     WeightsSolve::Iterative { iterations }

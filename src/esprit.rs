@@ -367,24 +367,19 @@ impl<T: Scalar> Esprit<T> {
             .iter()
             .take_while(|s| self.root_fit.to_given_scale(s.real()) >= eps)
             .count();
-        if rank == 0 {
-            self.last_fit = Some(EspritFitInfo {
-                rank,
-                capped: false,
-                split_roots: 0,
-                residual: root_fit::residual_of_the_empty_sum(samples),
-            });
-            return Ok(root_fit::empty_sum::<T>());
-        }
 
         //
         // The Prony roots, from the dominant right singular vectors.
         //
         let n_terms = rank.min(max_terms);
-        let roots = self.prony_roots.compute(
-            MatRef::from_column_major_slice(&self.v[..cols * n_terms], cols, n_terms),
-            &mut self.scratch,
-        )?;
+        let roots = if n_terms == 0 {
+            &[]
+        } else {
+            self.prony_roots.compute(
+                MatRef::from_column_major_slice(&self.v[..cols * n_terms], cols, n_terms),
+                &mut self.scratch,
+            )?
+        };
 
         let fitted = self.root_fit.fit(roots, grid, RootPolicy::SplitAll)?;
         self.last_fit = Some(EspritFitInfo {

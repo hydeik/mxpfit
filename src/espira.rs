@@ -4,7 +4,7 @@
 use std::fmt;
 
 use num_complex::Complex;
-use num_traits::{NumCast, One};
+use num_traits::NumCast;
 
 use crate::error::Error;
 use crate::espira_roots::EspiraRoots;
@@ -576,23 +576,11 @@ impl<T: Scalar> Espira<T> {
         eps: Real<T>,
     ) -> Result<ExponentialSum<Complex<Real<T>>>, Error> {
         let scaled_samples = self.root_fit.scale(samples)?;
-        let all_zero = samples.iter().all(|&x| x == T::zero_impl());
-        if all_zero || eps >= Real::<T>::one() {
-            // The zero function is within `eps` of the samples, and the
-            // approximant without a support point within `eps` of the DFT.
-            let error = if all_zero { 0.0 } else { 1.0 };
-            self.last_fit = Some(EspiraFitInfo {
-                support_points: 0,
-                approximant_error: error,
-                capped: false,
-                split_roots: 0,
-                residual: error,
-            });
-            return Ok(root_fit::empty_sum::<T>());
-        }
 
         //
-        // The support points, and the Prony roots from them.
+        // The support points, and the Prony roots from them. There are none
+        // for samples that are all zero and for `eps >= 1`, where the
+        // approximant without a support point is within `eps` of the DFT.
         //
         let selection = self.support.select(scaled_samples, eps)?;
         let roots = match self.variant {

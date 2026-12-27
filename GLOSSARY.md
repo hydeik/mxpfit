@@ -52,6 +52,10 @@ _Avoid_: Order, rank, model order
 The part of a fit that takes the Prony roots as given and finds the weights, and with them the exponential sum, that fit the samples.
 _Avoid_: Weights solve, linear fit, amplitude fit
 
+**Empty sum**:
+The exponential sum without terms, which is the zero function. It is a valid result of a fit, not a failure.
+_Avoid_: Null fit, zero fit, trivial sum
+
 **Residual**:
 The largest modulus of the difference between the samples and the fitted exponential sum on the grid, relative to the largest modulus of a sample.
 _Avoid_: Error, accuracy, misfit

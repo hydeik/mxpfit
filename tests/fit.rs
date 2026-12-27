@@ -407,7 +407,7 @@ fn fit_unchecked_ends_in_a_breakdown_on_non_finite_samples<T: Sample>() {
 }
 
 /// With `eps >= 1` the fast method returns the empty sum without computing
-/// anything; samples that are not finite are a breakdown there as well.
+/// Prony roots; samples that are not finite are a breakdown there as well.
 fn fit_unchecked_ends_in_a_breakdown_on_non_finite_samples_for_an_accuracy_of_one_or_more<
     T: Sample,
 >() {
