@@ -17,7 +17,6 @@ use crate::exponential_sum::ExponentialSum;
 use crate::prony::{Dimensions, Grid, PronyRoots, check_finite, check_parameters};
 use crate::root_fit::{self, RootFit, RootPolicy};
 use crate::scalar::{Real, Scalar};
-use crate::scratch::Scratch;
 use crate::signal_subspace::SignalSubspace;
 use crate::storage::Storage;
 use crate::weights_solve::WeightsPath;
@@ -282,7 +281,6 @@ pub struct FastEsprit<T: Scalar> {
     signal_subspace: SignalSubspace<T>,
     prony_roots: PronyRoots<T>,
     root_fit: RootFit<T>,
-    scratch: Scratch,
     last_fit: Option<FastEspritFitInfo>,
 }
 
@@ -326,7 +324,6 @@ impl<T: Scalar> FastEsprit<T> {
             signal_subspace: SignalSubspace::new(&dimensions),
             prony_roots: PronyRoots::new(),
             root_fit: RootFit::new(),
-            scratch: Scratch::new(),
             last_fit: None,
         })
     }
@@ -416,7 +413,8 @@ impl<T: Scalar> FastEsprit<T> {
     ///   expected for finite samples, and not guaranteed against, the
     ///   decomposition being iterative;
     /// - [`Error::NumericalBreakdown`] when an exponent or a weight is not
-    ///   finite, so that there is no sum to return.
+    ///   finite, or a matrix they are computed from or the result of its
+    ///   decomposition, so that there is no sum to return.
     ///
     /// A fit of finite samples is never an error because it is poor: a sum
     /// that misses the samples is an `Ok`, and
@@ -503,9 +501,7 @@ impl<T: Scalar> FastEsprit<T> {
             // The basis is empty, and there are no roots, when the samples are
             // all zero, or when a starting vector of the caller hides them
             // (see `set_start_vector`).
-            let roots = self
-                .prony_roots
-                .compute(subspace.basis, &mut self.scratch)?;
+            let roots = self.prony_roots.compute(subspace.basis)?;
             (subspace.lanczos_rank, subspace.capped, roots)
         };
         debug_assert!(roots.len() <= self.dimensions.max_terms);

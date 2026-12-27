@@ -157,7 +157,7 @@
 //! the singular value decomposition in a fit by [`Esprit`] allocate as
 //! well. An [`Espira`] plans its FFT when it is created and keeps its larger
 //! buffers, but every fit allocates: the approximant of each step of the
-//! selection, and the singular vectors for the Prony roots.
+//! selection, and small work arrays for the Prony roots.
 //! A [`BalancedTruncation`] keeps only a small buffer between calls.
 //!
 //! The constructors of the solvers and the truncation add up the bytes of
@@ -523,6 +523,7 @@ struct ReadmeDoctests;
 mod allocations;
 mod balanced_truncation;
 mod coneigensolver;
+mod dense_decomposition;
 mod error;
 mod espira;
 mod espira_roots;
@@ -544,7 +545,6 @@ mod root_fit;
 mod scalar;
 mod scratch;
 mod signal_subspace;
-mod sorted_svd;
 mod storage;
 mod support_points;
 #[cfg(test)]

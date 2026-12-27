@@ -19,13 +19,13 @@
 
 use faer::dyn_stack::MemStack;
 use faer::linalg::matmul::matmul;
-use faer::linalg::svd::{self, ComputeSvdVectors};
 use faer::matrix_free::{BiLinOp, LinOp};
 use faer::reborrow::ReborrowMut;
 use faer::{Accum, ColMut, ColRef, MatMut, MatRef, Par};
 use num_complex::Complex;
 use num_traits::{Float, NumCast, One, Zero};
 
+use crate::dense_decomposition::{SingularVectors, SvdWorkspace};
 use crate::error::{Error, Parameter, Stage};
 use crate::hankel::HankelOperator;
 use crate::lanczos::PartialLanczosBidiagonalization;
@@ -33,7 +33,6 @@ use crate::pairwise::squared_norm;
 use crate::prony::{Dimensions, check_finite};
 use crate::scalar::{Real, Scalar};
 use crate::scratch::{Scratch, refill};
-use crate::sorted_svd::sorted_svd;
 use crate::storage::Storage;
 use crate::vector_state::zero_upper;
 
@@ -95,10 +94,9 @@ pub(crate) struct SignalSubspace<T: Scalar> {
 struct SubspaceTruncation<T: Scalar> {
     /// The bidiagonal matrix, dense and column-major.
     bidiagonal: Vec<Real<T>>,
-    singular_values: Vec<Real<T>>,
-    /// Its right singular vectors.
-    v: Vec<Real<T>>,
-    /// The dominant ones in the type of the samples.
+    /// Its singular value decomposition.
+    svd: SvdWorkspace<Real<T>>,
+    /// The dominant right singular vectors in the type of the samples.
     v_dominant: Vec<T>,
     /// The basis of the truncated subspace.
     basis: Vec<T>,
@@ -127,8 +125,7 @@ impl<T: Scalar> SignalSubspace<T> {
             left_start: vec![zero; rows],
             truncation: SubspaceTruncation {
                 bidiagonal: Vec::new(),
-                singular_values: Vec::new(),
-                v: Vec::new(),
+                svd: SvdWorkspace::new(),
                 v_dominant: Vec::new(),
                 basis: Vec::new(),
             },
@@ -162,10 +159,15 @@ impl<T: Scalar> SignalSubspace<T> {
             // The Lanczos vectors.
             .matrices::<T>(1, rows, nsteps)
             .matrices::<T>(1, cols, nsteps)
-            // The truncation of the Lanczos subspace: the bidiagonal matrix,
-            // its singular vectors and four matrices for their computation;
-            // the dominant ones and the basis.
-            .matrices::<Real<T>>(2 + 4, nsteps, nsteps)
+            // The truncation of the Lanczos subspace: the bidiagonal matrix
+            // and its singular value decomposition; the dominant singular
+            // vectors and the basis.
+            .matrices::<Real<T>>(1, nsteps, nsteps)
+            .and(SvdWorkspace::<Real<T>>::storage(
+                nsteps,
+                nsteps,
+                SingularVectors::Right,
+            ))
             .matrices::<T>(1, nsteps, max_terms)
             .matrices::<T>(1, cols, max_terms)
     }
@@ -318,7 +320,6 @@ impl<T: Scalar> SignalSubspace<T> {
                 self.lanczos.alpha(),
                 self.lanczos.beta(),
                 self.max_terms,
-                &mut self.scratch,
             )?
         } else {
             self.lanczos.q()
@@ -374,7 +375,6 @@ impl<T: Scalar> SubspaceTruncation<T> {
         alpha: &[Real<T>],
         beta: &[Real<T>],
         max_terms: usize,
-        scratch: &mut Scratch,
     ) -> Result<MatRef<'_, T>, Error> {
         let k = alpha.len();
         let zero = Real::<T>::zero();
@@ -387,31 +387,15 @@ impl<T: Scalar> SubspaceTruncation<T> {
         for (i, &b) in beta.iter().enumerate() {
             self.bidiagonal[i + (i + 1) * k] = b;
         }
-        refill(&mut self.singular_values, k, zero);
-        refill(&mut self.v, k * k, zero);
-        let (no, full) = (ComputeSvdVectors::No, ComputeSvdVectors::Full);
-        let decomposition = sorted_svd(
+        let svd = self.svd.compute(
             MatRef::from_column_major_slice(&self.bidiagonal, k, k),
-            &mut self.singular_values,
-            None,
-            Some(MatMut::from_column_major_slice_mut(&mut self.v, k, k)),
-            scratch.stack(svd::svd_scratch::<Real<T>>(
-                k,
-                k,
-                no,
-                full,
-                par,
-                Default::default(),
-            )),
-            Default::default(),
-        );
-        decomposition.map_err(|_| Error::NoConvergence {
-            stage: Stage::PronyRoots,
-        })?;
+            SingularVectors::Right,
+            Stage::PronyRoots,
+        )?;
 
         self.v_dominant.clear();
         self.v_dominant
-            .extend(self.v[..k * max_terms].iter().map(|&x| T::from_real(x)));
+            .extend((0..max_terms).flat_map(|j| svd.v.col(j).iter().map(|&x| T::from_real(x))));
         refill(&mut self.basis, q.nrows() * max_terms, T::zero_impl());
         // Column by column: a product of two matrices goes through a kernel of
         // faer that allocates its packing buffers, a product with a vector
@@ -559,16 +543,7 @@ mod tests {
 
     use super::*;
     use crate::allocations;
-    use crate::test_support::{C64, Random, TestScalar, unit_norm_defect};
-
-    macro_rules! in_all_scalars {
-        ($test:ident) => {
-            $test::<f32>();
-            $test::<Complex<f32>>();
-            $test::<f64>();
-            $test::<Complex<f64>>();
-        };
-    }
+    use crate::test_support::{C64, Random, TestScalar, in_all_scalars, unit_norm_defect};
 
     /// The accuracy of the computations: below the smallest singular value of
     /// the Hankel matrices of [`four_terms`], and above the rounding errors. In

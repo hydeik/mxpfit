@@ -48,22 +48,19 @@
 //! $V = W^{\ast}$, which faer returns, the matrix is the conjugate of
 //! $V_{1:m,\\,1:M}^{+} V_{m+1:2m,\\,1:M}$.
 
-use faer::linalg::svd::{self, ComputeSvdVectors};
-use faer::{MatMut, MatRef, Par};
-use num_complex::Complex;
+use faer::MatRef;
 use num_traits::{Float, Zero};
 
-use crate::error::Error;
+use crate::dense_decomposition::{EigenvalueWorkspace, SingularVectors, SvdWorkspace};
+use crate::error::{Error, Stage};
 use crate::prony::{ComplexOf, real_of};
 use crate::reflector::Reflector;
 use crate::scalar::{Field, Real, Scalar};
-use crate::scratch::{Scratch, refill};
-use crate::sorted_svd::{sorted_svd, svd_params_without_qr};
-use crate::support_points::{BREAKDOWN, LoewnerValues, NO_CONVERGENCE, SupportPoints};
+use crate::support_points::{BREAKDOWN, LoewnerValues, SupportPoints};
 
-/// The computation of the Prony roots. The buffers of this type grow to the
-/// size needed and are kept; the singular vectors and the smaller work arrays
-/// are allocated in every computation.
+/// The computation of the Prony roots. The buffers of this type, those of the
+/// decompositions included, grow to the size needed and are kept; only the
+/// smaller work arrays of ESPIRA-I are allocated in every computation.
 ///
 /// For real samples the roots are real or in exact conjugate pairs. They are
 /// returned as they are computed: a root can be zero or infinite, and surplus
@@ -72,11 +69,15 @@ use crate::support_points::{BREAKDOWN, LoewnerValues, NO_CONVERGENCE, SupportPoi
 pub(crate) struct EspiraRoots<T: Scalar> {
     /// $[L(0), L(1)]$, column-major.
     loewner: Vec<T>,
+    /// The singular value decomposition of $[L(0), L(1)]$.
+    joint_svd: SvdWorkspace<T>,
+    /// That of the upper half of its dominant right singular vectors, which
+    /// are used together with it.
+    upper_svd: SvdWorkspace<T>,
     /// The matrix whose eigenvalues are the roots, column-major.
     matrix: Vec<T>,
-    eigenvalues: Vec<Complex<Real<T>>>,
+    eigenvalues: EigenvalueWorkspace<T>,
     roots: Vec<ComplexOf<T>>,
-    scratch: Scratch,
 }
 
 impl<T: Scalar> EspiraRoots<T> {
@@ -84,10 +85,11 @@ impl<T: Scalar> EspiraRoots<T> {
     pub(crate) fn new() -> Self {
         Self {
             loewner: Vec::new(),
+            joint_svd: SvdWorkspace::new(),
+            upper_svd: SvdWorkspace::new(),
             matrix: Vec::new(),
-            eigenvalues: Vec::new(),
+            eigenvalues: EigenvalueWorkspace::new(),
             roots: Vec::new(),
-            scratch: Scratch::new(),
         }
     }
 
@@ -109,9 +111,10 @@ impl<T: Scalar> EspiraRoots<T> {
     ///
     /// # Errors
     ///
-    /// At the stage [`Stage::PronyRoots`](crate::Stage::PronyRoots), [`Error::NoConvergence`] when the
-    /// eigenvalue solve fails and [`Error::NumericalBreakdown`] when a root is
-    /// NaN. An infinite root is not an error.
+    /// At the stage [`Stage::PronyRoots`], [`Error::NoConvergence`] when the
+    /// eigenvalue solve fails and [`Error::NumericalBreakdown`] when its matrix
+    /// or an eigenvalue is not finite. The infinite root of the second source
+    /// is not an error: it is no result of the eigenvalue solve.
     pub(crate) fn poles_of_the_approximant(
         &mut self,
         support: &SupportPoints<T>,
@@ -194,7 +197,8 @@ impl<T: Scalar> EspiraRoots<T> {
     /// # Errors
     ///
     /// As [`poles_of_the_approximant`](Self::poles_of_the_approximant), and
-    /// [`Error::NoConvergence`] when a singular value decomposition fails.
+    /// the same two for the singular value decompositions: when one fails, and
+    /// when its matrix, as the Loewner matrices, or its result is not finite.
     pub(crate) fn roots_of_the_loewner_pencil(
         &mut self,
         support: &SupportPoints<T>,
@@ -221,8 +225,10 @@ impl<T: Scalar> EspiraRoots<T> {
         let cols = 2 * points;
         let rows = self.loewner.len() / cols;
         let joint = MatRef::from_column_major_slice(&self.loewner, rows, cols);
-        let Svd { values, v, .. } = right_svd(joint, ComputeSvdVectors::No, &mut self.scratch)?;
-        let rank = numerical_rank::<T>(&values, cols).min(most);
+        let joint_svd = self
+            .joint_svd
+            .compute(joint, SingularVectors::Right, Stage::PronyRoots)?;
+        let rank = numerical_rank::<T>(joint_svd.values, cols).min(most);
         if rank == 0 {
             return Ok(&self.roots);
         }
@@ -231,27 +237,27 @@ impl<T: Scalar> EspiraRoots<T> {
         // from another singular value decomposition: the normal equations
         // would square its condition. Singular values that are zero up to
         // rounding errors are left out, as usual.
-        let v = MatRef::from_column_major_slice(&v, cols, values.len()).get(.., ..rank);
-        let (upper, lower) = v.split_at_row(points);
-        let Svd {
-            values,
-            u,
-            v: right,
-        } = right_svd(upper, ComputeSvdVectors::Thin, &mut self.scratch)?;
-        let kept = numerical_rank::<T>(&values, points);
+        let (upper, lower) = joint_svd.v.get(.., ..rank).split_at_row(points);
+        let upper_svd =
+            self.upper_svd
+                .compute(upper, SingularVectors::ThinBoth, Stage::PronyRoots)?;
+        let kept = numerical_rank::<T>(upper_svd.values, points);
         let zero = T::zero_impl();
         self.matrix.clear();
         for k in 0..rank {
             // Column k of the product of the pseudoinverse and the lower half.
             let start = self.matrix.len();
             self.matrix.resize(start + rank, zero);
-            for (i, value) in values[..kept].iter().enumerate() {
+            for (i, &value) in upper_svd.values[..kept].iter().enumerate() {
                 let mut product = zero;
                 for l in 0..points {
-                    product += u[l + i * points].conj() * lower[(l, k)];
+                    product += upper_svd.u[(l, i)].conj() * lower[(l, k)];
                 }
-                let product = product.div_real(value.real());
-                for (entry, &q) in self.matrix[start..].iter_mut().zip(&right[i * rank..]) {
+                let product = product.div_real(value);
+                for (entry, &q) in self.matrix[start..]
+                    .iter_mut()
+                    .zip(upper_svd.v.col(i).iter())
+                {
                     *entry += q * product;
                 }
             }
@@ -260,33 +266,17 @@ impl<T: Scalar> EspiraRoots<T> {
         for entry in &mut self.matrix {
             *entry = entry.conj();
         }
-        if !self.matrix.iter().all(|x| x.is_finite()) {
-            return Err(BREAKDOWN);
-        }
         self.append_eigenvalues(rank)?;
         Ok(&self.roots)
     }
 
-    /// Appends the eigenvalues of `matrix`, which has the order `order` and
-    /// is finite, to the roots.
+    /// Appends the eigenvalues of `matrix`, which has the order `order`, to
+    /// the roots.
     fn append_eigenvalues(&mut self, order: usize) -> Result<(), Error> {
-        let zero = Real::<T>::zero();
-        refill(&mut self.eigenvalues, order, Complex::new(zero, zero));
-        T::eigenvalues(
-            MatRef::from_column_major_slice(&self.matrix, order, order),
-            &mut self.eigenvalues,
-            self.scratch.stack(T::eigenvalues_scratch(order)),
-        )
-        .map_err(|_| NO_CONVERGENCE)?;
-        if self
-            .eigenvalues
-            .iter()
-            .any(|z| z.re.is_nan() || z.im.is_nan())
-        {
-            return Err(BREAKDOWN);
-        }
+        let matrix = MatRef::from_column_major_slice(&self.matrix, order, order);
+        let eigenvalues = self.eigenvalues.compute(matrix, Stage::PronyRoots)?;
         self.roots.extend(
-            self.eigenvalues
+            eigenvalues
                 .iter()
                 .map(|z| <ComplexOf<T> as Field>::from_re_im(z.re, z.im)),
         );
@@ -294,75 +284,15 @@ impl<T: Scalar> EspiraRoots<T> {
     }
 }
 
-/// A thin singular value decomposition, the vectors column-major.
-struct Svd<T> {
-    /// In descending order.
-    values: Vec<T>,
-    /// The left singular vectors; empty unless asked for.
-    u: Vec<T>,
-    v: Vec<T>,
-}
-
-/// The thin singular value decomposition of `matrix`, with the left singular
-/// vectors unless `left` is [`ComputeSvdVectors::No`].
-///
-/// # Errors
-///
-/// At the stage [`Stage::PronyRoots`](crate::Stage::PronyRoots), [`Error::NoConvergence`] when the
-/// decomposition fails and [`Error::NumericalBreakdown`] when `matrix` or the
-/// result is not finite.
-fn right_svd<T: Scalar>(
-    matrix: MatRef<'_, T>,
-    left: ComputeSvdVectors,
-    scratch: &mut Scratch,
-) -> Result<Svd<T>, Error> {
-    let (rows, cols) = matrix.shape();
-    // faer reports a matrix that is not finite as a lack of convergence.
-    if !(0..cols).all(|j| matrix.col(j).iter().all(|x| x.is_finite())) {
-        return Err(BREAKDOWN);
-    }
-    let size = rows.min(cols);
-    let zero = T::zero_impl();
-    let mut values = vec![zero; size];
-    let thin = ComputeSvdVectors::Thin;
-    let (left, left_cols) = match left {
-        ComputeSvdVectors::No => (left, 0),
-        _ => (thin, size),
-    };
-    let mut u = vec![zero; rows * left_cols];
-    let mut v = vec![zero; cols * size];
-    let params = svd_params_without_qr::<T>();
-    sorted_svd(
-        matrix,
-        &mut values,
-        (left_cols > 0).then(|| MatMut::from_column_major_slice_mut(&mut u, rows, size)),
-        Some(MatMut::from_column_major_slice_mut(&mut v, cols, size)),
-        scratch.stack(svd::svd_scratch::<T>(
-            rows,
-            cols,
-            left,
-            thin,
-            Par::Seq,
-            params,
-        )),
-        params,
-    )
-    .map_err(|_| NO_CONVERGENCE)?;
-    if !values.iter().chain(&u).chain(&v).all(|x| x.is_finite()) {
-        return Err(BREAKDOWN);
-    }
-    Ok(Svd { values, u, v })
-}
-
 /// The number of `values`, singular values in descending order, that are
 /// positive and at least `size` times the machine epsilon times the largest.
-fn numerical_rank<T: Scalar>(values: &[T], size: usize) -> usize {
+fn numerical_rank<T: Scalar>(values: &[Real<T>], size: usize) -> usize {
     let zero = Real::<T>::zero();
-    let largest = values.first().map_or(zero, |value| value.real());
+    let largest = values.first().copied().unwrap_or(zero);
     let bound = real_of::<T>(size as f64) * <Real<T> as Float>::epsilon() * largest;
     values
         .iter()
-        .take_while(|value| value.real() > zero && value.real() >= bound)
+        .take_while(|&&value| value > zero && value >= bound)
         .count()
 }
 
@@ -427,6 +357,7 @@ fn balance_first_row<T: Scalar>(matrix: &mut [T], order: usize) {
 #[cfg(test)]
 mod tests {
     use faer::Mat;
+    use num_complex::Complex;
 
     use super::*;
     use crate::test_support::{
@@ -846,6 +777,30 @@ mod tests {
             wide(kernel.poles_of_the_approximant(support).unwrap()),
             wide(kernel.roots_of_the_loewner_pencil(support).unwrap()),
         ]
+    }
+
+    /// The buffers of both decompositions are kept.
+    fn a_repeated_computation_of_the_pencil_allocates_nothing<T: TestScalar>() {
+        let mut random = Random(1480);
+        let samples: Vec<T> = (0..24).map(|_| random.scalar()).collect();
+        let mut support = SupportPoints::<T>::new(24, 6);
+        support.select(&samples, T::real_from_f64(1e-4)).unwrap();
+        let mut kernel = EspiraRoots::<T>::new();
+        let mut run = || {
+            let roots = kernel.roots_of_the_loewner_pencil(&support).unwrap();
+            assert_eq!(roots.len(), 6);
+        };
+        run();
+
+        assert_eq!(crate::allocations::count(run), 0);
+    }
+
+    #[test]
+    fn a_repeated_computation_of_the_pencil_allocates_nothing_in_all_scalars() {
+        a_repeated_computation_of_the_pencil_allocates_nothing::<f32>();
+        a_repeated_computation_of_the_pencil_allocates_nothing::<Complex<f32>>();
+        a_repeated_computation_of_the_pencil_allocates_nothing::<f64>();
+        a_repeated_computation_of_the_pencil_allocates_nothing::<C64>();
     }
 
     /// The selection of noise takes as many support points as it may, for real

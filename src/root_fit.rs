@@ -25,6 +25,7 @@
 use num_complex::Complex;
 use num_traits::{Float, One, Zero};
 
+use crate::dense_decomposition::{EigenvalueWorkspace, SingularVectors, SvdWorkspace};
 use crate::error::{Error, Stage};
 use crate::exponential_sum::ExponentialSum;
 use crate::prony::{ComplexOf, Grid, is_below_normal, real_of, to_complex};
@@ -174,8 +175,10 @@ impl<T: Scalar> RootFit<T> {
     ///   singular value decomposition of the dense solve does not converge;
     /// - [`Error::NumericalBreakdown`] when an exponent (stage
     ///   [`Stage::PronyRoots`]) or a weight (stage [`Stage::Weights`]) of the
-    ///   sum is not finite. A refit that is taken and breaks down is an error:
-    ///   the fit before it is known to miss the samples.
+    ///   sum is not finite, or the singular value decomposition of the dense
+    ///   solve or its matrix (stage [`Stage::Weights`]). A refit that is taken
+    ///   and breaks down is an error: the fit before it is known to miss the
+    ///   samples.
     pub(crate) fn fit(
         &mut self,
         roots: &[ComplexOf<T>],
@@ -351,15 +354,20 @@ pub(crate) fn fit_storage<T: Scalar>(n_samples: usize, max_terms: usize) -> Stor
         // The complex samples, the two residuals of that length of the conjugate
         // gradient iteration, and the right-hand side of the dense solve.
         .vectors::<ComplexOf<T>>(4, n)
-        // The spectral matrix, and two more for its eigenvalues.
-        .matrices::<T>(3, m, m)
+        // The spectral matrix and its eigenvalue solve.
+        .matrices::<T>(1, m, m)
+        .and(EigenvalueWorkspace::<T>::storage(m))
         // The factorization of the Gramian, in double precision.
         .matrices::<Complex<f64>>(1, m, m)
         // Of the dense solve, the Vandermonde matrix, then the triangular
-        // factor, its singular vectors on both sides and six matrices for
-        // their computation.
-        .matrices::<ComplexOf<T>>(3 + 6, m, m)
+        // factor and its singular value decomposition.
         .matrices::<ComplexOf<T>>(1, n, m)
+        .matrices::<ComplexOf<T>>(1, m, m)
+        .and(SvdWorkspace::<ComplexOf<T>>::storage(
+            m,
+            m,
+            SingularVectors::ThinBoth,
+        ))
 }
 
 /// The power of two $p$ of the largest sample, by the larger of the moduli
@@ -565,16 +573,7 @@ fn relative_residual<T: Scalar>(largest_residual: Option<Real<T>>, samples: &[T]
 mod tests {
     use super::*;
     use crate::allocations;
-    use crate::test_support::{C64, TestScalar};
-
-    macro_rules! in_all_scalars {
-        ($test:ident) => {
-            $test::<f32>();
-            $test::<Complex<f32>>();
-            $test::<f64>();
-            $test::<Complex<f64>>();
-        };
-    }
+    use crate::test_support::{C64, TestScalar, in_all_scalars};
 
     macro_rules! in_real_scalars {
         ($test:ident) => {

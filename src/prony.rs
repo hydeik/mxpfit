@@ -1,25 +1,21 @@
 //! What comes before the Prony roots of a fit, and the roots themselves: the
-//! sampling grid, the dimensions, the checks of the input, the eigenvalue
-//! solves, and the Prony roots from a basis of the signal subspace. What
-//! follows from the roots, the weights and the exponential sum, is the
+//! sampling grid, the dimensions, the checks of the input, and the Prony roots
+//! from a basis of the signal subspace. The roots are eigenvalues, which the
+//! [dense decompositions](crate::dense_decomposition) compute. What follows
+//! from the roots, the weights and the exponential sum, is the
 //! [root fit](crate::root_fit).
 //!
 //! Port of the common part of `fast_esprit.hpp` and `esprit.hpp` and of
 //! `prony_like_method_common.hpp`.
 
-use faer::diag::DiagMut;
-use faer::dyn_stack::{MemStack, StackReq};
-use faer::linalg::evd::{self, ComputeEigenvectors, EvdError};
-use faer::traits::RealField;
-use faer::{MatRef, Par};
-use num_complex::Complex;
+use faer::MatRef;
 use num_traits::{Float, One, Zero};
 
+use crate::dense_decomposition::EigenvalueWorkspace;
 use crate::error::{Error, Parameter, Stage};
 use crate::pairwise::inner_product;
 use crate::scalar::{Field, Real, Scalar};
-use crate::scratch::{Scratch, refill};
-use crate::vector_state::zero_upper;
+use crate::scratch::refill;
 
 /// The complex scalar over the real type of `T`, as a scalar of the crate:
 /// `Complex<Real<T>>`.
@@ -125,72 +121,6 @@ pub(crate) fn to_complex<T: Scalar>(value: T) -> ComplexOf<T> {
     <ComplexOf<T> as Field>::from_re_im(value.real(), value.imag())
 }
 
-/// The stack [`real_eigenvalues`] needs for a matrix of order `dim`.
-pub(crate) fn real_eigenvalues_scratch<R: RealField>(dim: usize) -> StackReq {
-    let none = ComputeEigenvectors::No;
-    StackReq::new::<R>(dim)
-        .and(StackReq::new::<R>(dim))
-        .and(evd::evd_scratch::<R>(
-            dim,
-            none,
-            none,
-            Par::Seq,
-            Default::default(),
-        ))
-}
-
-/// The eigenvalues of a real square matrix.
-pub(crate) fn real_eigenvalues<R: RealField + Copy>(
-    matrix: MatRef<'_, R>,
-    eigenvalues: &mut [Complex<R>],
-    stack: &mut MemStack,
-) -> Result<(), EvdError> {
-    let n = matrix.nrows();
-    let (mut re, stack) = stack.make_with(n, |_| R::zero_impl());
-    let (mut im, stack) = stack.make_with(n, |_| R::zero_impl());
-    let decomposition = evd::evd_real(
-        matrix,
-        DiagMut::from_slice_mut(&mut re),
-        DiagMut::from_slice_mut(&mut im),
-        None,
-        None,
-        Par::Seq,
-        stack,
-        Default::default(),
-    );
-    zero_upper();
-    decomposition?;
-    for (value, (&re, &im)) in eigenvalues.iter_mut().zip(re.iter().zip(im.iter())) {
-        *value = Complex::new(re, im);
-    }
-    Ok(())
-}
-
-/// The stack [`complex_eigenvalues`] needs for a matrix of order `dim`.
-pub(crate) fn complex_eigenvalues_scratch<R: RealField>(dim: usize) -> StackReq {
-    let none = ComputeEigenvectors::No;
-    evd::evd_scratch::<Complex<R>>(dim, none, none, Par::Seq, Default::default())
-}
-
-/// The eigenvalues of a complex square matrix.
-pub(crate) fn complex_eigenvalues<R: RealField>(
-    matrix: MatRef<'_, Complex<R>>,
-    eigenvalues: &mut [Complex<R>],
-    stack: &mut MemStack,
-) -> Result<(), EvdError> {
-    let decomposition = evd::evd_cplx(
-        matrix,
-        DiagMut::from_slice_mut(eigenvalues),
-        None,
-        None,
-        Par::Seq,
-        stack,
-        Default::default(),
-    );
-    zero_upper();
-    decomposition
-}
-
 /// The storage of the computation of the Prony roots, kept by a solver
 /// between its fits; the buffers grow to the size the largest fit so far
 /// needed.
@@ -200,7 +130,7 @@ pub(crate) struct PronyRoots<T: Scalar> {
     spectral: Vec<T>,
     nu: Vec<T>,
     phi: Vec<T>,
-    eigenvalues: Vec<Complex<Real<T>>>,
+    eigenvalues: EigenvalueWorkspace<T>,
     /// The Prony roots of the last computation.
     roots: Vec<ComplexOf<T>>,
 }
@@ -212,7 +142,7 @@ impl<T: Scalar> PronyRoots<T> {
             spectral: Vec::new(),
             nu: Vec::new(),
             phi: Vec::new(),
-            eigenvalues: Vec::new(),
+            eigenvalues: EigenvalueWorkspace::new(),
             roots: Vec::new(),
         }
     }
@@ -248,15 +178,11 @@ impl<T: Scalar> PronyRoots<T> {
     /// # Errors
     ///
     /// - [`Error::NumericalBreakdown`] at the stage [`Stage::PronyRoots`]
-    ///   when the spectral matrix is not finite, or when it has a root that
-    ///   is zero and $1 - \\| \nu \\|^2$ is a rounding error;
+    ///   when the spectral matrix or a root is not finite, or when it has a
+    ///   root that is zero and $1 - \\| \nu \\|^2$ is a rounding error;
     /// - [`Error::NoConvergence`] at that stage when the eigenvalue solve
     ///   fails.
-    pub(crate) fn compute(
-        &mut self,
-        basis: MatRef<'_, T>,
-        scratch: &mut Scratch,
-    ) -> Result<&[ComplexOf<T>], Error> {
+    pub(crate) fn compute(&mut self, basis: MatRef<'_, T>) -> Result<&[ComplexOf<T>], Error> {
         let (nc, nterms) = (basis.nrows(), basis.ncols());
         let zero = T::zero_impl();
         let Self {
@@ -306,25 +232,8 @@ impl<T: Scalar> PronyRoots<T> {
                 spectral[at(i, j)] += nu_i.mul_real(scale) * phi_j.conj();
             }
         }
-        if !spectral.iter().all(|value| value.is_finite()) {
-            return Err(Error::NumericalBreakdown {
-                stage: Stage::PronyRoots,
-            });
-        }
-
-        refill(
-            eigenvalues,
-            nterms,
-            Complex::new(Real::<T>::zero(), Real::<T>::zero()),
-        );
-        T::eigenvalues(
-            MatRef::from_column_major_slice(spectral, nterms, nterms),
-            eigenvalues,
-            scratch.stack(T::eigenvalues_scratch(nterms)),
-        )
-        .map_err(|_| Error::NoConvergence {
-            stage: Stage::PronyRoots,
-        })?;
+        let spectral = MatRef::from_column_major_slice(spectral, nterms, nterms);
+        let eigenvalues = eigenvalues.compute(spectral, Stage::PronyRoots)?;
 
         let conjugate = !T::IS_REAL;
         roots.extend(eigenvalues.iter().map(|z| {
@@ -353,37 +262,4 @@ pub(crate) fn is_below_normal<T: Scalar>(z: ComplexOf<T>) -> bool {
 /// The number `value` in the real type of the scalar `T`.
 pub(crate) fn real_of<T: Scalar>(value: f64) -> Real<T> {
     <Real<T> as num_traits::NumCast>::from(value).expect("a finite number converts")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The eigenvalue solve reports a failure instead of returning: this is
-    /// what a fit maps to `Error::NoConvergence` at the stage of the Prony
-    /// roots. A fit never passes a matrix that is not finite; no finite
-    /// matrix is known on which the iteration fails.
-    fn the_eigenvalue_solve_fails_on_a_matrix_that_is_not_finite<T: Scalar>() {
-        let n = 6;
-        let mut matrix = vec![T::from_real(Real::<T>::one()); n * n];
-        matrix[7] = T::from_real(Real::<T>::nan());
-        let mut eigenvalues = vec![Complex::new(Real::<T>::zero(), Real::<T>::zero()); n];
-        let mut scratch = Scratch::new();
-
-        let result = T::eigenvalues(
-            MatRef::from_column_major_slice(&matrix, n, n),
-            &mut eigenvalues,
-            scratch.stack(T::eigenvalues_scratch(n)),
-        );
-
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn the_eigenvalue_solve_fails_on_a_matrix_that_is_not_finite_in_all_scalars() {
-        the_eigenvalue_solve_fails_on_a_matrix_that_is_not_finite::<f32>();
-        the_eigenvalue_solve_fails_on_a_matrix_that_is_not_finite::<Complex<f32>>();
-        the_eigenvalue_solve_fails_on_a_matrix_that_is_not_finite::<f64>();
-        the_eigenvalue_solve_fails_on_a_matrix_that_is_not_finite::<Complex<f64>>();
-    }
 }

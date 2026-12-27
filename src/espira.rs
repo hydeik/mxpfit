@@ -6,6 +6,7 @@ use std::fmt;
 use num_complex::Complex;
 use num_traits::NumCast;
 
+use crate::dense_decomposition::{SingularVectors, SvdWorkspace};
 use crate::error::Error;
 use crate::espira_roots::EspiraRoots;
 use crate::exponential_sum::ExponentialSum;
@@ -451,31 +452,36 @@ impl<T: Scalar> Espira<T> {
             .vectors::<usize>(1, n_samples)
             .vectors::<Real<T>>(3, n_samples)
             // The matrix of the unit roots and that of the eigenvalue solve.
-            .matrices::<T>(2, points, points);
-        let storage = Self::add_decomposition(storage, n_samples, points);
+            .matrices::<T>(2, points, points)
+            .and(Self::loewner_storage(
+                n_samples,
+                points,
+                SingularVectors::FullRight,
+            ));
         match variant {
             EspiraVariant::I => storage,
             // Both Loewner matrices, then the upper half of their singular
             // vectors.
-            EspiraVariant::II => Self::add_decomposition(
-                Self::add_decomposition(storage, n_samples, points.saturating_mul(2)),
-                points,
-                points,
-            )
-            .matrices::<T>(1, points, points),
+            EspiraVariant::II => storage
+                .and(Self::loewner_storage(
+                    n_samples,
+                    points.saturating_mul(2),
+                    SingularVectors::Right,
+                ))
+                .and(SvdWorkspace::<T>::storage(
+                    points,
+                    points,
+                    SingularVectors::ThinBoth,
+                )),
         }
     }
 
-    /// Adds a matrix with at most `rows` rows, its right singular vectors and
-    /// the buffers of its singular value decomposition, counted as in
-    /// `Esprit::storage`. The matrix grows with the support points: its
-    /// buffer can have twice the size needed, and the one it replaces is held
-    /// until the entries are moved.
-    fn add_decomposition(storage: Storage, rows: usize, cols: usize) -> Storage {
-        storage
-            .matrices::<T>(4, rows, cols)
-            .matrices::<T>(2, cols, cols)
-            .matrices::<Real<T>>(if T::IS_REAL { 3 } else { 4 }, cols, cols)
+    /// A Loewner matrix with at most `rows` rows and its singular value
+    /// decomposition. The matrix grows with the support points: its buffer can
+    /// have twice the size needed, and the one it replaces is held until the
+    /// entries are moved.
+    fn loewner_storage(rows: usize, cols: usize, vectors: SingularVectors) -> Storage {
+        SvdWorkspace::<T>::storage(rows, cols, vectors).matrices::<T>(3, rows, cols)
     }
 
     /// The number of samples the solver fits.
@@ -512,12 +518,14 @@ impl<T: Scalar> Espira<T> {
     ///   [`Stage::Weights`](crate::Stage::Weights) for the weights. This is
     ///   not expected for finite samples, and not guaranteed against, the
     ///   decompositions being iterative;
-    /// - [`Error::NumericalBreakdown`] when the computation leaves the finite
-    ///   numbers, so that there is no sum to return. The known cause is a
-    ///   weight, at the stage [`Stage::Weights`](crate::Stage::Weights), that
-    ///   leaves the range of the scalar as it is scaled back to the size of
-    ///   the samples or shifted by `grid.x0`. Use smaller samples, an origin
-    ///   of $x$ close to the grid, so that `grid.x0` is small, or `f64`.
+    /// - [`Error::NumericalBreakdown`] when an exponent or a weight is not
+    ///   finite, or a matrix they are computed from or the result of its
+    ///   decomposition, so that there is no sum to return. The known cause is
+    ///   a weight, at the stage [`Stage::Weights`](crate::Stage::Weights),
+    ///   that leaves the range of the scalar as it is scaled back to the size
+    ///   of the samples or shifted by `grid.x0`. Use smaller samples, an
+    ///   origin of $x$ close to the grid, so that `grid.x0` is small, or
+    ///   `f64`.
     ///
     /// A fit of finite samples is never an error because it is poor: a sum
     /// that misses the samples is an `Ok`, and [`EspiraFitInfo::residual`]
@@ -606,12 +614,8 @@ impl<T: Scalar> Espira<T> {
 
 #[cfg(test)]
 mod tests {
-    use faer::Par;
-    use faer::linalg::svd::{self, ComputeSvdVectors};
-
     use super::*;
     use crate::allocations;
-    use crate::sorted_svd::svd_params_without_qr;
 
     /// A fit of one term holds less than 150 numbers for each sample; with
     /// that many, the storage would fill the largest allocation.
@@ -643,12 +647,11 @@ mod tests {
             let points = SupportPoints::<T>::most_points(max_terms);
             let rows = n_samples - points;
             let needed = |cols: usize, vectors| {
-                let (no, params) = (ComputeSvdVectors::No, svd_params_without_qr::<T>());
-                let scratch = svd::svd_scratch::<T>(rows, cols, no, vectors, Par::Seq, params);
-                (rows * cols + cols * cols) * size_of::<T>() + scratch.size_bytes()
+                let scratch = SvdWorkspace::<T>::scratch_bytes(rows, cols, vectors);
+                (rows * cols + cols * cols) * size_of::<T>() + scratch
             };
-            let selection = needed(points, ComputeSvdVectors::Full);
-            let pencil = needed(2 * points, ComputeSvdVectors::Thin);
+            let selection = needed(points, SingularVectors::FullRight);
+            let pencil = needed(2 * points, SingularVectors::Right);
             let counted = |variant| {
                 let storage = Espira::<T>::storage(n_samples, max_terms, variant);
                 storage.bytes().unwrap()
