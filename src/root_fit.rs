@@ -29,6 +29,7 @@ use crate::error::{Error, Stage};
 use crate::exponential_sum::ExponentialSum;
 use crate::prony::{ComplexOf, Grid, is_below_normal, real_of, to_complex};
 use crate::scalar::{Field, Real, Scalar};
+use crate::signal_subspace::restart_accuracy;
 use crate::storage::Storage;
 use crate::weights_solve::{WeightsPath, WeightsWorkspace};
 
@@ -299,18 +300,6 @@ impl<T: Scalar> RootFit<T> {
             largest_residual: Some(refit_residual),
         })
     }
-}
-
-/// The accuracy of a restarted Lanczos bidiagonalization and of the test
-/// whether to restart (ADR 0005): `eps`, and at least the rounding errors of
-/// the products with the Hankel matrix, taken as $u^{3/4}$ for the machine
-/// epsilon $u$ (errors of up to $2000 u$ were measured).
-///
-/// It defines the threshold of a miss as well, [`MISS_FACTOR`] times this
-/// accuracy (ADR 0007): a change here moves both.
-pub(crate) fn restart_accuracy<T: Scalar>(eps: Real<T>) -> Real<T> {
-    let epsilon = <Real<T> as Float>::epsilon();
-    Float::max(eps, Float::sqrt(epsilon * Float::sqrt(epsilon)))
 }
 
 /// Replaces the contents of `to` by `from`, in the storage of `to`.

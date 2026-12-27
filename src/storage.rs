@@ -40,6 +40,15 @@ impl Storage {
         self.matrices::<V>(count, len, 1)
     }
 
+    /// Adds the buffers of `other`.
+    pub(crate) fn and(self, other: Self) -> Self {
+        let bytes = self
+            .bytes
+            .zip(other.bytes)
+            .and_then(|(a, b)| a.checked_add(b));
+        Self { bytes }
+    }
+
     /// The number of bytes; `None` when the sum has overflowed.
     #[cfg(test)]
     pub(crate) fn bytes(self) -> Option<usize> {
@@ -86,6 +95,9 @@ mod tests {
             Storage::new()
                 .vectors::<u8>(1, usize::MAX)
                 .vectors::<u8>(1, 1),
+            Storage::new()
+                .vectors::<u8>(1, usize::MAX)
+                .and(Storage::new().vectors::<u8>(1, 1)),
         ];
 
         for storage in too_large {
@@ -93,6 +105,10 @@ mod tests {
             // A later buffer does not bring the sum back into range.
             assert_eq!(
                 storage.vectors::<u8>(1, 1).check(),
+                Err(Error::StorageTooLarge)
+            );
+            assert_eq!(
+                Storage::new().and(storage).check(),
                 Err(Error::StorageTooLarge)
             );
         }
