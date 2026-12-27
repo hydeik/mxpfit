@@ -240,6 +240,14 @@ pub fn widened<T: Sample>(samples: &[T]) -> Vec<C64> {
     samples.iter().map(|x| x.to_c64()).collect()
 }
 
+/// `samples` times `scale`.
+pub fn scaled<T: Sample>(samples: &[T], scale: f64) -> Vec<T> {
+    widened(samples)
+        .iter()
+        .map(|z| T::of(z.re * scale, z.im * scale))
+        .collect()
+}
+
 /// Every known term has a fitted term next to it, and the fitted terms
 /// beyond those have negligible weights.
 pub fn assert_recovered<T: Sample>(fitted: &Wide, what: &str) {

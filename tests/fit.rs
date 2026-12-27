@@ -29,8 +29,8 @@ const _: fn() = || {
 mod common;
 use common::{
     C64, DELTA, N, Random, Sample, Wide, X0, assert_recovered, assert_residual_is, eps, grid,
-    known_samples, known_terms, modes, real_modes, relative_error, two_modes, undamped_mode,
-    unit_grid, widen, widened,
+    known_samples, known_terms, modes, real_modes, relative_error, scaled, two_modes,
+    undamped_mode, unit_grid, widen, widened,
 };
 
 for_all_scalars!(
@@ -360,10 +360,7 @@ fn last_fit_reports_the_lanczos_rank_and_the_weights_solve<T: Sample>() {
 /// not. The accuracy is absolute and follows the size of the samples.
 fn a_fit_of_esprit_cut_by_the_maximum_number_of_terms_is_reported<T: Sample>() {
     for size in [1.0, 3.0e10] {
-        let samples: Vec<T> = widened(&known_samples::<T>())
-            .iter()
-            .map(|z| T::of(size * z.re, size * z.im))
-            .collect();
+        let samples = scaled(&known_samples::<T>(), size);
         let accuracy = T::real_of(size * eps::<T>());
         for fit in [Esprit::fit, Esprit::fit_unchecked] {
             for max_terms in [1, 2, 3, 4, 6] {
