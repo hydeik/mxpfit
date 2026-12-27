@@ -68,6 +68,14 @@ _Avoid_: Error, accuracy, misfit
 A DFT frequency the greedy selection has chosen, at which the approximant takes the DFT value of the samples unless its weight there vanishes.
 _Avoid_: Node, interpolation point, index
 
+**Partner**:
+The DFT frequency `N - k` of a DFT frequency `k` for real samples. 0 and `N/2` are their own partners.
+_Avoid_: Conjugate frequency, mirror frequency
+
+**Real basis**:
+The orthonormal basis in which the weights and the Loewner matrices of real samples are real: two vectors for a pair of partners, one for a DFT frequency that is its own partner.
+_Avoid_: Real form, pair basis
+
 **Approximant**:
 The rational function that takes the DFT values of the samples at the support points and approximates them at the other DFT frequencies.
 _Avoid_: Interpolant, rational fit

@@ -540,6 +540,7 @@ mod oracle_fits;
 mod pairwise;
 mod prony;
 mod quasi_cauchy_rrd;
+mod real_basis;
 mod reflector;
 mod root_fit;
 mod scalar;

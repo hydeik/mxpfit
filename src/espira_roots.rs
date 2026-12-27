@@ -33,7 +33,7 @@
 //! is the same with $D^2$, and so on.
 //!
 //! For real samples all of this is done in the
-//! [real basis](crate::support_points#the-real-basis), with real matrices, so
+//! [real basis](crate::real_basis), with real matrices, so
 //! the roots are real or in exact conjugate pairs.
 //!
 //! # ESPIRA-II
@@ -54,6 +54,7 @@ use num_traits::{Float, Zero};
 use crate::dense_decomposition::{EigenvalueWorkspace, SingularVectors, SvdWorkspace};
 use crate::error::{Error, Stage};
 use crate::prony::{ComplexOf, real_of};
+use crate::real_basis::RealBasis;
 use crate::reflector::Reflector;
 use crate::scalar::{Field, Real, Scalar};
 use crate::support_points::{BREAKDOWN, LoewnerValues, SupportPoints};
@@ -124,14 +125,22 @@ impl<T: Scalar> EspiraRoots<T> {
             .iter()
             .map(|&k| support.unit_root(k))
             .collect();
-        self.poles(&unit_roots, support.coordinates(), support.zero_sum())
+        self.poles(
+            support.basis(),
+            support.points(),
+            &unit_roots,
+            support.coordinates(),
+            support.zero_sum(),
+        )
     }
 
-    /// The zeros of $\sum_k w_k / (z - x_k)$ for the `unit_roots` $x_k$ and the
-    /// `coordinates` of the weights. For a real scalar one that is not real
-    /// is followed by its conjugate.
+    /// The zeros of $\sum_k w_k / (z - x_k)$ for the support points `points`,
+    /// their `unit_roots` $x_k$ and the `coordinates` of the weights in
+    /// `basis`.
     fn poles(
         &mut self,
+        basis: RealBasis<T>,
+        points: &[usize],
         unit_roots: &[ComplexOf<T>],
         coordinates: &[T],
         zero_sum: bool,
@@ -140,9 +149,15 @@ impl<T: Scalar> EspiraRoots<T> {
         if !coordinates.iter().all(|w| w.is_finite()) {
             return Err(BREAKDOWN);
         }
-        let size = unit_roots.len();
+        let size = points.len();
         let mut w = coordinates.to_vec();
-        let (mut d, mut e) = unit_roots_in_the_real_basis::<T>(unit_roots);
+        // The matrix D and the vector e in the basis.
+        let mut d = basis.diagonal(points, unit_roots);
+        let mut e: Vec<T> = basis
+            .sum_of_the_weights(points)
+            .into_iter()
+            .map(|x| T::from_real(real_of::<T>(x)))
+            .collect();
 
         // Step j turns the basis such that its vector j is the direction of
         // (D^*)^j e orthogonal to the vectors before it. The first j
@@ -294,33 +309,6 @@ fn numerical_rank<T: Scalar>(values: &[Real<T>], size: usize) -> usize {
         .iter()
         .take_while(|&&value| value > zero && value >= bound)
         .count()
-}
-
-/// The matrix $D$ of the `unit_roots`, column-major, and the vector $e$; for a real
-/// scalar in the [real basis](crate::support_points#the-real-basis), where the
-/// pair $x$, $\bar x$ gives a block of the order two, and the entries
-/// $\sqrt 2$ and 0 of $e$.
-fn unit_roots_in_the_real_basis<T: Scalar>(unit_roots: &[ComplexOf<T>]) -> (Vec<T>, Vec<T>) {
-    let size = unit_roots.len();
-    let mut d = vec![T::zero_impl(); size * size];
-    let mut e = vec![T::one_impl(); size];
-    let mut at = 0;
-    while at < size {
-        let (re, im) = (unit_roots[at].real(), unit_roots[at].imag());
-        let diagonal = at * (size + 1);
-        d[diagonal] = T::from_re_im(re, im);
-        if T::IS_REAL && im != Real::<T>::zero() {
-            d[diagonal + 1] = T::from_real(im);
-            d[diagonal + size] = T::from_real(-im);
-            d[diagonal + size + 1] = T::from_real(re);
-            e[at] = T::from_real(real_of::<T>(std::f64::consts::SQRT_2));
-            e[at + 1] = T::zero_impl();
-            at += 2;
-        } else {
-            at += 1;
-        }
-    }
-    (d, e)
 }
 
 /// Changes the basis of `matrix`, column-major, and of `x` by `reflector`.
@@ -565,7 +553,9 @@ mod tests {
                 for step in 0..3 {
                     let w = samples_of_trial(step, &w, &mut random);
 
-                    let found = kernel.poles(&x, &w, zero_sum).unwrap();
+                    let found = kernel
+                        .poles(RealBasis::new(n), &points, &x, &w, zero_sum)
+                        .unwrap();
 
                     let mut found: Vec<_> = found.iter().map(|z| z.to_c64()).collect();
                     assert_eq!(found.len(), count - 1 - zero_sum as usize);
@@ -701,7 +691,15 @@ mod tests {
         let coordinates = coordinates.map(T::from_c64);
         let mut kernel = EspiraRoots::<T>::new();
         for zero_sum in [false, true] {
-            let roots = kernel.poles(&unit_roots, &coordinates, zero_sum).unwrap();
+            let roots = kernel
+                .poles(
+                    RealBasis::new(4),
+                    &[0, 1, 3],
+                    &unit_roots,
+                    &coordinates,
+                    zero_sum,
+                )
+                .unwrap();
 
             let roots: Vec<_> = roots.iter().map(|z| z.to_c64()).collect();
             let (infinite, finite) = roots.split_at(!zero_sum as usize);
@@ -725,7 +723,13 @@ mod tests {
         let unit_roots = [C64::ONE, C64::I, -C64::I];
         for zero_sum in [false, true] {
             let mut kernel = EspiraRoots::<f64>::new();
-            let result = kernel.poles(&unit_roots, &[0.5, f64::NAN, 1.0], zero_sum);
+            let result = kernel.poles(
+                RealBasis::new(4),
+                &[0, 1, 3],
+                &unit_roots,
+                &[0.5, f64::NAN, 1.0],
+                zero_sum,
+            );
             assert_eq!(result, Err(BREAKDOWN));
         }
     }
@@ -748,7 +752,13 @@ mod tests {
         let mut kernel = EspiraRoots::new();
         // The roots of a computation before are dropped.
         kernel
-            .poles(&[C64::ONE, -C64::ONE], &[0.6, 0.8], false)
+            .poles(
+                RealBasis::new(2),
+                &[0, 1],
+                &[C64::ONE, -C64::ONE],
+                &[0.6, 0.8],
+                false,
+            )
             .unwrap();
         assert!(
             kernel
@@ -998,7 +1008,15 @@ mod tests {
             };
             let coordinates = coordinates.map(T::from_c64);
 
-            let found = kernel.poles(&unit_roots, &coordinates, false).unwrap();
+            let found = kernel
+                .poles(
+                    RealBasis::new(16),
+                    &[0, 3, 13, 6, 10],
+                    &unit_roots,
+                    &coordinates,
+                    false,
+                )
+                .unwrap();
 
             let mut found: Vec<_> = found.iter().map(|z| z.to_c64()).collect();
             for p in [C64::ONE, pole, pole.conj()] {
