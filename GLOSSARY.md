@@ -57,7 +57,7 @@ The exponential sum without terms, which is the zero function. It is a valid res
 _Avoid_: Null fit, zero fit, trivial sum
 
 **Residual**:
-The largest modulus of the difference between the samples and the fitted exponential sum on the grid, relative to the largest modulus of a sample.
+The largest modulus of the difference between the samples and the fitted exponential sum on the grid, relative to the largest modulus of a sample. It is 0 when no sample is missed, also when all samples are zero.
 _Avoid_: Error, accuracy, misfit
 
 **Support point**:

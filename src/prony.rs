@@ -239,6 +239,8 @@ impl<T: Scalar> PronyRoots<T> {
     /// circle that is off by $d$ has its phase off by $N d$ at the end of
     /// the $N$ samples.
     ///
+    /// A basis without columns has no roots.
+    ///
     /// # Panics
     ///
     /// If the columns of `basis` are not contiguous.

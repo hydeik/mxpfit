@@ -425,16 +425,18 @@ impl<T: Scalar> FastEsprit<T> {
     /// The known causes of [`Error::NumericalBreakdown`], and what to do:
     ///
     /// - At the stage [`Stage::PronyRoots`](crate::Stage::PronyRoots), the
-    ///   Hankel matrix has too few columns, as with `window_len = n_samples`, or the samples are
-    ///   concentrated in the last one, as `[0, 0, 1]`. Use a shorter window,
-    ///   which gives more columns, and look at the end of the samples.
+    ///   Hankel matrix has too few columns, as with `window_len = n_samples`,
+    ///   or the samples are concentrated in the last one, as `[0, 0, 1]`. Use
+    ///   a shorter window, which gives more columns, and look at the end of
+    ///   the samples.
     /// - At the stage [`Stage::Weights`](crate::Stage::Weights), a weight
-    ///   leaves the range of the scalar as it is scaled back to the size of the samples or shifted
-    ///   by `grid.x0`: the samples are close to the largest number of the
-    ///   scalar, or `grid.x0` is large. Use smaller samples, an origin of
-    ///   $x$ close to the grid, so that `grid.x0` is small, or `f64`. So it
-    ///   is for a fit with negative real roots put back: the fit without
-    ///   them, which misses the samples, is not returned in its place.
+    ///   leaves the range of the scalar as it is scaled back to the size of
+    ///   the samples or shifted by `grid.x0`: the samples are close to the
+    ///   largest number of the scalar, or `grid.x0` is large. Use smaller
+    ///   samples, an origin of $x$ close to the grid, so that `grid.x0` is
+    ///   small, or `f64`. So it is for a fit with negative real roots put
+    ///   back: the fit without them, which misses the samples, is not
+    ///   returned in its place.
     ///
     /// The solver stays usable after an error.
     pub fn fit(
@@ -498,14 +500,12 @@ impl<T: Scalar> FastEsprit<T> {
             (0, false, &[][..])
         } else {
             let subspace = self.signal_subspace.compute(scaled_samples, eps)?;
-            let roots = if subspace.basis.ncols() == 0 {
-                // The samples are all zero, or a starting vector of the
-                // caller hides them (see `set_start_vector`).
-                &[]
-            } else {
-                self.prony_roots
-                    .compute(subspace.basis, &mut self.scratch)?
-            };
+            // The basis is empty, and there are no roots, when the samples are
+            // all zero, or when a starting vector of the caller hides them
+            // (see `set_start_vector`).
+            let roots = self
+                .prony_roots
+                .compute(subspace.basis, &mut self.scratch)?;
             (subspace.lanczos_rank, subspace.capped, roots)
         };
         debug_assert!(roots.len() <= self.dimensions.max_terms);
