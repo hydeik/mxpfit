@@ -9,15 +9,11 @@ use num_traits::{NumCast, One};
 use crate::error::Error;
 use crate::espira_roots::EspiraRoots;
 use crate::exponential_sum::ExponentialSum;
-use crate::prony::{
-    self, ComplexOf, Grid, check_finite, check_parameters, is_negative_real,
-    power_of_two_of_the_largest, relative_residual, replace_zero_roots,
-    retain_representable_growth, to_complex,
-};
+use crate::prony::{ComplexOf, Grid, check_finite, check_parameters};
+use crate::root_fit::{self, RootFit, RootPolicy};
 use crate::scalar::{Real, Scalar};
 use crate::storage::Storage;
-use crate::support_points::{BREAKDOWN, SupportPoints};
-use crate::weights_solve::WeightsWorkspace;
+use crate::support_points::SupportPoints;
 
 /// How an [`Espira`] obtains the Prony roots from the support points.
 ///
@@ -383,13 +379,7 @@ pub struct Espira<T: Scalar> {
     variant: EspiraVariant,
     support: SupportPoints<T>,
     prony_roots: EspiraRoots<T>,
-    /// The samples of the fit times a power of two, the largest of size one.
-    scaled_samples: Vec<T>,
-    /// The scaled samples in the complex type.
-    complex_samples: Vec<ComplexOf<T>>,
-    /// The Prony roots of the fit.
-    roots: Vec<ComplexOf<T>>,
-    weights: WeightsWorkspace<ComplexOf<T>>,
+    root_fit: RootFit<T>,
     last_fit: Option<EspiraFitInfo>,
 }
 
@@ -436,10 +426,7 @@ impl<T: Scalar> Espira<T> {
             variant,
             support: SupportPoints::new(n_samples, max_terms),
             prony_roots: EspiraRoots::new(),
-            scaled_samples: Vec::with_capacity(n_samples),
-            complex_samples: Vec::new(),
-            roots: Vec::new(),
-            weights: WeightsWorkspace::new(),
+            root_fit: RootFit::new(),
             last_fit: None,
         })
     }
@@ -448,9 +435,9 @@ impl<T: Scalar> Espira<T> {
     /// unless `max_terms` violates the condition of [`new`](Self::new).
     fn storage(n_samples: usize, max_terms: usize, variant: EspiraVariant) -> Storage {
         let points = SupportPoints::<T>::most_points(max_terms);
-        let storage = prony::fit_storage::<T>(n_samples, max_terms)
-            // The scaled samples and the input of the FFT.
-            .vectors::<T>(2, n_samples)
+        let storage = root_fit::fit_storage::<T>(n_samples, max_terms)
+            // The input of the FFT.
+            .vectors::<T>(1, n_samples)
             // The DFT, as it comes from the FFT and in the type of the crate,
             // and the values the approximant takes.
             .vectors::<ComplexOf<T>>(3, n_samples)
@@ -588,13 +575,7 @@ impl<T: Scalar> Espira<T> {
         grid: Grid<Real<T>>,
         eps: Real<T>,
     ) -> Result<ExponentialSum<Complex<Real<T>>>, Error> {
-        // The samples are scaled by a power of two, so that the largest has
-        // the size one, and the weights are scaled back at the end. The
-        // scaling is exact unless a sample is subnormal.
-        let Some(power) = power_of_two_of_the_largest(samples) else {
-            // Samples that are not finite, in `fit_unchecked`.
-            return Err(BREAKDOWN);
-        };
+        let scaled_samples = self.root_fit.scale(samples)?;
         let all_zero = samples.iter().all(|&x| x == T::zero_impl());
         if all_zero || eps >= Real::<T>::one() {
             // The zero function is within `eps` of the samples, and the
@@ -607,67 +588,31 @@ impl<T: Scalar> Espira<T> {
                 split_roots: 0,
                 residual: error,
             });
-            return Ok(prony::empty_sum::<T>());
+            return Ok(root_fit::empty_sum::<T>());
         }
-        self.scaled_samples.clear();
-        self.scaled_samples
-            .extend(samples.iter().map(|x| x.scalbn(-power)));
 
         //
         // The support points, and the Prony roots from them.
         //
-        let selection = self.support.select(&self.scaled_samples, eps)?;
+        let selection = self.support.select(scaled_samples, eps)?;
         let roots = match self.variant {
             EspiraVariant::I => self.prony_roots.poles_of_the_approximant(&self.support)?,
             EspiraVariant::II => self
                 .prony_roots
                 .roots_of_the_loewner_pencil(&self.support)?,
         };
-        self.roots.clear();
-        self.roots.extend_from_slice(roots);
-        // The kernels return the roots as they are computed: one can be zero
-        // or infinite. None is NaN.
-        replace_zero_roots::<T>(&mut self.roots);
-        retain_representable_growth::<T>(&mut self.roots, samples.len());
-        debug_assert!(self.roots.len() <= self.max_terms);
+        debug_assert!(roots.len() <= self.max_terms);
 
-        //
-        // The weights: the least-squares solution of the Vandermonde system,
-        // always by the dense solve.
-        //
-        self.complex_samples.clear();
-        self.complex_samples
-            .extend(self.scaled_samples.iter().map(|&x| to_complex(x)));
-        self.weights
-            .dense_solve(&self.roots, &self.complex_samples)?;
-        let largest_residual = self
-            .weights
-            .largest_residual(&self.roots, &self.complex_samples);
-
-        // The weights are scaled back to the samples as they were given, and
-        // every negative real root of real samples is split.
-        let sum = prony::exponential_sum::<T>(
-            &self.roots,
-            self.weights.weights(),
-            power,
-            grid,
-            T::IS_REAL,
-        )?;
-        let split_roots = if T::IS_REAL {
-            let negative = |&&z: &&ComplexOf<T>| is_negative_real::<T>(z);
-            self.roots.iter().filter(negative).count()
-        } else {
-            0
-        };
+        let fitted = self.root_fit.fit(roots, grid, RootPolicy::SplitAll)?;
         self.last_fit = Some(EspiraFitInfo {
             support_points: self.support.points().len(),
             approximant_error: <f64 as NumCast>::from(selection.approximant_error)
                 .expect("a real scalar converts to `f64`"),
             capped: selection.capped,
-            split_roots,
-            residual: relative_residual(largest_residual, &self.scaled_samples),
+            split_roots: fitted.split_roots,
+            residual: fitted.residual,
         });
-        Ok(sum)
+        Ok(fitted.sum)
     }
 }
 

@@ -20,34 +20,18 @@ use crate::exponential_sum::ExponentialSum;
 use crate::hankel::HankelOperator;
 use crate::lanczos::PartialLanczosBidiagonalization;
 use crate::pairwise::squared_norm;
-use crate::prony::{
-    self, ComplexOf, Dimensions, Grid, PronyRoots, check_finite, check_parameters,
-    power_of_two_of_the_largest, real_of, relative_residual, to_complex,
-};
+use crate::prony::{Dimensions, Grid, PronyRoots, check_finite, check_parameters};
+use crate::root_fit::{self, RootFit, RootPolicy, restart_accuracy};
 use crate::scalar::{Real, Scalar};
 use crate::scratch::{Scratch, refill};
 use crate::sorted_svd::sorted_svd;
 use crate::storage::Storage;
 use crate::vector_state::zero_upper;
-use crate::weights_solve::{WeightsPath, WeightsWorkspace};
+use crate::weights_solve::WeightsPath;
 
 /// The Lanczos bidiagonalization runs for at most this many steps more than
 /// the maximum number of terms (ADR 0003).
 const EXTRA_LANCZOS_STEPS: usize = 5;
-
-/// A fit without its negative real Prony roots is a miss when its residual
-/// exceeds this multiple of [`restart_accuracy`], and such a root is put back
-/// when its term reaches it (ADR 0007).
-const MISS_FACTOR: f64 = 100.0;
-
-/// The fit with negative real Prony roots put back is taken when its
-/// residual is at most this part of that of the fit without them (ADR 0007).
-const ACCEPTED_RESIDUAL_RATIO: f64 = 0.1;
-
-/// The iteration for the weights is given up after this many iterations,
-/// whatever the number of Prony roots, and the dense solve follows: an
-/// iteration that converges late converges to a poor fit (ADR 0008).
-const MAX_WEIGHTS_ITERATIONS: usize = 5;
 
 /// The seed of the default starting vector of the Lanczos bidiagonalization.
 const START_VECTOR_SEED: u64 = 0x6d78_7066_6974_5f31;
@@ -321,11 +305,7 @@ pub struct FastEsprit<T: Scalar> {
     left_start: Vec<T>,
     truncation: SubspaceTruncation<T>,
     prony_roots: PronyRoots<T>,
-    /// The samples of the fit times a power of two, the largest of size one.
-    scaled_samples: Vec<T>,
-    /// The scaled samples in the complex type.
-    complex_samples: Vec<ComplexOf<T>>,
-    weights: WeightsWorkspace<ComplexOf<T>>,
+    root_fit: RootFit<T>,
     scratch: Scratch,
     last_fit: Option<FitInfo>,
 }
@@ -400,9 +380,7 @@ impl<T: Scalar> FastEsprit<T> {
                 basis: Vec::new(),
             },
             prony_roots: PronyRoots::new(),
-            scaled_samples: Vec::with_capacity(n_samples),
-            complex_samples: Vec::new(),
-            weights: WeightsWorkspace::new(),
+            root_fit: RootFit::new(),
             scratch: Scratch::new(),
             last_fit: None,
         })
@@ -431,11 +409,10 @@ impl<T: Scalar> FastEsprit<T> {
             max_terms,
         } = *dimensions;
         let nsteps = Self::max_steps(dimensions);
-        prony::fit_storage::<T>(n_samples, max_terms)
-            // The samples, scaled and, in this function, zero; two vectors
-            // as long as a row of the Hankel matrix and one as long as a
-            // column.
-            .vectors::<T>(2, n_samples)
+        root_fit::fit_storage::<T>(n_samples, max_terms)
+            // The zero samples of `new`; two vectors as long as a row of the
+            // Hankel matrix and one as long as a column.
+            .vectors::<T>(1, n_samples)
             .vectors::<T>(2, cols)
             .vectors::<T>(1, rows)
             // The FFTs, whose length is less than twice the number of
@@ -643,26 +620,10 @@ impl<T: Scalar> FastEsprit<T> {
                 return Err(prony_breakdown);
             }
             self.last_fit = Some(empty(0));
-            return Ok(prony::empty_sum::<T>());
+            return Ok(root_fit::empty_sum::<T>());
         }
 
-        //
-        // The samples are scaled by a power of two, so that the largest has
-        // the size one, and the weights are scaled back at the end: the
-        // norms of the fit are computed from squares, which underflow or
-        // overflow for samples that are far from one. The scaling is exact
-        // (a subnormal sample apart, which gains no digits by it), so that
-        // the exponents of the fit do not depend on it. The oracle does not
-        // scale.
-        //
-        let Some(power) = power_of_two_of_the_largest(samples) else {
-            // Samples that are not finite, in `fit_unchecked`.
-            return Err(prony_breakdown);
-        };
-        self.scaled_samples.clear();
-        self.scaled_samples
-            .extend(samples.iter().map(|x| x.scalbn(-power)));
-        let scaled_samples = &self.scaled_samples[..];
+        let scaled_samples = self.root_fit.scale(samples)?;
 
         //
         // Partial Lanczos bidiagonalization of the Hankel matrix, H = P B Q^H.
@@ -688,7 +649,7 @@ impl<T: Scalar> FastEsprit<T> {
             // are not zero; the fit is the empty sum then as well, as in the
             // oracle (see `set_start_vector`).
             self.last_fit = Some(empty(self.lanczos.rank()));
-            return Ok(prony::empty_sum::<T>());
+            return Ok(root_fit::empty_sum::<T>());
         }
 
         //
@@ -771,141 +732,26 @@ impl<T: Scalar> FastEsprit<T> {
         } else {
             self.lanczos.q()
         };
-        self.prony_roots.compute(basis, &mut self.scratch)?;
-        self.prony_roots.retain_representable_growth(samples.len());
-        self.prony_roots.discard_negative_real();
-        let roots = self.prony_roots.roots();
+        let roots = self.prony_roots.compute(basis, &mut self.scratch)?;
         debug_assert!(roots.len() <= max_terms && cols >= roots.len());
 
-        //
-        // The weights: the least-squares solution of the Vandermonde system.
-        //
-        self.complex_samples.clear();
-        self.complex_samples
-            .extend(scaled_samples.iter().map(|&x| to_complex(x)));
-        let path = self
-            .weights
-            .solve(roots, &self.complex_samples, eps, MAX_WEIGHTS_ITERATIONS)?;
-
-        //
-        // For real samples the negative real roots were discarded. When the
-        // samples have such a root, the fit misses them, and the fit with
-        // the roots put back and split takes its place (ADR 0007).
-        //
-        let largest_residual = self.weights.largest_residual(roots, &self.complex_samples);
-        let refit = largest_residual.and_then(|residual| self.refit_after_a_miss(eps, residual));
-        let (roots, path, split_roots, largest_residual) = match refit {
-            Some(Refit {
-                path,
-                split_roots,
-                largest_residual,
-            }) => (
-                self.prony_roots.roots_with_negative_real(),
-                path,
-                split_roots,
-                Some(largest_residual),
-            ),
-            None => (self.prony_roots.roots(), path, 0, largest_residual),
-        };
-
-        // The weights are scaled back to the samples as they were given.
-        let sum = prony::exponential_sum::<T>(
-            roots,
-            self.weights.weights(),
-            power,
-            grid,
-            split_roots > 0,
-        )?;
+        let fitted = self
+            .root_fit
+            .fit(roots, grid, RootPolicy::RefitAfterMiss { eps })?;
         self.last_fit = Some(FitInfo {
             lanczos_rank,
             capped,
-            weights_solve: match path {
+            weights_solve: match fitted.weights_path {
                 WeightsPath::ConjugateGradient { iterations } => {
                     WeightsSolve::Iterative { iterations }
                 }
                 WeightsPath::Dense { rank } => WeightsSolve::Dense { rank },
             },
-            split_roots,
-            residual: relative_residual(largest_residual, &self.scaled_samples),
+            split_roots: fitted.split_roots,
+            residual: fitted.residual,
         });
-        Ok(sum)
+        Ok(fitted.sum)
     }
-
-    /// Puts the negative real Prony roots that were discarded back when the
-    /// fit without them, whose weights were solved for last and whose largest
-    /// residual is `residual`, is a miss (ADR 0007). The residuals and the
-    /// terms are those of the scaled samples.
-    ///
-    /// `Some` when the fit with roots put back is taken: its roots are
-    /// [`PronyRoots::roots_with_negative_real`] and its weights are left in the
-    /// workspace. Otherwise the fit without them stands, and its weights are
-    /// in the workspace as before; so it is when a further solve fails.
-    fn refit_after_a_miss(&mut self, eps: Real<T>, residual: Real<T>) -> Option<Refit<Real<T>>> {
-        if self.prony_roots.roots_with_negative_real().is_empty() {
-            return None;
-        }
-        let threshold = real_of::<T>(MISS_FACTOR) * restart_accuracy::<T>(eps);
-        if residual <= threshold {
-            return None;
-        }
-        self.weights.set_aside();
-        let refit = self.refit(
-            eps,
-            threshold,
-            real_of::<T>(ACCEPTED_RESIDUAL_RATIO) * residual,
-        );
-        if refit.is_none() {
-            self.weights.bring_back();
-        }
-        refit
-    }
-
-    /// The fit with those negative real roots put back whose term reaches
-    /// `threshold`; `None` when there is none, when the residual exceeds
-    /// `accepted_residual`, and when a solve fails.
-    fn refit(
-        &mut self,
-        eps: Real<T>,
-        threshold: Real<T>,
-        accepted_residual: Real<T>,
-    ) -> Option<Refit<Real<T>>> {
-        let samples = &self.complex_samples[..];
-        let roots = self.prony_roots.roots_with_negative_real();
-        let n_roots = roots.len();
-        let mut path = self
-            .weights
-            .solve(roots, samples, eps, MAX_WEIGHTS_ITERATIONS)
-            .ok()?;
-        let split_roots =
-            self.prony_roots
-                .discard_small_terms(self.weights.weights(), samples.len(), threshold);
-        if split_roots == 0 {
-            return None;
-        }
-        let roots = self.prony_roots.roots_with_negative_real();
-        if roots.len() < n_roots {
-            path = self
-                .weights
-                .solve(roots, samples, eps, MAX_WEIGHTS_ITERATIONS)
-                .ok()?;
-        }
-        let residual = self.weights.largest_residual(roots, samples)?;
-        (residual <= accepted_residual).then_some(Refit {
-            path,
-            split_roots,
-            largest_residual: residual,
-        })
-    }
-}
-
-/// A fit with negative real Prony roots put back that is taken.
-struct Refit<R> {
-    /// How its weights were obtained.
-    path: WeightsPath,
-    /// The number of negative real roots, each to be split into two terms.
-    split_roots: usize,
-    /// Its largest residual against the scaled samples.
-    largest_residual: R,
 }
 
 impl<T: Scalar> SubspaceTruncation<T> {
@@ -1085,18 +931,6 @@ fn lanczos_spans_too_little<T: Scalar>(
     // A coefficient that is not finite does not span the row space either.
     let spans_row_space = next_beta * next_beta <= tol2 * norm2;
     !spans_row_space
-}
-
-/// The accuracy of a restarted bidiagonalization and of the test whether
-/// to restart: `eps`, and at least the rounding errors of the products with the
-/// Hankel matrix, taken as $u^{3/4}$ for the machine epsilon $u$ (errors of
-/// up to $2000 u$ were measured).
-///
-/// It defines the threshold of a miss as well, [`MISS_FACTOR`] times this
-/// accuracy (ADR 0007): a change here moves that threshold.
-fn restart_accuracy<T: Scalar>(eps: Real<T>) -> Real<T> {
-    let epsilon = Real::<T>::epsilon();
-    Float::max(eps, Float::sqrt(epsilon * Float::sqrt(epsilon)))
 }
 
 /// Scales the finite vector `v` to norm one; `false`, with `v` unchanged,

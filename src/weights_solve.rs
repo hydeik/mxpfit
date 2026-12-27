@@ -25,7 +25,8 @@
 //!
 //! The kernel is generic over the four scalars. The Prony roots are complex
 //! also for real samples, so a fit calls it in the complex type, with the
-//! samples cast.
+//! samples cast. The caller is the [root fit](crate::root_fit), which decides
+//! whether to try the iteration first and what becomes of the weights.
 
 use faer::dyn_stack::{MemStack, StackReq};
 use faer::linalg::householder::{
@@ -383,7 +384,8 @@ pub(crate) enum WeightsPath {
         /// The number of completed iterations.
         iterations: usize,
     },
-    /// The iteration did not converge and the dense solve was taken.
+    /// The dense solve was taken: the iteration did not converge, or the root
+    /// fit did not ask for one.
     Dense {
         /// The number of singular values retained.
         rank: usize,
@@ -399,8 +401,6 @@ pub(crate) enum WeightsPath {
 pub(crate) struct WeightsWorkspace<T: Scalar> {
     /// The weights of the last solve.
     weights: Vec<T>,
-    /// The weights set aside by [`WeightsWorkspace::set_aside`].
-    weights_set_aside: Vec<T>,
     gramian: GramianLdlt,
     iteration: IterationWork<T>,
     dense: DenseWork<T>,
@@ -456,7 +456,6 @@ impl<T: Scalar> WeightsWorkspace<T> {
     pub(crate) fn new() -> Self {
         Self {
             weights: Vec::new(),
-            weights_set_aside: Vec::new(),
             gramian: GramianLdlt::empty(),
             iteration: IterationWork {
                 residual: Vec::new(),
@@ -511,19 +510,6 @@ impl<T: Scalar> WeightsWorkspace<T> {
         }
         let rank = self.dense_solve(roots, rhs)?;
         Ok(WeightsPath::Dense { rank })
-    }
-
-    /// Sets a copy of the weights aside, so that they survive further solves.
-    pub(crate) fn set_aside(&mut self) {
-        // Copies in both directions: with a swap the two buffers would
-        // change places, and a repeated fit would grow each to the larger
-        // of the sizes.
-        self.weights_set_aside.clone_from(&self.weights);
-    }
-
-    /// Brings the weights back that were set aside last.
-    pub(crate) fn bring_back(&mut self) {
-        self.weights.clone_from(&self.weights_set_aside);
     }
 
     /// The largest modulus of an entry of `rhs - V w`, for the weights `w` of

@@ -12,15 +12,12 @@ use num_complex::Complex;
 
 use crate::error::{Error, Stage};
 use crate::exponential_sum::ExponentialSum;
-use crate::prony::{
-    self, ComplexOf, Dimensions, Grid, PronyRoots, check_finite, check_parameters,
-    power_of_two_of_the_largest, to_complex,
-};
-use crate::scalar::{Field, Real, Scalar};
+use crate::prony::{Dimensions, Grid, PronyRoots, check_finite, check_parameters};
+use crate::root_fit::{self, RootFit, RootPolicy};
+use crate::scalar::{Real, Scalar};
 use crate::scratch::Scratch;
 use crate::sorted_svd::{sorted_svd, svd_params_without_qr};
 use crate::storage::Storage;
-use crate::weights_solve::WeightsWorkspace;
 
 /// The ESPRIT method for a fixed number of samples.
 ///
@@ -91,9 +88,7 @@ pub struct Esprit<T: Scalar> {
     /// The right singular vectors, `cols x min(rows, cols)`, column-major.
     v: Vec<T>,
     prony_roots: PronyRoots<T>,
-    /// The scaled samples in the complex type.
-    complex_samples: Vec<ComplexOf<T>>,
-    weights: WeightsWorkspace<ComplexOf<T>>,
+    root_fit: RootFit<T>,
     scratch: Scratch,
 }
 
@@ -133,8 +128,7 @@ impl<T: Scalar> Esprit<T> {
             singular_values: vec![zero; size],
             v: vec![zero; cols * size],
             prony_roots: PronyRoots::new(),
-            complex_samples: Vec::new(),
-            weights: WeightsWorkspace::new(),
+            root_fit: RootFit::new(),
             scratch: Scratch::new(),
         })
     }
@@ -149,7 +143,7 @@ impl<T: Scalar> Esprit<T> {
             max_terms,
         } = *dimensions;
         let size = rows.min(cols);
-        prony::fit_storage::<T>(n_samples, max_terms)
+        root_fit::fit_storage::<T>(n_samples, max_terms)
             // The Hankel matrix and its right singular vectors.
             .matrices::<T>(1, rows, cols)
             .matrices::<T>(1, cols, size)
@@ -276,26 +270,14 @@ impl<T: Scalar> Esprit<T> {
         let size = rows.min(cols);
         let par = Par::Seq;
 
-        //
-        // The samples are scaled by a power of two, so that the largest has
-        // the size one: the decomposition fails for samples close to the
-        // largest number of the scalar (issue #96).
-        //
-        let Some(power) = power_of_two_of_the_largest(samples) else {
-            // Samples that are not finite, in `fit_unchecked`.
-            return Err(Error::NumericalBreakdown {
-                stage: Stage::PronyRoots,
-            });
-        };
+        let scaled_samples = self.root_fit.scale(samples)?;
 
         //
         // The Hankel matrix of the scaled samples and its singular value
         // decomposition H = U S W^H.
         //
         for (j, column) in self.hankel.chunks_exact_mut(rows).enumerate() {
-            for (h, x) in column.iter_mut().zip(&samples[j..j + rows]) {
-                *h = x.scalbn(-power);
-            }
+            column.copy_from_slice(&scaled_samples[j..j + rows]);
         }
         let (no, thin) = (ComputeSvdVectors::No, ComputeSvdVectors::Thin);
         let decomposition = sorted_svd(
@@ -331,33 +313,22 @@ impl<T: Scalar> Esprit<T> {
         // would let singular values of zero pass.
         let n_terms = self.singular_values[..max_terms]
             .iter()
-            .take_while(|s| Field::scalbn(s.real(), power) >= eps)
+            .take_while(|s| self.root_fit.to_given_scale(s.real()) >= eps)
             .count();
         if n_terms == 0 {
-            return Ok(prony::empty_sum::<T>());
+            return Ok(root_fit::empty_sum::<T>());
         }
 
         //
         // The Prony roots, from the dominant right singular vectors.
         //
-        self.prony_roots.compute(
+        let roots = self.prony_roots.compute(
             MatRef::from_column_major_slice(&self.v[..cols * n_terms], cols, n_terms),
             &mut self.scratch,
         )?;
-        self.prony_roots.retain_representable_growth(samples.len());
-        let roots = self.prony_roots.roots();
 
-        //
-        // The weights: the least-squares solution of the Vandermonde system,
-        // by the dense solve.
-        //
-        self.complex_samples.clear();
-        self.complex_samples
-            .extend(samples.iter().map(|x| to_complex(x.scalbn(-power))));
-        self.weights.dense_solve(roots, &self.complex_samples)?;
-
-        // The weights are scaled back to the samples as they were given.
-        prony::exponential_sum::<T>(roots, self.weights.weights(), power, grid, T::IS_REAL)
+        let fitted = self.root_fit.fit(roots, grid, RootPolicy::SplitAll)?;
+        Ok(fitted.sum)
     }
 }
 
