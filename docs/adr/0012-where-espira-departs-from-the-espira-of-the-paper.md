@@ -60,7 +60,7 @@ The rule for the last step, ESPIRA-I, `eps = 1e-10` unless given, as Prony roots
 
 ## Consequences
 
-- An accepted limit: with an odd number of real roots in noise, pairs can cost about one order in the error of the roots (last rows of the first table). It is documented and not repaired, as accuracy is no acceptance criterion for this solver.
+- An accepted limit: with an odd number of real roots in noise, pairs can cost about one order in the error of the roots (last rows of the first table). It is documented and not repaired, as accuracy is no acceptance criterion for this solver. (Measured with the finished solver, issue #132: one order is not a general bound. For one real root and two pairs, noise of `1e-3` and `eps = 1e-2`, the median error with pairs was about 10 times that with points chosen one at a time for `N = 1024`, in both variants, and about 7 (I) and 50 (II) times for `N = 4096`. With `eps = 1e-3` and `N = 4096` it was as small as with points chosen one at a time, `3e-4` to `5e-4`, at the price of two or three surplus terms. The decision for pairs is unchanged.)
 - In strong noise (0.1) one draw of 20 still lost a root in one of the settings.
 - The rule for the last step has a price: the residual comes closer to `eps`, or exceeds it by the factors of ADR 0011 (last rows of the second table).
 - Real samples need `2 max_terms + 2 <= n_samples`: with one sample less only 35 to 78 % of random exact sums were fitted, with it all of them. The condition is the same for all four scalars, although complex samples would do with one sample less.
