@@ -48,7 +48,7 @@ for_all_scalars!(
     the_solver_stays_usable_after_an_error,
     last_fit_reports_the_last_successful_fit,
     the_residual_reported_is_that_of_the_sum_returned,
-    the_empty_sum_is_fitted_without_a_selection,
+    the_empty_sum_is_fitted_without_a_support_point,
     samples_of_every_size_are_fitted,
     a_power_of_two_in_the_samples_changes_only_the_weights_and_those_exactly,
     a_maximum_number_of_terms_out_of_range_is_rejected,
@@ -1212,7 +1212,7 @@ fn fit_unchecked_skips_only_the_scan_of_the_samples<T: Sample>() {
 }
 
 /// Also with `eps >= 1`, where the fit of finite samples is the empty sum
-/// without a selection.
+/// without a support point.
 fn fit_unchecked_ends_in_a_breakdown_on_non_finite_samples<T: Sample>() {
     let mut all_bad: Vec<Vec<T>> = non_finite_samples::<T>()
         .into_iter()
@@ -1340,7 +1340,7 @@ fn the_residual_reported_is_that_of_the_sum_returned<T: Sample>() {
     }
 }
 
-fn the_empty_sum_is_fitted_without_a_selection<T: Sample>() {
+fn the_empty_sum_is_fitted_without_a_support_point<T: Sample>() {
     let zeros = vec![T::of(0.0, 0.0); N];
     let known = known_samples::<T>();
     for variant in VARIANTS {
@@ -1360,7 +1360,7 @@ fn the_empty_sum_is_fitted_without_a_selection<T: Sample>() {
                 assert!(!info.capped);
                 assert_eq!((info.approximant_error, info.residual), (error, error));
             }
-            // Below one there is a selection.
+            // Below one a support point is selected.
             fit(&mut solver, &known, grid::<T>(), T::real_of(0.9)).unwrap();
             assert!(solver.last_fit().unwrap().support_points >= 1);
         }

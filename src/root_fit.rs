@@ -159,9 +159,9 @@ impl<T: Scalar> RootFit<T> {
         Field::scalbn(value, self.power)
     }
 
-    /// Fits the samples of the last call of [`scale`](Self::scale), which are
-    /// not all zero, by the exponential sum that belongs to `roots`, the Prony
-    /// roots as they were computed: one can be zero or infinite.
+    /// Fits the samples of the last call of [`scale`](Self::scale) by the
+    /// exponential sum that belongs to `roots`, the Prony roots as they were
+    /// computed: one can be zero or infinite, and there can be none.
     ///
     /// A root that is zero is replaced ([`replace_zero_roots`]), and one that
     /// grows beyond the range of the scalar is dropped
@@ -182,10 +182,6 @@ impl<T: Scalar> RootFit<T> {
         grid: Grid<Real<T>>,
         policy: RootPolicy<Real<T>>,
     ) -> Result<RootFitOutcome<T>, Error> {
-        debug_assert!(
-            self.scaled_samples.iter().any(|&x| x != T::zero_impl()),
-            "the samples are scaled and not all zero"
-        );
         self.complex_samples.clear();
         self.complex_samples
             .extend(self.scaled_samples.iter().map(|&x| to_complex(x)));
@@ -544,27 +540,18 @@ fn exponential_sum<T: Scalar>(
     Ok(ExponentialSum::from_finite_parts(exponents, sum_weights))
 }
 
-/// The empty sum.
-pub(crate) fn empty_sum<T: Scalar>() -> ExponentialSum<Complex<Real<T>>> {
-    ExponentialSum::from_finite_parts(Vec::new(), Vec::new())
-}
-
-/// The residual of the empty sum, which misses every sample by the sample
-/// itself: 0 for samples that are all zero, and 1 for others.
-pub(crate) fn residual_of_the_empty_sum<T: Scalar>(samples: &[T]) -> f64 {
-    if samples.iter().all(|&x| x == T::zero_impl()) {
-        0.0
-    } else {
-        1.0
-    }
-}
-
-/// The residual of a root fit for a sum that is not empty:
-/// `largest_residual`, the largest modulus of the difference between the
-/// samples and the sum, or `None` when a difference is not finite, relative
-/// to the largest modulus of `samples`. These are the scaled samples of the
-/// fit, not all zero.
+/// The residual of a root fit: `largest_residual`, the largest modulus of the
+/// difference between the samples and the sum, or `None` when a difference is
+/// not finite, relative to the largest modulus of `samples`, the scaled samples
+/// of the fit.
+///
+/// It is 0 for a sum without a difference, also when the samples are all zero
+/// and there is no size to relate it to, and 1 for the empty sum of other
+/// samples, which misses each by the sample itself.
 fn relative_residual<T: Scalar>(largest_residual: Option<Real<T>>, samples: &[T]) -> f64 {
+    if largest_residual == Some(Real::<T>::zero()) {
+        return 0.0;
+    }
     let largest_sample = samples
         .iter()
         .fold(Real::<T>::zero(), |largest, x| Float::max(largest, x.abs()));
@@ -831,6 +818,27 @@ mod tests {
     #[test]
     fn the_residual_is_relative_to_the_largest_sample_in_all_scalars() {
         in_all_scalars!(the_residual_is_relative_to_the_largest_sample);
+    }
+
+    /// Samples that are all zero are fitted by any roots, with weights of
+    /// zero, and by none: the residual is zero, not a quotient of zeros.
+    fn samples_that_are_all_zero_are_fitted_exactly<T: TestScalar>() {
+        let given = samples::<T>(&[]);
+        for policy in policies::<T>() {
+            for roots in [&[][..], &[0.9, 0.5]] {
+                let fitted = fit(&given, roots, policy);
+
+                assert_eq!(exponents(&fitted).len(), roots.len(), "{}", T::TAG);
+                assert_eq!(weights(&fitted), vec![C64::new(0.0, 0.0); roots.len()]);
+                assert_eq!(fitted.residual, 0.0, "{}", T::TAG);
+                assert_eq!(fitted.split_roots, 0, "{}", T::TAG);
+            }
+        }
+    }
+
+    #[test]
+    fn samples_that_are_all_zero_are_fitted_exactly_in_all_scalars() {
+        in_all_scalars!(samples_that_are_all_zero_are_fitted_exactly);
     }
 
     /// The roots are taken as they were computed: a zero root becomes the
