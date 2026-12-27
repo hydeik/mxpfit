@@ -18,6 +18,7 @@ exclude = [
     "/context/",
     "/docs/adr/",
     "/docs/agents/",
+    "/tools/",
     "/.github/",
     "/.claude/",
     "/.clang-format",
