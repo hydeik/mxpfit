@@ -25,7 +25,7 @@ On prototypes (issues #115, #117 and #121), before the solver was implemented. T
 
 `Espira` next to the other solvers:
 
-- **Terms.** In double precision both variants need as many terms as `FastEsprit` or one to three more, for six of seven functions. The exception is the Dirichlet kernel with support points selected one at a time, where ESPIRA-II needs about four fewer.
+- **Terms.** In double precision both variants need as many terms as `FastEsprit` or one to three more, for six of seven functions. The exception is the Dirichlet kernel with support points selected one at a time, where ESPIRA-II needs about four fewer. (Measured with the finished solver, issue #132: with complex samples this depends on how near-ties between the frequencies `k` and `N - k` are broken. Over 15 rules for that choice the median advantage of ESPIRA-II was 4, 3, 2 and 0 terms for residuals of `1e-3`, `1e-5`, `1e-7` and `1e-9`. The recommendation of `FastEsprit` is unchanged.)
 - **Surplus roots.** The residual of ESPIRA-I mostly stays small with them (sinc: `3e-15`, `FastEsprit` `2e-13`); that of ESPIRA-II grows.
 - **Noise.** ESPIRA-II, `Esprit` and `FastEsprit` are on a par, and ESPIRA-I is a little worse.
 - **Time.** `FastEsprit` is 3 to 18 times faster than the prototype of ESPIRA-I, and ESPIRA-II takes 1.15 to 1.35 times the time of ESPIRA-I.

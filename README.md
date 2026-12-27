@@ -54,6 +54,8 @@ fn main() -> Result<(), mxpfit::Error> {
 
 For a single fit with the default window length there is the function `fast_esprit(&samples, grid, eps)`.
 
+`Espira` fits samples with the methods ESPIRA-I and ESPIRA-II ([arXiv:2106.15140](https://arxiv.org/abs/2106.15140)) and is there as a reference; `FastEsprit` stays the recommended solver. The `eps` of `Espira` does not bound the residual, and its documentation has measurements of both solvers.
+
 ### Truncating a sum
 
 A sum whose exponents have positive real parts, for example one obtained from a quadrature of an integral representation, is reduced to the number of terms its accuracy needs. The accuracy `eps` is relative to the largest Hankel singular value of the sum.
@@ -87,21 +89,22 @@ fn main() -> Result<(), mxpfit::Error> {
 
 Invalid input is reported as an `mxpfit::Error`, never by a panic, and a sum that is returned has finite exponents and weights.
 
-The crate is single-threaded. `FastEsprit`, `Esprit`, `BalancedTruncation` and `ExponentialSum` are `Send`; a solver holds the work space of its fits, so hold one solver per thread.
+The crate is single-threaded. `FastEsprit`, `Esprit`, `Espira`, `BalancedTruncation` and `ExponentialSum` are `Send`; a solver holds the work space of its fits, so hold one solver per thread.
 
 ## Examples
 
-The examples of the C++ library, ported:
+The first three are the examples of the C++ library, ported:
 
 ```text
 cargo run --release --example fast_esprit          # sinc(x), N = 2^8 ... 2^14 samples
 cargo run --release --example esprit_gaussian      # x^2 exp(-x^2 / 2)
 cargo run --release --example balanced_truncation  # random sums of 500 terms
+cargo run --release --example espira               # Espira next to FastEsprit, with and without noise
 ```
 
 ## Documentation
 
-The API documentation has the mathematics of both methods, the list of differences from the C++ version and the documented limits. It is rendered with KaTeX:
+The API documentation has the mathematics of the fits and of the truncation, the measurements of `Espira`, the list of differences from the C++ version and the documented limits. It is rendered with KaTeX:
 
 ```text
 cargo doc --no-deps --open
@@ -138,10 +141,10 @@ The crate keeps the algorithms of the C++ library and, where the accuracy depend
 
 ```text
 cargo test                  # unit tests, oracle comparisons, doctests (this file included)
-cargo bench --bench fit     # Examples 1 and 3 of the paper
+cargo bench --bench fit     # Examples 1 and 3 of the paper, and Espira next to FastEsprit
 ```
 
-The head of [`benches/fit.rs`](benches/fit.rs) tells how to run a part of the benchmarks, and the one case that does not run by default.
+The head of [`benches/fit.rs`](benches/fit.rs) tells how to run a part of the benchmarks, and the one case that does not run by default. The group `espira` is there for a later fast version of ESPIRA, which is to be compared with it.
 
 The crate is tested against the results of the C++ implementation, stored as fixtures under `tests/fixtures/` (see [`tests/fixtures/README.md`](tests/fixtures/README.md)). The fixtures are not part of the package on crates.io; the tests that need them are skipped there.
 
