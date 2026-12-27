@@ -13,23 +13,9 @@
 //! error is the same for both, as $|x_k| = 1$ gives
 //! $|x_k \\, r(x_k) - F_k| = |r(x_k) - g_k|$ and $|F_k| = |g_k|$.
 //!
-//! # The real basis
-//!
 //! For real samples $w_{N-k} = \bar w_k$, and the kernel computes in real
-//! arithmetic, in the basis whose vectors for a pair $k$, $N - k$ are the
-//! columns of
-//!
-//! $$ \frac{1}{\sqrt 2} \begin{pmatrix} 1 & i \\\\ 1 & -i \end{pmatrix} , $$
-//!
-//! and the unit vector for a DFT frequency that is its own partner. The
-//! basis is orthonormal. Every factor $\sqrt 2$ in this module comes from it:
-//!
-//! - the pair has the real coordinates $a$, $b$ with
-//!   $w_k = \bar w_{N-k} = (a + i b) / \sqrt 2$;
-//! - its share $w_k + w_{N-k}$ in the sum of the weights is $\sqrt 2 \\, a$;
-//! - a Loewner matrix $L$ becomes the real matrix $U_r^{\ast} L U_c$, for the
-//!   matrices $U_r$ and $U_c$ of the basis vectors of its rows and columns.
-//!
+//! arithmetic, in the [real basis](crate::real_basis): the coordinates of the
+//! weights are real there, and so are the Loewner matrices.
 //! For complex samples the coordinates are the weights $w_k$ themselves.
 
 use faer::MatRef;
@@ -40,7 +26,8 @@ use num_traits::{Float, One, Zero};
 use crate::dense_decomposition::{SingularVectors, SvdWorkspace};
 use crate::error::{Error, Stage};
 use crate::hankel::FftPair;
-use crate::prony::{ComplexOf, real_of, to_complex};
+use crate::prony::{ComplexOf, real_of};
+use crate::real_basis::RealBasis;
 use crate::reflector::Reflector;
 use crate::scalar::{Field, Real, Scalar};
 
@@ -65,10 +52,11 @@ pub(crate) enum LoewnerValues {
 /// The DFT of the samples and the roots of unity it belongs to.
 ///
 /// The DFT of real samples satisfies $F_{N-k} = \bar F_k$. Only the DFT
-/// frequencies $k \le N / 2$ are stored for them, and each stands for the pair
-/// $\{k, N - k\}$; 0 and $N / 2$ are their own partners.
+/// frequencies $k \le N / 2$ are stored for them, and each stands for its
+/// partner as well.
 struct Spectrum<T: Scalar> {
     n_samples: usize,
+    basis: RealBasis<T>,
     fft: T::Fft,
     /// The input and the output of the FFT, and its scratch buffer.
     signal: Vec<T>,
@@ -113,6 +101,7 @@ impl<T: Scalar> Spectrum<T> {
             .collect();
         Self {
             n_samples,
+            basis: RealBasis::new(n_samples),
             signal: vec![T::zero_impl(); n_samples],
             bins: vec![zero; len],
             fft_scratch: vec![zero; fft.scratch_len()],
@@ -183,46 +172,13 @@ impl<T: Scalar> Spectrum<T> {
         )
     }
 
-    /// The partner $N - k$ of the DFT frequency `k` for real samples; `None`
-    /// when it is its own partner, and for complex samples.
-    fn partner(&self, k: usize) -> Option<usize> {
-        (T::IS_REAL && k != 0 && 2 * k != self.n_samples).then(|| self.n_samples - k)
-    }
-
-    /// The support points in `points` that are stored, with their positions.
-    /// A partner that is not stored comes right after the one that is.
-    fn stored<'a>(&'a self, points: &'a [usize]) -> impl Iterator<Item = (usize, usize)> + 'a {
-        let len = self.len();
-        points
-            .iter()
-            .copied()
-            .enumerate()
-            .filter(move |&(_, k)| k < len)
-    }
-
-    /// $g_k$, also for a DFT frequency that is not stored.
-    fn g(&self, k: usize) -> ComplexOf<T> {
-        match self.g.get(k) {
-            Some(&g) => g,
-            None => self.g[self.n_samples - k].conj(),
+    /// The value for the DFT frequency `k` of `values`, [`dft`](Self::dft) or
+    /// [`g`](Self::g), also when it is not stored.
+    fn value(&self, values: &[ComplexOf<T>], k: usize) -> ComplexOf<T> {
+        match values.get(k) {
+            Some(&value) => value,
+            None => values[self.n_samples - k].conj(),
         }
-    }
-
-    /// The weights $w_k$ of the support points `points` from their
-    /// coordinates in the [real basis](self#the-real-basis).
-    fn weights_of_the_points(&self, points: &[usize], coordinates: &[T]) -> Vec<ComplexOf<T>> {
-        let half = real_of::<T>(std::f64::consts::FRAC_1_SQRT_2);
-        let mut weights = Vec::with_capacity(points.len());
-        for (at, k) in self.stored(points) {
-            if self.partner(k).is_some() {
-                let (a, b) = (coordinates[at].real(), coordinates[at + 1].real());
-                let weight = <ComplexOf<T> as Field>::from_re_im(half * a, half * b);
-                weights.extend([weight, weight.conj()]);
-            } else {
-                weights.push(to_complex(coordinates[at]));
-            }
-        }
-        weights
     }
 
     /// Appends the Loewner matrix with the entries
@@ -231,7 +187,7 @@ impl<T: Scalar> Spectrum<T> {
     /// for their partners as well.
     ///
     /// For real samples it is the real matrix in the
-    /// [real basis](self#the-real-basis).
+    /// [real basis](crate::real_basis).
     fn append_loewner(
         &self,
         values: LoewnerValues,
@@ -243,46 +199,11 @@ impl<T: Scalar> Spectrum<T> {
             LoewnerValues::G => &self.g,
             LoewnerValues::Dft => &self.dft,
         };
-        let entry = |l: usize, k: usize| (v[l] - v[k]) * self.inverse_difference(l, k);
-        let entry_of_partner = |l: usize, k: usize, partner: usize| {
-            (v[l] - v[k].conj()) * self.inverse_difference(l, partner)
+        let column = |k: usize| {
+            let v_k = self.value(v, k);
+            move |l: usize| (v[l] - v_k) * self.inverse_difference(l, k)
         };
-        let root = real_of::<T>(std::f64::consts::SQRT_2);
-        let real = |x: Real<T>| T::from_real(x);
-        for (_, k) in self.stored(points) {
-            match self.partner(k) {
-                None => {
-                    for &l in rows {
-                        let a = entry(l, k);
-                        if self.partner(l).is_some() {
-                            out.extend([real(root * a.real()), real(root * a.imag())]);
-                        } else {
-                            out.push(T::from_re_im(a.real(), a.imag()));
-                        }
-                    }
-                }
-                Some(partner) => {
-                    for &l in rows {
-                        let a = entry(l, k);
-                        if self.partner(l).is_some() {
-                            let b = entry_of_partner(l, k, partner);
-                            out.extend([real(a.real() + b.real()), real(a.imag() + b.imag())]);
-                        } else {
-                            out.push(real(root * a.real()));
-                        }
-                    }
-                    for &l in rows {
-                        let a = entry(l, k);
-                        if self.partner(l).is_some() {
-                            let b = entry_of_partner(l, k, partner);
-                            out.extend([real(b.imag() - a.imag()), real(a.real() - b.real())]);
-                        } else {
-                            out.push(real(-root * a.imag()));
-                        }
-                    }
-                }
-            }
-        }
+        self.basis.append_matrix(rows, points, column, out);
     }
 }
 
@@ -466,7 +387,7 @@ impl<T: Scalar> SupportPoints<T> {
 
     /// The coordinates of the weights of the last selection, one number for
     /// each support point: the $w_k$ themselves for complex samples, and those
-    /// in the [real basis](self#the-real-basis) for real samples.
+    /// in the [real basis](crate::real_basis) for real samples.
     pub(crate) fn coordinates(&self) -> &[T] {
         &self.coordinates
     }
@@ -477,6 +398,11 @@ impl<T: Scalar> SupportPoints<T> {
         self.constraint == Constraint::ZeroSum
     }
 
+    /// The [real basis](crate::real_basis) for the number of samples.
+    pub(crate) fn basis(&self) -> RealBasis<T> {
+        self.spectrum.basis
+    }
+
     /// The root of unity $x_k = e^{2 \pi i k / N}$ of the DFT frequency `k`.
     pub(crate) fn unit_root(&self, k: usize) -> ComplexOf<T> {
         self.spectrum.unit_root(k)
@@ -485,7 +411,7 @@ impl<T: Scalar> SupportPoints<T> {
     /// Appends the Loewner matrix of `values` for the support points of the
     /// last selection to `out`, column-major: a column for each support point
     /// and a row for each other DFT frequency. For real samples it is a real
-    /// matrix, in the [real basis](self#the-real-basis).
+    /// matrix, in the [real basis](crate::real_basis).
     pub(crate) fn append_loewner(&self, values: LoewnerValues, out: &mut Vec<T>) {
         self.spectrum
             .append_loewner(values, &self.others, &self.points, out);
@@ -507,7 +433,7 @@ impl<T: Scalar> SupportPoints<T> {
     fn add(&mut self, k: usize) {
         self.others.retain(|&l| l != k);
         self.points.push(k);
-        self.points.extend(self.spectrum.partner(k));
+        self.points.extend(self.spectrum.basis.partner(k));
     }
 
     /// The approximant with the best weights for the support points: those
@@ -534,7 +460,7 @@ impl<T: Scalar> SupportPoints<T> {
                 // The reflector that maps the constraint to the first
                 // coordinate: the other columns of the product with it belong
                 // to a basis of the weights allowed.
-                let reflector = sum_reflector(&self.spectrum, &self.points);
+                let reflector = sum_reflector(self.spectrum.basis, &self.points);
                 reflector.apply_on_the_right(&mut self.loewner, rows);
                 let mut coordinates = vec![T::zero_impl()];
                 coordinates.extend_from_slice(self.smallest_right_singular_vector(rows, cols - 1)?);
@@ -573,7 +499,7 @@ impl<T: Scalar> SupportPoints<T> {
     /// support points.
     fn differences(&self, coordinates: &[T]) -> Vec<Real<T>> {
         let spectrum = &self.spectrum;
-        let weights = spectrum.weights_of_the_points(&self.points, coordinates);
+        let weights = spectrum.basis.weights(&self.points, coordinates);
         let zero = <ComplexOf<T> as ComplexField>::zero_impl();
         self.others
             .iter()
@@ -581,7 +507,7 @@ impl<T: Scalar> SupportPoints<T> {
                 let (mut numerator, mut denominator) = (zero, zero);
                 for (&k, &w) in self.points.iter().zip(&weights) {
                     let term = w * spectrum.inverse_difference(l, k);
-                    numerator += term * spectrum.g(k);
+                    numerator += term * spectrum.value(&spectrum.g, k);
                     denominator += term;
                 }
                 let difference = (Field::div(numerator, denominator) - spectrum.g[l]).abs();
@@ -615,17 +541,8 @@ fn position_of_the_largest<R: Float>(values: &[R]) -> usize {
 /// The Householder reflector that maps the sum of the weights $w_k$, as a
 /// function of their coordinates, to a multiple of the first coordinate. It is
 /// computed in double precision and rounded.
-fn sum_reflector<T: Scalar>(spectrum: &Spectrum<T>, points: &[usize]) -> Reflector<T> {
-    // The coefficients of the sum in the real basis; their norm is
-    // sqrt(points.len()).
-    let mut vector = Vec::with_capacity(points.len());
-    for (_, k) in spectrum.stored(points) {
-        if spectrum.partner(k).is_some() {
-            vector.extend([std::f64::consts::SQRT_2, 0.0]);
-        } else {
-            vector.push(1.0);
-        }
-    }
+fn sum_reflector<T: Scalar>(basis: RealBasis<T>, points: &[usize]) -> Reflector<T> {
+    let mut vector = basis.sum_of_the_weights(points);
     let norm = (points.len() as f64).sqrt();
     vector[0] += norm;
     Reflector {
@@ -774,8 +691,8 @@ mod tests {
             .fold(0.0, f64::max)
     }
 
-    /// The matrix of the kernel, which is the real form for real samples, has
-    /// the singular values of the complex matrix of the definition.
+    /// The matrix of the kernel, which is in the real basis for real samples,
+    /// has the singular values of the complex matrix of the definition.
     fn the_loewner_matrix_has_the_singular_values_of_the_definition<T: TestScalar>()
     where
         ComplexOf<T>: TestScalar,
@@ -882,7 +799,8 @@ mod tests {
                 let m = kernel.points.len();
                 let w: Vec<C64> = kernel
                     .spectrum
-                    .weights_of_the_points(&kernel.points, &approximant.coordinates)
+                    .basis
+                    .weights(&kernel.points, &approximant.coordinates)
                     .iter()
                     .map(|w| w.to_c64())
                     .collect();
@@ -971,9 +889,7 @@ mod tests {
         let error = T::real_to_f64(selection.approximant_error);
         assert_eq!(selection.capped, error > eps.max(100.0 * T::EPSILON));
 
-        let weights = kernel
-            .spectrum
-            .weights_of_the_points(points, kernel.coordinates());
+        let weights = kernel.spectrum.basis.weights(points, kernel.coordinates());
         let g = all_values(&kernel.spectrum, LoewnerValues::G);
         let mut cancellation = 1.0f64;
         let differences: Vec<f64> = (0..n)
