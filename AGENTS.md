@@ -10,7 +10,7 @@ The five canonical triage roles use their default label names (`needs-triage`, `
 
 ### Implementing an issue
 
-However the work was started, finish with the `code-review` skill and commit the fixes before handing the branch over.
+However the work was started, finish with the `mattpocock-skills:code-review` skill and commit the fixes before handing the branch over.
 
 ### Domain docs
 
