@@ -36,10 +36,10 @@ pub enum EspiraVariant {
 
 /// What the last fit of an [`Espira`] did; see [`Espira::last_fit`].
 ///
-/// The empty sum that a fit returns without a selection, for samples that are
-/// all zero and with `eps >= 1`, has no support point and is not capped. Its
-/// approximant error and its residual are equal: 0 for samples that are all
-/// zero, and 1 for others.
+/// For samples that are all zero and with `eps >= 1`, a fit selects no support
+/// point, is not capped and returns the empty sum. Its approximant error and
+/// its residual are then equal: 0 for samples that are all zero, and 1 for
+/// others.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct EspiraFitInfo {
