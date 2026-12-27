@@ -48,7 +48,8 @@
 //! rational function and takes the Prony roots from it. It is there as a
 //! reference for these methods; [`FastEsprit`] stays the recommended solver.
 //! Its $\varepsilon$ bounds the error of the rational approximation and not
-//! that of the fit.
+//! that of the fit. Its documentation compares it with [`FastEsprit`] by
+//! measurements.
 //!
 //! ```
 //! use mxpfit::{FastEsprit, Grid};

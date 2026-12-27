@@ -1,5 +1,5 @@
-//! Benchmarks of the fast ESPRIT fit and of the balanced truncation on the
-//! two cases the port is measured on against the C++ version:
+//! Benchmarks of the fits and of the balanced truncation. Two cases are those
+//! the port is measured on against the C++ version:
 //!
 //! - **Example 1** of the paper (Ikeno 2018): the fit of
 //!   $\operatorname{sinc}(x)$ sampled with the spacing $1/16$, for
@@ -12,6 +12,13 @@
 //!   500 terms, with a real and with a complex scalar, in double and in
 //!   single precision.
 //!
+//! The third, **`espira`**, has no counterpart in C++: the fit of the samples
+//! of Example 1 by both variants of [`Espira`], and by [`FastEsprit`] with the
+//! window length $N / 2$, for $N = 2^8, 2^{10}, 2^{12}$, with at most 30 terms,
+//! in `f64` and in `Complex<f64>`. Its purpose is to be the reference for a
+//! later fast version of ESPIRA, which is to be compared with it. The solvers
+//! are created outside the measurement.
+//!
 //! The accuracy is $10^{-12}$ in double and $10^{-4}$ in single precision,
 //! that of the oracle fixtures of the same cases.
 //!
@@ -20,6 +27,7 @@
 //! ```text
 //! cargo bench --bench fit -- example1
 //! cargo bench --bench fit -- example3
+//! cargo bench --bench fit -- espira
 //! cargo bench --bench fit -- /f32
 //! ```
 //!
@@ -53,7 +61,10 @@ use criterion::measurement::WallTime;
 use criterion::{
     BenchmarkGroup, BenchmarkId, Criterion, SamplingMode, criterion_group, criterion_main,
 };
-use mxpfit::{BalancedTruncation, Complex, ExponentialSum, FastEsprit, Grid, Real, Scalar};
+use mxpfit::{
+    BalancedTruncation, Complex, Espira, EspiraVariant, ExponentialSum, FastEsprit, Grid, Real,
+    Scalar,
+};
 
 /// Environment variable that asks for Example 3 in `c32`.
 const BENCH_C32: &str = "MXPFIT_BENCH_C32";
@@ -114,6 +125,46 @@ fn example1(c: &mut Criterion) {
         example1_case::<f64>(&mut group, id, n, ACCURACY_F64, |x| x);
         let id = BenchmarkId::new("f32", n);
         example1_case::<f32>(&mut group, id, n, ACCURACY_F32, |x| x as f32);
+    }
+    group.finish();
+}
+
+/// The cases of the group `espira` with `n` samples in the scalar `T` of the
+/// name `scalar`, which `to_scalar` makes of a number in double precision.
+fn espira_cases<T: Scalar<Real = f64>>(
+    group: &mut BenchmarkGroup<'_, WallTime>,
+    scalar: &str,
+    n: usize,
+    to_scalar: fn(f64) -> T,
+) {
+    let grid = Grid {
+        x0: 0.0,
+        delta: SPACING,
+    };
+    let max_terms = 30;
+    let samples: Vec<T> = (0..n)
+        .map(|k| to_scalar(sinc(k as f64 * SPACING)))
+        .collect();
+    for (name, variant) in [("I", EspiraVariant::I), ("II", EspiraVariant::II)] {
+        let mut solver = Espira::<T>::new(n, max_terms, variant).unwrap();
+        let id = BenchmarkId::new(format!("{name}/{scalar}"), n);
+        group.bench_function(id, |b| {
+            b.iter(|| solver.fit(black_box(&samples), grid, ACCURACY_F64).unwrap())
+        });
+    }
+    let mut solver = FastEsprit::<T>::new(n, n / 2, max_terms).unwrap();
+    let id = BenchmarkId::new(format!("fast_esprit/{scalar}"), n);
+    group.bench_function(id, |b| {
+        b.iter(|| solver.fit(black_box(&samples), grid, ACCURACY_F64).unwrap())
+    });
+}
+
+fn espira(c: &mut Criterion) {
+    let mut group = c.benchmark_group("espira");
+    for log2_n in [8, 10, 12] {
+        let n = 1usize << log2_n;
+        espira_cases::<f64>(&mut group, "f64", n, |x| x);
+        espira_cases::<Complex<f64>>(&mut group, "c64", n, |x| Complex::new(x, 0.0));
     }
     group.finish();
 }
@@ -253,5 +304,5 @@ fn example3(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, example1, example3);
+criterion_group!(benches, example1, example3, espira);
 criterion_main!(benches);

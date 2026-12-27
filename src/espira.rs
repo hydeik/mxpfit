@@ -23,7 +23,7 @@ use crate::weights_solve::WeightsWorkspace;
 ///
 /// Both variants select the same support points, and solve for the weights of
 /// the sum in the same way. There is no default, as neither is recommended
-/// over the other.
+/// over the other; [`Espira`] has measurements of both.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum EspiraVariant {
     /// ESPIRA-I: the roots are the poles of the approximant.
@@ -119,6 +119,112 @@ pub struct EspiraFitInfo {
 /// faster version of the method. A fit by `Espira` costs $O(N M^3)$
 /// operations for $M$ terms: a new singular value decomposition for every
 /// support point.
+///
+/// # Measurements
+///
+/// The tables are the output of `cargo run --release --example espira`, measured
+/// on arm64 (Apple M4 Pro, macOS 27.3, Rust 1.101, the release profile, one
+/// thread), in double precision. [`FastEsprit`](crate::FastEsprit) has the window
+/// length $N / 2$. The times are those of [`fit`](Self::fit) alone and depend on
+/// the machine; the errors can differ in their last digits on other platforms.
+///
+/// Samples without noise, `eps = 1e-10`:
+///
+/// | $f(x)$ | $N$ | solver | terms | residual | approximant error | time (ms) |
+/// |---|---|---|---|---|---|---|
+/// | $1 / (1 + x)$ | 120 | `FastEsprit` | 5 | 1.8e-10 | - | 0.013 |
+/// | $1 / (1 + x)$ | 120 | ESPIRA-I | 5 | 5.6e-10 | 3.8e-11 | 0.034 |
+/// | $1 / (1 + x)$ | 120 | ESPIRA-II | 5 | 4.7e-10 | 3.8e-11 | 0.047 |
+/// | $J_0(100 \pi x)$ | 1030 | `FastEsprit` | 25 | 7.9e-11 | - | 0.542 |
+/// | $J_0(100 \pi x)$ | 1030 | ESPIRA-I | 27 | 2.3e-10 | 2.6e-11 | 4.601 |
+/// | $J_0(100 \pi x)$ | 1030 | ESPIRA-II | 27 | 4.5e-11 | 2.6e-11 | 5.512 |
+/// | $\sin(x) / x$ | 1024 | `FastEsprit` | 19 | 1.1e-10 | - | 0.276 |
+/// | $\sin(x) / x$ | 1024 | ESPIRA-I | 19 | 4.1e-11 | 3.3e-11 | 2.104 |
+/// | $\sin(x) / x$ | 1024 | ESPIRA-II | 19 | 6.6e-11 | 3.3e-11 | 2.627 |
+/// | $x^2 e^{-x^2/2}$ | 256 | `FastEsprit` | 13 | 4.7e-10 | - | 0.050 |
+/// | $x^2 e^{-x^2/2}$ | 256 | ESPIRA-I | 13 | 5.5e-11 | 4.5e-11 | 0.310 |
+/// | $x^2 e^{-x^2/2}$ | 256 | ESPIRA-II | 13 | 5.6e-11 | 4.5e-11 | 0.387 |
+/// | $H_0^{(1)}(1 + x)$ | 1024 | `FastEsprit` | 14 | 2.2e-10 | - | 0.369 |
+/// | $H_0^{(1)}(1 + x)$ | 1024 | ESPIRA-I | 13 | 8.7e-10 | 5.9e-11 | 1.768 |
+/// | $H_0^{(1)}(1 + x)$ | 1024 | ESPIRA-II | 13 | 1.0e-9 | 5.9e-11 | 2.529 |
+/// | $e^{-(x - 4)^2/2 + 1.3 i x}$ | 256 | `FastEsprit` | 18 | 1.4e-10 | - | 0.144 |
+/// | $e^{-(x - 4)^2/2 + 1.3 i x}$ | 256 | ESPIRA-I | 18 | 1.9e-10 | 1.4e-11 | 1.016 |
+/// | $e^{-(x - 4)^2/2 + 1.3 i x}$ | 256 | ESPIRA-II | 18 | 7.9e-11 | 1.4e-11 | 1.326 |
+/// | $\sin(101 \pi x) / (101 \sin(\pi x))$ | 2000 | `FastEsprit` | 41 | 1.9e-9 | - | 1.650 |
+/// | $\sin(101 \pi x) / (101 \sin(\pi x))$ | 2000 | ESPIRA-I | 50 | 9.3e-11 | 8.2e-12 | 36.998 |
+/// | $\sin(101 \pi x) / (101 \sin(\pi x))$ | 2000 | ESPIRA-II | 50 | 5.9e-12 | 8.2e-12 | 42.882 |
+///
+/// The smallest `max_terms` with a residual of at most `r`, `eps = 1e-17`:
+///
+/// | $f(x)$ | `r` | `FastEsprit` | ESPIRA-I | ESPIRA-II |
+/// |---|---|---|---|---|
+/// | $1 / (1 + x)$ | 1e-4 | 3 | 3 | 3 |
+/// | $1 / (1 + x)$ | 1e-8 | 5 | 5 | 5 |
+/// | $1 / (1 + x)$ | 1e-12 | 7 | 7 | 7 |
+/// | $J_0(100 \pi x)$ | 1e-4 | 12 | 14 | 14 |
+/// | $J_0(100 \pi x)$ | 1e-8 | 21 | 23 | 23 |
+/// | $J_0(100 \pi x)$ | 1e-12 | 29 | 29 | 30 |
+/// | $\sin(x) / x$ | 1e-4 | 9 | 11 | 11 |
+/// | $\sin(x) / x$ | 1e-8 | 15 | 17 | 16 |
+/// | $\sin(x) / x$ | 1e-12 | 21 | 21 | - |
+/// | $x^2 e^{-x^2/2}$ | 1e-4 | 7 | 7 | 7 |
+/// | $x^2 e^{-x^2/2}$ | 1e-8 | 11 | 12 | 11 |
+/// | $x^2 e^{-x^2/2}$ | 1e-12 | 15 | - | 15 |
+/// | $H_0^{(1)}(1 + x)$ | 1e-4 | 6 | 7 | 6 |
+/// | $H_0^{(1)}(1 + x)$ | 1e-8 | 12 | 12 | 12 |
+/// | $H_0^{(1)}(1 + x)$ | 1e-12 | 17 | 18 | - |
+/// | $e^{-(x - 4)^2/2 + 1.3 i x}$ | 1e-4 | 10 | 11 | 11 |
+/// | $e^{-(x - 4)^2/2 + 1.3 i x}$ | 1e-8 | 15 | 16 | 16 |
+/// | $e^{-(x - 4)^2/2 + 1.3 i x}$ | 1e-12 | - | 22 | - |
+/// | $\sin(101 \pi x) / (101 \sin(\pi x))$ | 1e-4 | 39 | 39 | 40 |
+/// | $\sin(101 \pi x) / (101 \sin(\pi x))$ | 1e-8 | 45 | 46 | 47 |
+/// | $\sin(101 \pi x) / (101 \sin(\pi x))$ | 1e-12 | - | 52 | - |
+///
+/// Real samples with normal noise of the standard deviation 1e-3, relative to the largest sample, $N = 1024$, `max_terms = 40`, medians of 20 draws:
+///
+/// | Prony roots | `eps` | solver | terms | residual | approximant error | error without noise | error of the roots | time (ms) |
+/// |---|---|---|---|---|---|---|---|---|
+/// | four pairs | 1e-2 | `FastEsprit` | 9 | 3.2e-3 | - | 8.0e-4 | 4.2e-6 | 0.126 |
+/// | four pairs | 1e-2 | ESPIRA-I | 8 | 3.2e-3 | 1.7e-3 | 6.3e-4 | 6.7e-6 | 0.436 |
+/// | four pairs | 1e-2 | ESPIRA-II | 8 | 3.2e-3 | 1.7e-3 | 5.2e-4 | 5.1e-6 | 0.583 |
+/// | four pairs | 1e-5 | `FastEsprit` | 31 | 3.3e-3 | - | 1.9e-3 | 4.2e-6 | 1.255 |
+/// | four pairs | 1e-5 | ESPIRA-I | 40 | 3.3e-3 | 1.6e-3 | 1.6e-3 | 7.1e-6 | 11.102 |
+/// | four pairs | 1e-5 | ESPIRA-II | 40.5 | 3.2e-3 | 1.6e-3 | 1.3e-3 | 5.0e-6 | 13.035 |
+/// | one real, two pairs | 1e-2 | `FastEsprit` | 6 | 3.2e-3 | - | 7.7e-4 | 6.4e-5 | 0.079 |
+/// | one real, two pairs | 1e-2 | ESPIRA-I | 5 | 9.1e-3 | 2.6e-3 | 9.0e-3 | 2.5e-3 | 0.211 |
+/// | one real, two pairs | 1e-2 | ESPIRA-II | 5 | 6.9e-3 | 2.6e-3 | 6.3e-3 | 1.9e-3 | 0.275 |
+/// | one real, two pairs | 1e-5 | `FastEsprit` | 31 | 3.2e-3 | - | 1.8e-3 | 7.0e-5 | 1.305 |
+/// | one real, two pairs | 1e-5 | ESPIRA-I | 40 | 3.5e-3 | 1.9e-3 | 2.2e-3 | 6.2e-4 | 11.240 |
+/// | one real, two pairs | 1e-5 | ESPIRA-II | 40 | 3.2e-3 | 1.9e-3 | 1.3e-3 | 1.8e-4 | 13.245 |
+///
+/// In the second table `eps` is below the rounding errors, and `Espira` raises it
+/// to 100 times the machine epsilon; "-" stands for a residual that no `max_terms`
+/// reached, up to 12, 48, 48, 32, 32, 32 and 60 for the seven functions. In the
+/// third, "error without noise" is the largest error of the sum on the grid against
+/// the samples before the noise was added, relative to the largest of them, and
+/// "error of the roots" the largest distance of a Prony root of the signal to the
+/// nearest one of the fit. A median can lie halfway between two numbers of terms.
+///
+/// What they say about the choice of a solver:
+///
+/// - **Terms.** For the residuals `1e-4` and `1e-8` both variants need as many
+///   terms as `FastEsprit`, or one or two more.
+/// - **Small residuals.** With `eps` below the rounding errors ESPIRA-I reaches
+///   `1e-12` for six of the seven functions, `FastEsprit` for five and ESPIRA-II
+///   for three.
+/// - **Noise.** For four conjugate pairs of roots all three are on a par: the errors
+///   of the roots differ by less than a factor of two. With one real root and two
+///   pairs the variants are worse than `FastEsprit`: at `eps = 1e-2` the errors of
+///   the roots are 30 to 40 times larger, and the residual is two to three times
+///   larger. Most of this is the price of the support points in pairs described
+///   [below](#the-terms-of-a-fit). An `eps` below the noise costs more than 20
+///   surplus terms, in `Espira` and in `FastEsprit` alike.
+/// - **Time.** ESPIRA-I takes 2.6 to 22 times as long as `FastEsprit`, the more the
+///   more terms there are, and ESPIRA-II 1.2 to 1.4 times as long as ESPIRA-I.
+///
+/// So `FastEsprit` is the solver to use. Between the variants there is no clear
+/// choice: ESPIRA-I is faster and reaches smaller residuals without noise, and
+/// ESPIRA-II has the smaller errors in the third table.
 ///
 /// # The accuracy `eps`
 ///
