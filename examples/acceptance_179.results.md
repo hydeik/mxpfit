@@ -2,7 +2,7 @@
 
 The conditions are those under "Acceptance" of issue #164. Measurement only, not to be merged.
 
-- **Code**: `feat/179-fast-variants` at 3cace6b. This branch adds only the harness, its judge, the workflow and this file; `src/` is unchanged.
+- **Code**: `feat/179-fast-variants` at 3cace6b. This branch adds only the harness, its judge, the workflow and this file. After the measurement on arm64 the branch was merged with 6d65c5e, whose fits are identical to those of 3cace6b in every bit compared by `tools/compare` and equally fast (median ratio of the times 0.997); the measurement on x86-64 is of 6d65c5e.
 - **Machine**: Apple M4 Pro (14 cores), macOS 27.3.1, on AC power. rustc 1.101.0 (4fe83d837 2026-12-22), profile `release`.
 
 ```text

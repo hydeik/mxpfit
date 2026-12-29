@@ -43,9 +43,9 @@ jobs:
       - run: |
           mkdir out
           { git log --oneline -1; rustc -vV; lscpu | grep -E 'Model name|^CPU\(s\)|Flags' | cut -c 1-2000; } | tee out/machine-${{ matrix.what }}-${{ matrix.type }}.txt
-      - name: The library is that of 3cace6b
+      - name: The library is that of 6d65c5e
         run: |
-          git fetch --depth=1 origin 3cace6b40accf9253a91f45d873b29f4330403cf
+          git fetch --depth=1 origin 6d65c5e1ea0bf273947e17f3af1c36eac4b12394
           git diff --exit-code FETCH_HEAD -- src Cargo.toml Cargo.lock .cargo
       - run: cargo build --release --locked --example acceptance_179
       - name: Measure
