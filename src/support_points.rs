@@ -265,9 +265,10 @@ pub(crate) struct SupportPoints<T: Scalar> {
     /// for $l = k$ is zero. They do not depend on the weights, and are kept
     /// from step to step.
     cauchy: Vec<ComplexOf<T>>,
-    /// The denominators of an approximant at the DFT frequencies stored, then
-    /// the numerators.
-    fractions: Vec<ComplexOf<T>>,
+    /// The denominators of an approximant, one for every DFT frequency stored.
+    denominators: Vec<ComplexOf<T>>,
+    /// The numerators of an approximant, one for every DFT frequency stored.
+    numerators: Vec<ComplexOf<T>>,
 }
 
 impl<T: Scalar> SupportPoints<T> {
@@ -333,7 +334,8 @@ impl<T: Scalar> SupportPoints<T> {
             loewner: Vec::new(),
             svd: SvdWorkspace::new(),
             cauchy: Vec::new(),
-            fractions: Vec::new(),
+            denominators: Vec::new(),
+            numerators: Vec::new(),
         }
     }
 
@@ -562,12 +564,12 @@ impl<T: Scalar> SupportPoints<T> {
         let weights = spectrum.basis.weights(&self.points, coordinates);
         let rows = spectrum.len();
         let zero = <ComplexOf<T> as ComplexField>::zero_impl();
-        refill(&mut self.fractions, 2 * rows, zero);
-        let (denominators, numerators) = self.fractions.split_at_mut(rows);
+        refill(&mut self.denominators, rows, zero);
+        refill(&mut self.numerators, rows, zero);
         let columns = self.cauchy.chunks_exact(rows);
         for ((&k, &w), column) in self.points.iter().zip(&weights).zip(columns) {
             let g_k = spectrum.value(&spectrum.g, k);
-            let fractions = denominators.iter_mut().zip(numerators.iter_mut());
+            let fractions = self.denominators.iter_mut().zip(&mut self.numerators);
             for ((denominator, numerator), &x) in fractions.zip(column) {
                 let term = w * x;
                 *numerator += term * g_k;
@@ -577,7 +579,7 @@ impl<T: Scalar> SupportPoints<T> {
         self.others
             .iter()
             .map(|&l| {
-                let value = Field::div(numerators[l], denominators[l]);
+                let value = Field::div(self.numerators[l], self.denominators[l]);
                 let difference = (value - spectrum.g[l]).abs();
                 if Float::is_finite(difference) {
                     difference
@@ -1267,9 +1269,20 @@ mod tests {
         an_exact_sum_with_the_fewest_samples_reaches_eps::<C64>();
     }
 
-    /// The estimate against the bytes held in the first selection, for noise,
-    /// which needs every support point there is room for: not below them, and
-    /// not far above.
+    /// `n` samples of noise, for which a selection needs every support point
+    /// there is room for.
+    fn noise<T: TestScalar>(random: &mut Random, n: usize) -> Vec<T> {
+        (0..n).map(|_| random.scalar()).collect()
+    }
+
+    /// Selects the support points of samples of `noise`.
+    fn select_for_noise<T: TestScalar>(kernel: &mut SupportPoints<T>, samples: &[T]) {
+        let selection = kernel.select(samples, T::real_from_f64(1e-4)).unwrap();
+        assert!(selection.capped);
+    }
+
+    /// The estimate against the bytes held in the first selection, for noise:
+    /// not below them, and not far above.
     fn the_storage_is_close_to_what_a_selection_allocates<T: TestScalar>() {
         let mut random = Random(178);
         for (n, max_terms) in [
@@ -1283,12 +1296,8 @@ mod tests {
             (4096, 30),
             (10_007, 5),
         ] {
-            let samples: Vec<T> = (0..n).map(|_| random.scalar()).collect();
-            let run = || {
-                let mut kernel = SupportPoints::<T>::new(n, max_terms);
-                let selection = kernel.select(&samples, T::real_from_f64(1e-4)).unwrap();
-                assert!(selection.capped);
-            };
+            let samples: Vec<T> = noise(&mut random, n);
+            let run = || select_for_noise(&mut SupportPoints::new(n, max_terms), &samples);
             // The library of the matrix products keeps a buffer of the size of
             // the cache for each thread, from the first large product on.
             run();
@@ -1318,16 +1327,11 @@ mod tests {
     /// small against a Cauchy column.
     fn a_repeated_selection_keeps_its_buffers<T: TestScalar>() {
         let n = 100_000;
-        let mut random = Random(1781);
-        let samples: Vec<T> = (0..n).map(|_| random.scalar()).collect();
-        let mut kernel = SupportPoints::<T>::new(n, 3);
-        let mut run = || {
-            let selection = kernel.select(&samples, T::real_from_f64(1e-4)).unwrap();
-            assert!(selection.capped);
-        };
-        run();
+        let samples: Vec<T> = noise(&mut Random(1781), n);
+        let mut kernel = SupportPoints::new(n, 3);
+        select_for_noise(&mut kernel, &samples);
 
-        let peak = allocations::peak_bytes(run);
+        let peak = allocations::peak_bytes(|| select_for_noise(&mut kernel, &samples));
 
         let frequencies = kernel.spectrum.len();
         let differences = 3 * frequencies * size_of::<Real<T>>();
