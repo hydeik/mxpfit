@@ -13,11 +13,9 @@
 //!   single precision.
 //!
 //! The third, **`espira`**, has no counterpart in C++: the fit of the samples
-//! of Example 1 by the plain variants `I` and `II` of [`Espira`], and by
-//! [`FastEsprit`] with the window length $N / 2$, for
-//! $N = 2^8, 2^{10}, 2^{12}$, with at most 30 terms, in `f64` and in
-//! `Complex<f64>`. The variants `FastI` and `FastII`, for which the plain ones
-//! are the reference, are not measured. The solvers are created outside the
+//! of Example 1 by the four variants of [`Espira`], and by [`FastEsprit`] with
+//! the window length $N / 2$, for $N = 2^8, 2^{10}, 2^{12}$, with at most 30
+//! terms, in `f64` and in `Complex<f64>`. The solvers are created outside the
 //! measurement.
 //!
 //! The accuracy is $10^{-12}$ in double and $10^{-4}$ in single precision,
@@ -150,7 +148,12 @@ fn espira_cases<T: Scalar<Real = f64>>(
         let id = BenchmarkId::new(format!("{method}/{scalar}"), n);
         group.bench_function(id, |b| b.iter(|| fit(black_box(&samples))));
     };
-    for (method, variant) in [("I", EspiraVariant::I), ("II", EspiraVariant::II)] {
+    for (method, variant) in [
+        ("I", EspiraVariant::I),
+        ("FastI", EspiraVariant::FastI),
+        ("II", EspiraVariant::II),
+        ("FastII", EspiraVariant::FastII),
+    ] {
         let mut solver = Espira::<T>::new(n, max_terms, variant).unwrap();
         bench(method, &mut |samples| {
             solver.fit(samples, grid, ACCURACY_F64).unwrap()
