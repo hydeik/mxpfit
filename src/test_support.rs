@@ -89,13 +89,14 @@ macro_rules! impl_test_scalar {
 impl_test_scalar!(f32, "f32", "c32");
 impl_test_scalar!(f64, "f64", "c64");
 
-/// Calls the generic function `$test` in each of the four scalars.
+/// Calls the generic function `$test` in each of the four scalars, with the
+/// arguments that follow it.
 macro_rules! in_all_scalars {
-    ($test:ident) => {
-        $test::<f32>();
-        $test::<num_complex::Complex<f32>>();
-        $test::<f64>();
-        $test::<num_complex::Complex<f64>>();
+    ($test:ident $(, $argument:expr)*) => {
+        $test::<f32>($($argument),*);
+        $test::<num_complex::Complex<f32>>($($argument),*);
+        $test::<f64>($($argument),*);
+        $test::<num_complex::Complex<f64>>($($argument),*);
     };
 }
 pub(crate) use in_all_scalars;

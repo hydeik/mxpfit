@@ -52,7 +52,7 @@ use faer::matrix_free::BiLinOp;
 use faer::{Accum, ColMut, ColRef, MatRef, Par};
 use num_traits::{Float, One, Zero};
 
-use crate::pairwise::squared_norm;
+use crate::pairwise::norm;
 use crate::scalar::{Real, Scalar};
 use crate::vector_state::zero_upper;
 
@@ -312,11 +312,6 @@ fn subtract_scaled<T: Scalar>(v: &mut [T], a: Real<T>, w: &[T]) {
     for (x, &y) in v.iter_mut().zip(w) {
         *x -= y.mul_real(a);
     }
-}
-
-/// The Euclidean norm of `v`.
-fn norm<T: Scalar>(v: &[T]) -> Real<T> {
-    Float::sqrt(squared_norm(v))
 }
 
 /// Scales `v`, which has the norm `norm`, to norm one, unless it is zero.

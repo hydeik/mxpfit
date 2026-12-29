@@ -2,15 +2,16 @@
 
 ESPIRA (Derevianko, Plonka, Petz, "From ESPRIT to ESPIRA", arXiv:2106.15140) takes the DFT of the samples, selects support points greedily with the AAA algorithm, and gets the Prony roots from the poles of the approximant (ESPIRA-I) or from a pencil of Loewner matrices (ESPIRA-II). It was measured next to `Esprit` and `FastEsprit` in the hope of a better accuracy, fewer terms, or better parameters from noisy samples. The measurements do not support it as a better solver than `FastEsprit`.
 
-mxpfit makes both variants public all the same, as the plain method that a later Fast ESPIRA is compared with, as `Esprit` is for `FastEsprit`. `FastEsprit` stays the recommended solver, and the documentation says so. Accuracy and speed are measured and documented, but are no acceptance criterion.
+mxpfit makes both variants public all the same, as the plain method that the faster variants `FastI` and `FastII` (ADR 0013) are compared with, as `Esprit` is for `FastEsprit`. `FastEsprit` stays the recommended solver, and the documentation says so. Accuracy and speed are measured and documented, but are no acceptance criterion.
 
-**One type, `Espira`, with the variant named by the caller**, `Espira::new(n_samples, max_terms, variant)` with `EspiraVariant::I` or `EspiraVariant::II`:
+**One type, `Espira`, with the variant named by the caller**, `Espira::new(n_samples, max_terms, variant)` with `EspiraVariant::I`, `II`, `FastI` or `FastII`:
 
-- The variants share the DFT, the greedy selection, the Loewner matrix and the signature of a fit, and differ in how they obtain the Prony roots. The variant is an argument of the constructor and not of `fit`, since the buffers can depend on it.
-- There is no default, and `EspiraVariant` has no `Default`. The measurements favor neither variant throughout, and a default would read as a recommendation.
-- The name `FastEspira` is left free. The fast version will be a type of its own and not a third variant.
+- The variants share the DFT, the choice of the next support point and the stopping rule of the greedy selection, the Loewner matrix and the signature of a fit. They differ in how the selection computes the weights of the approximant and in how they obtain the Prony roots. The variant is an argument of the constructor and not of `fit`, since the buffers can depend on it.
+- There is no default, and `EspiraVariant` has no `Default`. The measurements favor neither `I` nor `II` throughout, and a default would read as a recommendation.
+- The four variants combine two choices: how the support points are selected, by a singular value decomposition in every step (`I`, `II`) or by an updated QR factorization (`FastI`, `FastII`, ADR 0013), and how the Prony roots follow from them. `I` and `II` are the plain reference, `FastI` and `FastII` those to use when ESPIRA is wanted. (First decided otherwise: the fast version was to be a type `FastEspira`. Revised in issue #171, as the DFT, the meaning of `eps`, the roots, the weights and `EspiraFitInfo` are shared, and a type of its own would repeat the interface, its documentation and its tests.)
+- `EspiraVariant` is `#[non_exhaustive]`.
 
-**`eps` means the same in both variants: a bound on the approximant error.** The greedy selection stops when the approximant error is at most `eps`. One type for both variants rests on this: otherwise the value of an argument would change the meaning of `eps`.
+**`eps` means the same in all variants: a bound on the approximant error.** The greedy selection stops when the approximant error is at most `eps`. One type for all variants rests on this: otherwise the value of an argument would change the meaning of `eps`.
 
 - `eps` is relative to the size of the samples, as in `FastEsprit`, and `eps >= 1` gives the empty sum.
 - It does not bound the residual of the fit, and the documentation says so.
@@ -66,7 +67,9 @@ Terms / residual of ESPIRA-II by the bound on its rank, three of the cases that 
 - **`u^(3/4)` as the lower bound of `eps`**, as in the restart of `FastEsprit`. Rejected: it costs ESPIRA-I two orders in the residual or more in double precision (second table).
 - **An error for an `eps` below the rounding errors.** Rejected: neither `FastEsprit` nor `Esprit` returns one.
 - **Bound the rank of ESPIRA-II by the number of poles of the approximant.** For real samples that number can be `m - 2` (ADR 0012). Rejected: it saves at most one term and costs one to two orders in the residual.
-- **A test for stagnation in noise.** Rejected: it is an open question in the literature, and would complicate the reference for Fast ESPIRA.
+- **A test for stagnation in noise.** Rejected: it is an open question in the literature, and would complicate the reference for the fast variants.
+- **The faster selection in place of that of `I` and `II`.** Rejected: it removes the plain reference from the public interface.
+- **The method of the selection as an argument of its own.** Rejected: it puts a numerical detail into the interface.
 
 ## Consequences
 

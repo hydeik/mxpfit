@@ -7,11 +7,14 @@
 //! and the Prony roots of a fit left the unit disk (issue #79). The error of
 //! a pairwise sum grows with $\log n$.
 //!
-//! The norms of the Lanczos vectors, that of the starting vector and the
-//! inner products of the spectral matrix are taken here. No other sum of a
-//! fit was found to matter.
+//! The norms of the Lanczos vectors, that of the starting vector, the inner
+//! products of the spectral matrix and the norms of the columns of the
+//! [updated QR factorization](crate::updated_qr) are taken here. No other sum
+//! of a fit was found to matter.
 
 use std::ops::AddAssign;
+
+use num_traits::Float;
 
 use crate::scalar::{Field, Real, Scalar};
 
@@ -35,6 +38,11 @@ pub(crate) fn inner_product<T: Scalar>(x: &[T], y: &[T]) -> T {
 /// The squared Euclidean norm of `x` by pairwise summation.
 pub(crate) fn squared_norm<T: Scalar>(x: &[T]) -> Real<T> {
     pairwise_sum(x, x, |x, _| x.abs2())
+}
+
+/// The Euclidean norm of `x` by pairwise summation.
+pub(crate) fn norm<T: Scalar>(x: &[T]) -> Real<T> {
+    Float::sqrt(squared_norm(x))
 }
 
 /// The sum of `term(x[i], y[i])` over the entries of two vectors of equal

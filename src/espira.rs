@@ -1,5 +1,6 @@
 //! The ESPIRA methods: a fit of samples on a uniform grid by an exponential
-//! sum, through a rational approximation of their DFT (ADRs 0011 and 0012).
+//! sum, through a rational approximation of their DFT (ADRs 0011, 0012 and
+//! 0013).
 
 use std::fmt;
 
@@ -14,25 +15,73 @@ use crate::prony::{Grid, check_finite, check_parameters};
 use crate::root_fit::{self, RootFit, RootPolicy};
 use crate::scalar::{Real, Scalar};
 use crate::storage::Storage;
-use crate::support_points::SupportPoints;
+use crate::support_points::{SelectionMethod, SupportPoints};
 
-/// How an [`Espira`] obtains the Prony roots from the support points.
+/// How an [`Espira`] selects the support points, and how it obtains the Prony
+/// roots from them.
 ///
-/// Both variants select the same support points, and solve for the weights of
-/// the sum in the same way. There is no default, as neither is recommended
-/// over the other; [`Espira`] has measurements of both.
+/// Use [`FastI`](Self::FastI) or [`FastII`](Self::FastII). [`I`](Self::I) and
+/// [`II`](Self::II) are the plain methods, there as a reference: they solve the
+/// same minimization problems with a new singular value decomposition of the
+/// whole Loewner matrix for every support point, where the fast variants update
+/// a QR factorization. For $N$ samples and $M$ terms the selection costs
+/// $O(N M^3)$ operations in the plain variants and $O(N M^2 + M^4)$ in the
+/// fast ones.
+///
+/// `I` and `II` select the same support points, and so do `FastI` and
+/// `FastII`. Those of a fast variant can differ from those of the plain one
+/// because of rounding errors, and the sum with them.
+///
+/// All variants solve for the weights of the sum in the same way. There is no
+/// default, as neither ESPIRA-I nor ESPIRA-II is recommended over the other;
+/// [`Espira`] has measurements of both.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum EspiraVariant {
-    /// ESPIRA-I: the roots are the poles of the approximant.
+    /// ESPIRA-I, plain: the roots are the poles of the approximant.
     I,
-    /// ESPIRA-II: the roots are the eigenvalues of a matrix pencil, formed by
-    /// the Loewner matrices of the DFT for the support points.
+    /// ESPIRA-II, plain: the roots are the eigenvalues of a matrix pencil,
+    /// formed by the Loewner matrices of the DFT for the support points.
     ///
     /// The rank of the pencil is cut at the rounding errors, one below the
     /// number of support points, and at the maximum number of terms. It takes
     /// a singular value decomposition of both Loewner matrices beyond the work
-    /// of the other variant.
+    /// of ESPIRA-I.
     II,
+    /// The fast variant of ESPIRA-I: the roots are the poles of the
+    /// approximant, as with [`I`](Self::I).
+    FastI,
+    /// The fast variant of ESPIRA-II: the roots are the eigenvalues of the
+    /// matrix pencil, as with [`II`](Self::II).
+    FastII,
+}
+
+impl EspiraVariant {
+    /// How the support points are selected.
+    fn selection_method(self) -> SelectionMethod {
+        match self {
+            Self::I | Self::II => SelectionMethod::Plain,
+            Self::FastI | Self::FastII => SelectionMethod::Fast,
+        }
+    }
+
+    /// How the Prony roots are obtained from the support points.
+    fn root_method(self) -> RootMethod {
+        match self {
+            Self::I | Self::FastI => RootMethod::Poles,
+            Self::II | Self::FastII => RootMethod::LoewnerPencil,
+        }
+    }
+}
+
+/// How the Prony roots are obtained from the support points; see
+/// [`EspiraRoots`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RootMethod {
+    /// As the poles of the approximant: ESPIRA-I.
+    Poles,
+    /// As the eigenvalues of a pencil of Loewner matrices: ESPIRA-II.
+    LoewnerPencil,
 }
 
 /// What the last fit of an [`Espira`] did; see [`Espira::last_fit`].
@@ -90,8 +139,8 @@ pub struct EspiraFitInfo {
     pub residual: f64,
 }
 
-/// The ESPIRA methods for a fixed number of samples: a reference, next to the
-/// recommended solver [`FastEsprit`](crate::FastEsprit).
+/// The ESPIRA methods for a fixed number of samples, next to the recommended
+/// solver [`FastEsprit`](crate::FastEsprit).
 ///
 /// The solver fits samples $f_k = f(x_0 + k \\, \delta)$, $k = 0, \dots, N - 1$,
 /// by an exponential sum
@@ -106,22 +155,35 @@ pub struct EspiraFitInfo {
 /// greedy algorithm AAA: it takes the DFT value of the samples at the support
 /// points, and the next support point is the DFT frequency where it is off
 /// the most, until it is within `eps` everywhere. The [`EspiraVariant`] says
-/// how the Prony roots follow from the support points. The weights are the
-/// least-squares solution of the Vandermonde system in the roots.
+/// how the support points are selected and how the Prony roots follow from
+/// them. The weights are the least-squares solution of the Vandermonde system
+/// in the roots.
 ///
 /// # When to use it
 ///
 /// Use [`FastEsprit`](crate::FastEsprit), unless the ESPIRA method itself is
-/// wanted: to compare with the literature, with another solver, or with a
-/// faster version of the method. A fit by `Espira` costs $O(N M^3)$
-/// operations for $M$ terms: a new singular value decomposition for every
-/// support point.
+/// wanted, for example to compare with the literature or with another solver.
+///
+/// Then use the variant [`FastI`](EspiraVariant::FastI) or
+/// [`FastII`](EspiraVariant::FastII). The variants [`I`](EspiraVariant::I) and
+/// [`II`](EspiraVariant::II) are the plain reference. They compute a new
+/// singular value decomposition for every support point, $O(N M^3)$ operations
+/// for $M$ terms. The fast variants solve the same minimization problems by a
+/// QR factorization that is updated from step to step, in $O(N M^2 + M^4)$
+/// operations.
+///
+/// The support points of a fast variant can differ from those of the plain one
+/// because of rounding errors, and with them the terms and the residual of the
+/// fit. They are the same only between `I` and `II`, and between `FastI` and
+/// `FastII`. For `f32` samples see
+/// [below](#accuracy-in-single-precision).
 ///
 /// # Measurements
 ///
 /// The tables are the output of `cargo run --release --example espira`,
 /// measured on arm64 (Apple M4 Pro, macOS 27.3, Rust 1.101, the release
-/// profile, one thread), in double precision.
+/// profile, one thread), in double precision. ESPIRA-I and ESPIRA-II are the
+/// plain variants `I` and `II` there.
 /// [`FastEsprit`](crate::FastEsprit) has the window length $N / 2$. The times
 /// are those of [`fit`](Self::fit) alone and depend on the machine.
 ///
@@ -303,9 +365,9 @@ pub struct EspiraFitInfo {
 /// chosen one at a time, at the price of surplus terms, one to three from 1024
 /// samples on and up to the maximum number of terms for 256.
 ///
-/// The two variants can differ by one term for real samples, as ESPIRA-II bounds
-/// the number of roots by that of the support points and not by that of the
-/// poles.
+/// ESPIRA-I and ESPIRA-II can differ by one term for real samples, as
+/// ESPIRA-II bounds the number of roots by that of the support points and not
+/// by that of the poles.
 ///
 /// A fit does not depend on the size of the samples: they are multiplied by a
 /// power of two that brings the largest to the size one, and the weights by
@@ -317,8 +379,14 @@ pub struct EspiraFitInfo {
 /// No accuracy is promised for a fit in `f32` or `Complex<f32>`; look at
 /// [`EspiraFitInfo::residual`]. With a small `eps` ESPIRA-I can carry surplus
 /// terms: at `eps = 1e-5` it takes 16 terms for $\sin(x) / x$, sampled as
-/// above, in `f32`, and 11 in `f64`. Convert the samples to `f64` where
-/// the accuracy or the number of terms counts.
+/// above, in `f32`, and 11 in `f64`.
+///
+/// For `f32` samples [`FastI`](EspiraVariant::FastI) and
+/// [`FastII`](EspiraVariant::FastII) can in rare cases have a larger residual
+/// than [`I`](EspiraVariant::I) and [`II`](EspiraVariant::II).
+///
+/// Convert the samples to `f64` where the accuracy or the number of terms
+/// counts.
 ///
 /// # Differences from the paper
 ///
@@ -329,7 +397,7 @@ pub struct EspiraFitInfo {
 ///   approximant, whose weights add up to zero and which has one pole less.
 ///   It takes the one with the smaller error, and the second one whenever
 ///   that is within `eps`.
-/// - **Weights.** Both variants solve the Vandermonde system in the time
+/// - **Weights.** All variants solve the Vandermonde system in the time
 ///   domain, with scaled columns, and not the Cauchy system of the paper in
 ///   the DFT of the samples. The Cauchy system does not cover roots with
 ///   $z^N = 1$ and loses accuracy near them. The better condition the paper
@@ -366,7 +434,7 @@ pub struct EspiraFitInfo {
 ///     })
 ///     .collect();
 ///
-/// let mut solver = Espira::new(64, 8, EspiraVariant::I)?;
+/// let mut solver = Espira::new(64, 8, EspiraVariant::FastI)?;
 /// let grid = Grid { x0: 0.0, delta: 0.1 };
 /// let sum = solver.fit(&samples, grid, 1e-10)?;
 ///
@@ -425,7 +493,7 @@ impl<T: Scalar> Espira<T> {
             n_samples,
             max_terms,
             variant,
-            support: SupportPoints::new(n_samples, max_terms),
+            support: SupportPoints::new(n_samples, max_terms, variant.selection_method()),
             prony_roots: EspiraRoots::new(),
             root_fit: RootFit::new(),
             last_fit: None,
@@ -437,14 +505,18 @@ impl<T: Scalar> Espira<T> {
     fn storage(n_samples: usize, max_terms: usize, variant: EspiraVariant) -> Storage {
         let points = SupportPoints::<T>::most_points(max_terms);
         let storage = root_fit::fit_storage::<T>(n_samples, max_terms)
-            .and(SupportPoints::<T>::storage(n_samples, max_terms))
+            .and(SupportPoints::<T>::storage(
+                n_samples,
+                max_terms,
+                variant.selection_method(),
+            ))
             // The matrix of the unit roots and that of the eigenvalue solve.
             .matrices::<T>(2, points, points);
-        match variant {
-            EspiraVariant::I => storage,
+        match variant.root_method() {
+            RootMethod::Poles => storage,
             // Both Loewner matrices, then the upper half of their singular
             // vectors.
-            EspiraVariant::II => {
+            RootMethod::LoewnerPencil => {
                 let cols = points.saturating_mul(2);
                 storage
                     .growing_matrix::<T>(n_samples, cols)
@@ -569,9 +641,9 @@ impl<T: Scalar> Espira<T> {
         // approximant without a support point is within `eps` of the DFT.
         //
         let selection = self.support.select(scaled_samples, eps)?;
-        let roots = match self.variant {
-            EspiraVariant::I => self.prony_roots.poles_of_the_approximant(&self.support)?,
-            EspiraVariant::II => self
+        let roots = match self.variant.root_method() {
+            RootMethod::Poles => self.prony_roots.poles_of_the_approximant(&self.support)?,
+            RootMethod::LoewnerPencil => self
                 .prony_roots
                 .roots_of_the_loewner_pencil(&self.support)?,
         };
@@ -595,11 +667,24 @@ mod tests {
     use super::*;
     use crate::allocations;
 
+    /// All variants. A new one does not compile until it has its place here;
+    /// it then belongs into `ESPIRA_VARIANTS` in `tests/common/mod.rs` and into
+    /// `tests/solver_contract.rs` as well, where the compiler does not ask for
+    /// it.
+    fn variants() -> impl Iterator<Item = EspiraVariant> {
+        std::iter::successors(Some(EspiraVariant::I), |variant| match variant {
+            EspiraVariant::I => Some(EspiraVariant::II),
+            EspiraVariant::II => Some(EspiraVariant::FastI),
+            EspiraVariant::FastI => Some(EspiraVariant::FastII),
+            EspiraVariant::FastII => None,
+        })
+    }
+
     /// A fit of one term holds less than 150 numbers for each sample; with
     /// that many, the storage would fill the largest allocation.
     fn dimensions_below_the_bound_are_accepted<T: Scalar>() {
         let n_samples = isize::MAX as usize / (150 * size_of::<T>());
-        for variant in [EspiraVariant::I, EspiraVariant::II] {
+        for variant in variants() {
             let allocations = allocations::count(|| {
                 let storage = Espira::<T>::storage(n_samples, 1, variant);
                 assert_eq!(storage.check(), Ok(()));
@@ -619,7 +704,9 @@ mod tests {
 
     /// The buffers counted are not below the largest Loewner matrix, its
     /// right singular vectors and the scratch space faer asks for, for the
-    /// selection and, with twice the columns, for ESPIRA-II.
+    /// selection and, with twice the columns, for ESPIRA-II. The selection of
+    /// the fast variants decomposes the matrix only with few samples for a
+    /// support point.
     fn the_storage_is_not_below_what_the_decompositions_need<T: Scalar>() {
         for (n_samples, max_terms) in [(1000, 1), (1000, 100), (1000, 499), (100_000, 50)] {
             let points = SupportPoints::<T>::most_points(max_terms);
@@ -637,6 +724,9 @@ mod tests {
 
             assert!(counted(EspiraVariant::I) >= selection);
             assert!(counted(EspiraVariant::II) >= selection + pencil);
+            let selection = if 3 * points > n_samples { selection } else { 0 };
+            assert!(counted(EspiraVariant::FastI) >= selection);
+            assert!(counted(EspiraVariant::FastII) >= selection + pencil);
         }
     }
 

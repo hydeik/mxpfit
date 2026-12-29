@@ -11,7 +11,9 @@
 # Both sides are built with the dependencies of the Cargo.lock of the working
 # tree, and with the features either side asks for, so a change of a dependency
 # does not show. The public API of the commit has to be that of the working
-# tree as far as main.rs uses it.
+# tree as far as main.rs uses it. The variants `FastI` and `FastII` of `Espira`
+# are the exception: without them in the commit they are not compared. The output
+# names what was left out, and the exit status is that of the rest.
 #
 # The files of a run are in a temporary directory, the build is in
 # target/compare/.

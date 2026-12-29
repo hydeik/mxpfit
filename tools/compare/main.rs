@@ -2,11 +2,12 @@
 //! the commit given to `compare.sh`, and `candidate`, the working tree.
 //! `compare.sh` writes the manifest and runs the program.
 //!
-//! Both versions fit the same samples with `FastEsprit`, `Esprit` and both
-//! variants of `Espira`, by `fit` and by `fit_unchecked`. Compared are the
-//! exponents and weights of the sum or the error, and what `last_fit` reports
-//! after the call. Numbers are equal when their bits are: `-0.0` is not
-//! `0.0`, and a NaN equals a NaN with the same bits.
+//! Both versions fit the same samples with `FastEsprit`, `Esprit` and the
+//! variants of `Espira`, by `fit` and by `fit_unchecked`. `FastI` and `FastII`
+//! are left out when one of the versions does not have them, and the output
+//! says so. Compared are the exponents and weights of the sum or the error,
+//! and what `last_fit` reports after the call. Numbers are equal when their
+//! bits are: `-0.0` is not `0.0`, and a NaN equals a NaN with the same bits.
 //!
 //! The inputs are all combinations of the lists below: the scalars
 //! ([`main`]), the shapes ([`SHAPES`]), the signals ([`Signal`]), their
@@ -337,10 +338,12 @@ enum Method {
     Esprit,
     EspiraI,
     EspiraII,
+    EspiraFastI,
+    EspiraFastII,
 }
 
 impl Method {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 9] = [
         Self::FastEsprit(Start::Default),
         Self::FastEsprit(Start::Random),
         Self::FastEsprit(Start::SumsToZero),
@@ -348,8 +351,13 @@ impl Method {
         Self::Esprit,
         Self::EspiraI,
         Self::EspiraII,
+        Self::EspiraFastI,
+        Self::EspiraFastII,
     ];
 }
+
+/// Stands in for a variant of `Espira` that a version does not have.
+struct Absent;
 
 /// The grid and the accuracy of a call.
 #[derive(Clone, Copy, Debug)]
@@ -443,9 +451,50 @@ macro_rules! impl_solver {
 macro_rules! version {
     ($version:ident) => {
         pub mod $version {
-            use super::super::{Complex, Element, Method, Outcome, Parameters, RealScalar, Shape, Solver};
+            use super::super::{Absent, Complex, Element, Method, Outcome, Parameters, RealScalar, Shape, Solver};
             use $version::{Error, Espira, EspiraVariant, Esprit, FastEsprit, Scalar};
 
+            // What the names mean in `variant` unless the version has variants
+            // of these names, whose import there shadows the constants.
+            #[allow(dead_code, non_upper_case_globals)]
+            const FastI: Absent = Absent;
+            #[allow(dead_code, non_upper_case_globals)]
+            const FastII: Absent = Absent;
+
+            /// The variant of a name, or `None` for [`Absent`].
+            struct Variant(Option<EspiraVariant>);
+
+            impl From<Absent> for Variant {
+                fn from(_: Absent) -> Self {
+                    Self(None)
+                }
+            }
+
+            impl From<EspiraVariant> for Variant {
+                fn from(variant: EspiraVariant) -> Self {
+                    Self(Some(variant))
+                }
+            }
+
+            /// The variant of `Espira` of a method, if the version has it.
+            fn variant(method: Method) -> Option<EspiraVariant> {
+                use EspiraVariant::*;
+                let variant: Variant = match method {
+                    Method::EspiraI => I.into(),
+                    Method::EspiraII => II.into(),
+                    Method::EspiraFastI => FastI.into(),
+                    Method::EspiraFastII => FastII.into(),
+                    Method::FastEsprit(_) | Method::Esprit => Variant(None),
+                };
+                variant.0
+            }
+
+            /// Whether the version has the method.
+            pub fn has(method: Method) -> bool {
+                matches!(method, Method::FastEsprit(_) | Method::Esprit) || variant(method).is_some()
+            }
+
+            /// The method has to be one the version [`has`].
             pub fn solver<T: Element + Scalar>(
                 method: Method,
                 Shape { n_samples, window_len, max_terms }: Shape,
@@ -465,11 +514,12 @@ macro_rules! version {
                             Box::new(solver)
                         }
                         Method::Esprit => Box::new(Esprit::new(n_samples, window_len, max_terms)?),
-                        Method::EspiraI => {
-                            Box::new(Espira::new(n_samples, max_terms, EspiraVariant::I)?)
-                        }
-                        Method::EspiraII => {
-                            Box::new(Espira::new(n_samples, max_terms, EspiraVariant::II)?)
+                        Method::EspiraI
+                        | Method::EspiraII
+                        | Method::EspiraFastI
+                        | Method::EspiraFastII => {
+                            let variant = variant(method).expect("the version has the method");
+                            Box::new(Espira::new(n_samples, max_terms, variant)?)
                         }
                     })
                 };
@@ -623,6 +673,20 @@ fn compare<T: Element>(method: Method, shape: Shape) -> Tally {
 fn main() -> ExitCode {
     let mut jobs: Vec<Box<dyn Fn() -> Tally + Sync>> = Vec::new();
     for method in Method::ALL {
+        let absent_in = [
+            ("baseline", versions::baseline::has(method)),
+            ("candidate", versions::candidate::has(method)),
+        ]
+        .into_iter()
+        .filter_map(|(version, has)| (!has).then_some(version));
+        let absent_in: Vec<_> = absent_in.collect();
+        if !absent_in.is_empty() {
+            println!(
+                "NOT COMPARED: {method:?}, absent in the {}",
+                absent_in.join(" and the ")
+            );
+            continue;
+        }
         for shape in SHAPES {
             jobs.push(Box::new(move || compare::<f32>(method, shape)));
             jobs.push(Box::new(move || compare::<Complex<f32>>(method, shape)));

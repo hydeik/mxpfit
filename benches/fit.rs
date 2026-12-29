@@ -13,11 +13,12 @@
 //!   single precision.
 //!
 //! The third, **`espira`**, has no counterpart in C++: the fit of the samples
-//! of Example 1 by both variants of [`Espira`], and by [`FastEsprit`] with the
-//! window length $N / 2$, for $N = 2^8, 2^{10}, 2^{12}$, with at most 30 terms,
-//! in `f64` and in `Complex<f64>`. Its purpose is to be the reference for a
-//! later fast version of ESPIRA, which is to be compared with it. The solvers
-//! are created outside the measurement.
+//! of Example 1 by the plain variants `I` and `II` of [`Espira`], and by
+//! [`FastEsprit`] with the window length $N / 2$, for
+//! $N = 2^8, 2^{10}, 2^{12}$, with at most 30 terms, in `f64` and in
+//! `Complex<f64>`. The variants `FastI` and `FastII`, for which the plain ones
+//! are the reference, are not measured. The solvers are created outside the
+//! measurement.
 //!
 //! The accuracy is $10^{-12}$ in double and $10^{-4}$ in single precision,
 //! for Examples 1 and 3 that of the oracle fixtures of the same cases.
