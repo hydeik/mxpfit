@@ -9,8 +9,8 @@
 //!
 //! The norms of the Lanczos vectors, that of the starting vector, the inner
 //! products of the spectral matrix and the norms of the columns of the
-//! [updated QR factorization](crate::updated_qr) are taken here. No other sum of a
-//! fit was found to matter.
+//! [updated QR factorization](crate::updated_qr) are taken here. No other sum
+//! of a fit was found to matter.
 
 use std::ops::AddAssign;
 

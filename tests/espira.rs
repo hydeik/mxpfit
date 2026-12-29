@@ -769,51 +769,40 @@ fn sinc<T: Sample>(n: usize) -> Vec<T> {
 const SINGLE_ACCURACIES: [f64; 3] = [1.0e-2, 1.0e-3, 1.0e-4];
 const DOUBLE_ACCURACIES: [f64; 4] = [1.0e-4, 1.0e-6, 1.0e-8, 1.0e-10];
 
-/// Bounds of the residual relative to `eps`, one for each of the accuracies
-/// above.
+/// Bounds of the residual of a variant relative to `eps`, one for each of the
+/// accuracies above.
 struct ResidualBounds {
-    plain: EspiraVariant,
-    fast: EspiraVariant,
+    variant: EspiraVariant,
     single: [f64; 3],
-    /// Those of the fast variant, where they are others.
-    fast_single: [f64; 3],
     double: [f64; 4],
 }
 
 /// `eps` bounds the approximant error, and the residual follows it by a
-/// factor that depends on the samples, on `eps` and on the variant. The fast
-/// variant gets the samples of the plain one: a few in a hundred of those moved
-/// by rounding errors can have a much larger factor than the others, in both.
+/// factor that depends on the samples, on `eps` and on the variant. The
+/// variants of a pair, a plain one and its fast one, get the same samples: a
+/// few in a hundred of those moved by rounding errors can have a much larger
+/// factor than the others, in both.
 fn assert_residuals_follow_the_accuracy<T: Sample>(
     name: &str,
     samples: &[T],
-    bounds: [ResidualBounds; 2],
+    pairs: [[ResidualBounds; 2]; 2],
 ) {
     let mut random = Random(1225);
-    for bounds in bounds {
+    for pair in pairs {
+        let mut solvers = pair.map(|bounds| {
+            let solver = Espira::<T>::new(samples.len(), 40, bounds.variant).unwrap();
+            (bounds, solver)
+        });
         let accuracies: &[f64] = if T::SINGLE {
             &SINGLE_ACCURACIES
         } else {
             &DOUBLE_ACCURACIES
         };
-        let mut solvers = [
-            (bounds.plain, bounds.single),
-            (bounds.fast, bounds.fast_single),
-        ]
-        .map(|(variant, single)| {
-            let solver = Espira::<T>::new(samples.len(), 40, variant).unwrap();
-            let bounds = if T::SINGLE {
-                single.to_vec()
-            } else {
-                bounds.double.to_vec()
-            };
-            (variant, solver, bounds)
-        });
         for (i, &accuracy) in accuracies.iter().enumerate() {
             let mut largest_ratios = [0.0f64; 2];
             for trial in 0..=PERTURBED_TRIALS {
                 let samples = samples_of_trial(trial, samples, &mut random);
-                for ((_, solver, _), largest_ratio) in solvers.iter_mut().zip(&mut largest_ratios) {
+                for ((_, solver), largest_ratio) in solvers.iter_mut().zip(&mut largest_ratios) {
                     let sum = solver
                         .fit(&samples, unit_grid::<T>(), T::real_of(accuracy))
                         .unwrap();
@@ -827,9 +816,15 @@ fn assert_residuals_follow_the_accuracy<T: Sample>(
                     *largest_ratio = largest_ratio.max(error / accuracy);
                 }
             }
-            for ((variant, _, bounds), largest_ratio) in solvers.iter().zip(largest_ratios) {
+            for ((bounds, _), largest_ratio) in solvers.iter().zip(largest_ratios) {
+                let variant = bounds.variant;
                 let what = format!("{name}, residual / eps at {accuracy:e}, {variant:?}");
-                assert_within::<T>(&what, largest_ratio, bounds[i]);
+                let bound = if T::SINGLE {
+                    bounds.single[i]
+                } else {
+                    bounds.double[i]
+                };
+                assert_within::<T>(&what, largest_ratio, bound);
             }
         }
     }
@@ -859,21 +854,20 @@ fn gaussian<T: Sample>() -> Vec<T> {
 /// fast variants share those of the plain ones.
 fn analytic_functions_are_fitted<T: Sample>() {
     let bounds = |single_1, double_1, single_2, double_2| {
+        let pair = |variants: [EspiraVariant; 2], single, double| {
+            variants.map(|variant| ResidualBounds {
+                variant,
+                single,
+                double,
+            })
+        };
         [
-            ResidualBounds {
-                plain: EspiraVariant::I,
-                fast: EspiraVariant::FastI,
-                single: single_1,
-                fast_single: single_1,
-                double: double_1,
-            },
-            ResidualBounds {
-                plain: EspiraVariant::II,
-                fast: EspiraVariant::FastII,
-                single: single_2,
-                fast_single: single_2,
-                double: double_2,
-            },
+            pair([EspiraVariant::I, EspiraVariant::FastI], single_1, double_1),
+            pair(
+                [EspiraVariant::II, EspiraVariant::FastII],
+                single_2,
+                double_2,
+            ),
         ]
     };
     let mut sinc_bounds = bounds(
@@ -886,7 +880,11 @@ fn analytic_functions_are_fitted<T: Sample>() {
     // 0013). The bounds are four times the values of the prototype, 3.1 and 8.4;
     // measured 3.1 and 7.0.
     if !T::COMPLEX {
-        sinc_bounds[0].fast_single = [3.1, 12.0, 34.0];
+        for bounds in sinc_bounds.iter_mut().flatten() {
+            if bounds.variant == EspiraVariant::FastI {
+                bounds.single = [3.1, 12.0, 34.0];
+            }
+        }
     }
     assert_residuals_follow_the_accuracy("sinc", &sinc::<T>(1024), sinc_bounds);
     assert_residuals_follow_the_accuracy(

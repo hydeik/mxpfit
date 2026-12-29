@@ -168,10 +168,10 @@ struct EspiraI<T: Sample>(Espira<T>);
 /// `Espira` with the variant ESPIRA-II.
 struct EspiraII<T: Sample>(Espira<T>);
 
-/// `Espira` with the variant ESPIRA-I and the faster selection.
+/// `Espira` with the fast variant of ESPIRA-I.
 struct EspiraFastI<T: Sample>(Espira<T>);
 
-/// `Espira` with the variant ESPIRA-II and the faster selection.
+/// `Espira` with the fast variant of ESPIRA-II.
 struct EspiraFastII<T: Sample>(Espira<T>);
 
 macro_rules! impl_contract_for_espira {

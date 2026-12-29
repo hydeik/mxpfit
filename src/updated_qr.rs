@@ -37,7 +37,7 @@ use crate::vector_state::zero_upper;
 
 /// The factorization has to be built again when the lower bound of the
 /// smallest eigenvalue of $K$ is below this number.
-const SMALLEST_EIGENVALUE: f64 = 1e-2;
+const REBUILD_THRESHOLD: f64 = 1e-2;
 
 /// The passes of Gram-Schmidt end when one leaves more than this fraction of
 /// the norm.
@@ -191,7 +191,7 @@ impl<T: Scalar> UpdatedQr<T> {
     }
 
     /// The Cholesky factorization $K = S^{\ast} S$; `false` when a pivot is
-    /// not positive.
+    /// not positive or not finite.
     fn factorize_gram(&mut self) -> bool {
         for j in 0..self.cols {
             // The entries above the diagonal solve a system with the columns
@@ -204,9 +204,7 @@ impl<T: Scalar> UpdatedQr<T> {
             for x in &self.work {
                 pivot -= x.abs2();
             }
-            // Not `pivot <= 0`, which is false for NaN.
-            let positive = pivot > Real::<T>::zero();
-            if !positive {
+            if !(Float::is_finite(pivot) && pivot > Real::<T>::zero()) {
                 return false;
             }
             let column = factor.column_mut(j);
@@ -219,7 +217,7 @@ impl<T: Scalar> UpdatedQr<T> {
     /// Whether the lower bound $1 / (\operatorname{tr} K^{-1} - (m - 1))$ of
     /// the smallest eigenvalue of $K$ is large enough. No eigenvalue exceeds
     /// one, so each of the others takes at least one from the trace, which is
-    /// $\\| S^{-1} \\|_F^2$.
+    /// $\\| S^{-1} \\|_F^2$. It is not when the trace is not finite.
     fn gram_is_well_conditioned(&mut self) -> bool {
         let one = Real::<T>::one();
         let mut excess = one;
@@ -232,7 +230,8 @@ impl<T: Scalar> UpdatedQr<T> {
             }
             excess -= one;
         }
-        one / Float::max(excess, one) >= real_of::<T>(SMALLEST_EIGENVALUE)
+        // The maximum of NaN and one is one, which would pass.
+        Float::is_finite(excess) && one / Float::max(excess, one) >= real_of::<T>(REBUILD_THRESHOLD)
     }
 
     /// Appends a column, given by the rows and the values of its `entries`;
@@ -560,7 +559,7 @@ mod tests {
         let scale = 0.99 / kahan.singular_values().unwrap()[0];
         let left = Mat::from_fn(m, m, |i, j| scale * kahan[(i, j)]);
         let gram = left.transpose() * &left;
-        assert!((0..m).all(|i| left[(i, i)].powi(2) > SMALLEST_EIGENVALUE));
+        assert!((0..m).all(|i| left[(i, i)].powi(2) > REBUILD_THRESHOLD));
         // Rows that complete the columns to orthonormal ones.
         let rest = cholesky(&(Mat::<f64>::identity(m, m) - &gram));
         let a = Mat::from_fn(2 * m, m, |i, j| match i.checked_sub(m) {
@@ -573,6 +572,35 @@ mod tests {
 
         qr.remove_rows(m..2 * m);
 
+        assert!(qr.needs_rebuild());
+    }
+
+    /// $S$ has the diagonal $d / 2$ and $1 / 2$ above it, so its inverse has
+    /// entries up to $2 / d^{m}$, which overflow; the products with the zeros of
+    /// $S$ are then NaN. All numbers are powers of two, and $K$ and its pivots
+    /// are exact. Rounding errors keep [`UpdatedQr::append`] from such a $K$, so
+    /// it is written down here.
+    #[test]
+    fn a_gram_matrix_whose_inverse_overflows_needs_a_rebuild() {
+        let (m, d) = (24, 2f32.powi(-7));
+        let mut qr = UpdatedQr::<f32>::new();
+        qr.start(1);
+        qr.cols = m;
+        qr.q = vec![0.0; m];
+        for j in 0..m {
+            let mut above = vec![0.0; j];
+            let mut diagonal = d * d / 4.0;
+            if let Some(last) = above.last_mut() {
+                *last = d / 4.0;
+                diagonal += 0.25;
+            }
+            qr.gram.push(&above, diagonal);
+            qr.gram_factor.push(&above, 1.0);
+        }
+
+        qr.remove_rows(0..1);
+
+        assert!((0..m).all(|j| qr.gram_factor.column(j)[j] == d / 2.0));
         assert!(qr.needs_rebuild());
     }
 

@@ -48,11 +48,11 @@ pub enum EspiraVariant {
     /// a singular value decomposition of both Loewner matrices beyond the work
     /// of ESPIRA-I.
     II,
-    /// ESPIRA-I with the faster selection: the roots are the poles of the
+    /// The fast variant of ESPIRA-I: the roots are the poles of the
     /// approximant, as with [`I`](Self::I).
     FastI,
-    /// ESPIRA-II with the faster selection: the roots are the eigenvalues of
-    /// the matrix pencil, as with [`II`](Self::II).
+    /// The fast variant of ESPIRA-II: the roots are the eigenvalues of the
+    /// matrix pencil, as with [`II`](Self::II).
     FastII,
 }
 
@@ -138,8 +138,8 @@ pub struct EspiraFitInfo {
 /// points, and the next support point is the DFT frequency where it is off
 /// the most, until it is within `eps` everywhere. The [`EspiraVariant`] says
 /// how the support points are selected and how the Prony roots follow from
-/// them. The weights are the
-/// least-squares solution of the Vandermonde system in the roots.
+/// them. The weights are the least-squares solution of the Vandermonde system
+/// in the roots.
 ///
 /// # When to use it
 ///
@@ -347,9 +347,9 @@ pub struct EspiraFitInfo {
 /// chosen one at a time, at the price of surplus terms, one to three from 1024
 /// samples on and up to the maximum number of terms for 256.
 ///
-/// ESPIRA-I and ESPIRA-II can differ by one term for real samples, as ESPIRA-II bounds
-/// the number of roots by that of the support points and not by that of the
-/// poles.
+/// ESPIRA-I and ESPIRA-II can differ by one term for real samples, as
+/// ESPIRA-II bounds the number of roots by that of the support points and not
+/// by that of the poles.
 ///
 /// A fit does not depend on the size of the samples: they are multiplied by a
 /// power of two that brings the largest to the size one, and the weights by

@@ -280,10 +280,10 @@ pub(crate) struct SupportPoints<T: Scalar> {
     /// taken.
     constraint: Constraint,
     coordinates: Vec<T>,
-    /// The Loewner matrix $L(0)$, column-major; with a factorization, its
-    /// columns for the support points added, and then the copy of $R$ that a
-    /// constraint is applied to.
-    loewner: Vec<T>,
+    /// The matrix at work, column-major: the one an approximant is computed
+    /// from, which is the Loewner matrix $L(0)$ or a copy of $R$, or the
+    /// columns of $L(0)$ that are appended to the factorization.
+    work_matrix: Vec<T>,
     /// The factorization of $L(0)$ with a row for every sample, those of the
     /// support points being zero. It is empty for [`SelectionMethod::Plain`],
     /// and out of date once there are too few samples for it.
@@ -320,10 +320,13 @@ impl<T: Scalar> SupportPoints<T> {
         max_terms + if T::IS_REAL { 2 } else { 1 }
     }
 
-    /// Whether the factorization that is updated gives the weights for `points`
-    /// support points. Once it does not, it does not for more points either.
-    fn factorization_serves(method: SelectionMethod, n_samples: usize, points: usize) -> bool {
-        method == SelectionMethod::Fast && points <= n_samples / SAMPLES_PER_POINT
+    /// The largest number of support points for which the weights come from the
+    /// updated factorization; none for [`SelectionMethod::Plain`].
+    fn most_factorized_points(method: SelectionMethod, n_samples: usize) -> usize {
+        match method {
+            SelectionMethod::Plain => 0,
+            SelectionMethod::Fast => n_samples / SAMPLES_PER_POINT,
+        }
     }
 
     /// The large buffers of a selection with the most support points, those of
@@ -339,7 +342,7 @@ impl<T: Scalar> SupportPoints<T> {
         let weights = if method == SelectionMethod::Plain {
             plain
         } else {
-            let factorized = points.min(n_samples / SAMPLES_PER_POINT);
+            let factorized = points.min(Self::most_factorized_points(method, n_samples));
             let fast = UpdatedQr::<T>::storage(n_samples, factorized)
                 // R and its copy.
                 .growing_matrix::<T>(factorized, factorized)
@@ -394,7 +397,7 @@ impl<T: Scalar> SupportPoints<T> {
             others: Vec::new(),
             constraint: Constraint::Norm,
             coordinates: Vec::new(),
-            loewner: Vec::new(),
+            work_matrix: Vec::new(),
             qr: UpdatedQr::new(),
             r: Vec::new(),
             #[cfg(test)]
@@ -569,9 +572,9 @@ impl<T: Scalar> SupportPoints<T> {
     }
 
     /// Whether the weights for the support points chosen come from the
-    /// factorization.
+    /// factorization. Once they do not, they do not for more points either.
     fn has_factorization(&self) -> bool {
-        Self::factorization_serves(self.method, self.spectrum.n_samples, self.points.len())
+        self.points.len() <= Self::most_factorized_points(self.method, self.spectrum.n_samples)
     }
 
     /// Brings the factorization of the Loewner matrix up to date with the
@@ -591,14 +594,17 @@ impl<T: Scalar> SupportPoints<T> {
         while let Some(&k) = self.points.get(self.qr.cols()) {
             let first = self.qr.cols();
             let count = 1 + usize::from(self.spectrum.basis.partner(k).is_some());
-            self.loewner.clear();
+            self.work_matrix.clear();
             self.spectrum.append_loewner(
                 LoewnerValues::G,
                 &self.others,
                 &self.points[first..first + count],
-                &mut self.loewner,
+                &mut self.work_matrix,
             );
-            for column in self.loewner.chunks_exact(self.loewner.len() / count) {
+            for column in self
+                .work_matrix
+                .chunks_exact(self.work_matrix.len() / count)
+            {
                 let rows = self
                     .others
                     .iter()
@@ -622,17 +628,17 @@ impl<T: Scalar> SupportPoints<T> {
         // The factor R has the singular values and the right singular vectors of
         // the Loewner matrix.
         if self.has_factorization() {
-            self.loewner.clone_from(&self.r);
+            self.work_matrix.clone_from(&self.r);
         } else {
-            self.loewner.clear();
+            self.work_matrix.clear();
             self.spectrum.append_loewner(
                 LoewnerValues::G,
                 &self.others,
                 &self.points,
-                &mut self.loewner,
+                &mut self.work_matrix,
             );
         }
-        let matrix = &mut self.loewner;
+        let matrix = &mut self.work_matrix;
         let coordinates = match constraint {
             Constraint::Norm => {
                 smallest_right_singular_vector(&mut self.svd, matrix, cols)?.to_vec()
@@ -1177,7 +1183,7 @@ mod tests {
         Mat::from_fn(m, m - 1, |i, j| q[(i, j + 1)])
     }
 
-    /// The functions of [`the_faster_selection_is_as_accurate`]: the number of
+    /// The functions of [`the_selection_of_the_fast_variants_is_as_accurate`]: the number of
     /// samples, the maximum number of terms and the samples. Those of a complex
     /// scalar are modulated, so that their DFT has no symmetry.
     fn samples_of_functions<T: TestScalar>() -> Vec<(&'static str, usize, Vec<T>)> {
@@ -1208,14 +1214,15 @@ mod tests {
         ]
     }
 
-    /// In each step of the faster selection the weights attain the smallest
-    /// singular value of the same Loewner matrix, as rounded, and the columns
-    /// of the factorization stay orthonormal. The limits, 10 and `1e4` machine
-    /// epsilons, are those of the specification (issue #164, ADR 0013), and not
-    /// taken from a measurement: 3.8 and 556 were measured with the prototype.
+    /// In each step of the selection of the fast variants the weights attain
+    /// the smallest singular value of the same Loewner matrix, as rounded, and
+    /// the columns of the factorization stay orthonormal. The limits are not
+    /// taken from a measurement: that of the excess, 10 machine epsilons, is in
+    /// issue #164 and ADR 0013, and that of the orthogonality, `1e4`, in issue
+    /// #164 only. With the prototype 3.8 and 556 were measured.
     /// For the Dirichlet kernel and the Bessel function the orthogonality is
     /// lost without the rebuilds.
-    fn the_faster_selection_is_as_accurate<T: TestScalar>()
+    fn the_selection_of_the_fast_variants_is_as_accurate<T: TestScalar>()
     where
         ComplexOf<T>: TestScalar,
     {
@@ -1278,23 +1285,23 @@ mod tests {
 
     // One test for each scalar, as they take the longest of the module.
     #[test]
-    fn the_faster_selection_is_as_accurate_in_f32() {
-        the_faster_selection_is_as_accurate::<f32>();
+    fn the_selection_of_the_fast_variants_is_as_accurate_in_f32() {
+        the_selection_of_the_fast_variants_is_as_accurate::<f32>();
     }
 
     #[test]
-    fn the_faster_selection_is_as_accurate_in_c32() {
-        the_faster_selection_is_as_accurate::<Complex<f32>>();
+    fn the_selection_of_the_fast_variants_is_as_accurate_in_c32() {
+        the_selection_of_the_fast_variants_is_as_accurate::<Complex<f32>>();
     }
 
     #[test]
-    fn the_faster_selection_is_as_accurate_in_f64() {
-        the_faster_selection_is_as_accurate::<f64>();
+    fn the_selection_of_the_fast_variants_is_as_accurate_in_f64() {
+        the_selection_of_the_fast_variants_is_as_accurate::<f64>();
     }
 
     #[test]
-    fn the_faster_selection_is_as_accurate_in_c64() {
-        the_faster_selection_is_as_accurate::<C64>();
+    fn the_selection_of_the_fast_variants_is_as_accurate_in_c64() {
+        the_selection_of_the_fast_variants_is_as_accurate::<C64>();
     }
 
     /// Checks the support points and the reported error of a selection against
@@ -1377,8 +1384,8 @@ mod tests {
                 worst = worst.max(check_selection(&kernel, selection, eps));
                 assert!(!selection.capped);
                 let count = kernel.points().len();
-                // For the faster selection in `f32` two values of `eps` can end at
-                // the same number.
+                // For the fast variants in `f32` two values of `eps` can end at the
+                // same number.
                 let least = match method {
                     SelectionMethod::Fast if T::TAG == "f32" => last,
                     _ => last + 1,
@@ -1586,6 +1593,41 @@ mod tests {
                 assert_eq!(result, Err(Error::NumericalBreakdown { stage }), "{value}");
             }
             assert!(kernel.select(&[1.0; 8], 1e-3).is_ok());
+        }
+    }
+
+    /// The DFT is finite here, and the Loewner matrix overflows: the error is
+    /// that of the plain selection. The support points added after that end the
+    /// same way, although the factorization is built again from columns that are
+    /// not finite.
+    fn a_loewner_matrix_that_is_not_finite_is_an_error<T: TestScalar>(method: SelectionMethod) {
+        let samples: Vec<T> = (0..64)
+            .map(|k| T::from_parts(3e36 * f64::cos(k as f64), 0.0))
+            .collect();
+        let mut kernel = SupportPoints::<T>::new(64, 10, method);
+        assert!(kernel.start(&samples).is_ok());
+
+        let result = kernel.select(&samples, T::real_from_f64(1e-3));
+
+        assert_eq!(result.unwrap_err(), BREAKDOWN);
+        kernel.start(&samples).unwrap();
+        for k in [9, 11, 13, 20] {
+            kernel.add(k);
+            assert_eq!(kernel.has_factorization(), method == SelectionMethod::Fast);
+            let result = kernel.approximant(Constraint::Norm);
+            assert_eq!(result.unwrap_err(), BREAKDOWN);
+        }
+        assert_eq!(kernel.rebuilds > 0, method == SelectionMethod::Fast);
+        // The buffers serve again.
+        let samples = vec![T::one_impl(); 64];
+        assert!(kernel.select(&samples, T::real_from_f64(1e-3)).is_ok());
+    }
+
+    #[test]
+    fn a_loewner_matrix_that_is_not_finite_is_an_error_in_single_precision() {
+        for method in METHODS {
+            a_loewner_matrix_that_is_not_finite_is_an_error::<f32>(method);
+            a_loewner_matrix_that_is_not_finite_is_an_error::<Complex<f32>>(method);
         }
     }
 
