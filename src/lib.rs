@@ -50,7 +50,7 @@
 //! [`FastI`](EspiraVariant::FastI) and [`FastII`](EspiraVariant::FastII);
 //! [`I`](EspiraVariant::I) and [`II`](EspiraVariant::II) are the plain methods,
 //! which are slower and there as a reference.
-//! Its $\varepsilon$ bounds the error of the rational approximation and not
+//! The $\varepsilon$ of [`Espira`] bounds the error of the rational approximation and not
 //! that of the fit. Its documentation compares it with [`FastEsprit`] by
 //! measurements.
 //!

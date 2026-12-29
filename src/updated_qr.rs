@@ -43,8 +43,9 @@ const SMALLEST_EIGENVALUE: f64 = 1e-2;
 /// the norm.
 const FRACTION_LEFT: f64 = 0.5;
 
-/// The least and the largest number of passes of Gram-Schmidt for a column.
+/// The least number of passes of Gram-Schmidt for a column.
 const LEAST_PASSES: usize = 2;
+/// The largest number of passes.
 const MOST_PASSES: usize = 5;
 
 /// The upper triangle of a square matrix that grows column by column.
@@ -238,7 +239,8 @@ impl<T: Scalar> UpdatedQr<T> {
     /// the others are zero.
     ///
     /// A column in the span of those before it is represented by the rounding
-    /// errors of the passes, or by zeros when they leave nothing.
+    /// errors of the passes. When they leave nothing its column of $Q$ is zero,
+    /// with a one on the diagonal of $K$ in place of the squared norm.
     pub(crate) fn append(&mut self, entries: impl IntoIterator<Item = (usize, T)>) {
         debug_assert!(!self.needs_rebuild);
         let zero = T::zero_impl();

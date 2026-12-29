@@ -883,7 +883,8 @@ fn analytic_functions_are_fitted<T: Sample>() {
         [1.8, 11.0, 5.4, 2.9],
     );
     // In `f32` FastI has a much larger residual for a few of the samples (ADR
-    // 0013).
+    // 0013). The bounds are four times the values of the prototype, 3.1 and 8.4;
+    // measured 3.1 and 7.0.
     if !T::COMPLEX {
         sinc_bounds[0].fast_single = [3.1, 12.0, 34.0];
     }

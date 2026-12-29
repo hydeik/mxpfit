@@ -7,8 +7,9 @@
 //! and the Prony roots of a fit left the unit disk (issue #79). The error of
 //! a pairwise sum grows with $\log n$.
 //!
-//! The norms of the Lanczos vectors, that of the starting vector and the
-//! inner products of the spectral matrix are taken here. No other sum of a
+//! The norms of the Lanczos vectors, that of the starting vector, the inner
+//! products of the spectral matrix and the norms of the columns of the
+//! [updated QR factorization](crate::updated_qr) are taken here. No other sum of a
 //! fit was found to matter.
 
 use std::ops::AddAssign;

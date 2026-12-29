@@ -341,8 +341,9 @@ impl<T: Scalar> SupportPoints<T> {
         } else {
             let factorized = points.min(n_samples / SAMPLES_PER_POINT);
             let fast = UpdatedQr::<T>::storage(n_samples, factorized)
-                // R; its copy is smaller than the columns below.
-                .matrices::<T>(1, factorized, factorized);
+                // R and its copy.
+                .growing_matrix::<T>(factorized, factorized)
+                .growing_matrix::<T>(factorized, factorized);
             if factorized == points {
                 // The columns of the Loewner matrix for a pair, and the
                 // decomposition of R.
@@ -762,7 +763,8 @@ mod tests {
     use crate::allocations;
     use crate::jacobi_svd::one_sided_jacobi_svd;
     use crate::test_support::{
-        C64, Random, TestScalar, assert_within, samples_of_trial, unit_root, unit_root_difference,
+        C64, Random, TestScalar, assert_within, in_all_scalars, samples_of_trial, unit_root,
+        unit_root_difference,
     };
 
     // The tolerances, in units of the machine epsilon, are about four times the
@@ -1059,10 +1061,7 @@ mod tests {
     #[test]
     fn the_weights_attain_the_minimum_in_all_scalars() {
         for method in METHODS {
-            the_weights_attain_the_minimum::<f32>(method, Constraint::Norm);
-            the_weights_attain_the_minimum::<Complex<f32>>(method, Constraint::Norm);
-            the_weights_attain_the_minimum::<f64>(method, Constraint::Norm);
-            the_weights_attain_the_minimum::<C64>(method, Constraint::Norm);
+            in_all_scalars!(the_weights_attain_the_minimum, method, Constraint::Norm);
         }
     }
 
@@ -1211,10 +1210,11 @@ mod tests {
 
     /// In each step of the faster selection the weights attain the smallest
     /// singular value of the same Loewner matrix, as rounded, and the columns
-    /// of the factorization stay orthonormal. The limits are those of ADR 0013,
-    /// and not taken from a measurement: 3.8 and 556 were measured with the
-    /// prototype. For the Dirichlet kernel and the Bessel function the update
-    /// breaks down without the rebuilds.
+    /// of the factorization stay orthonormal. The limits, 10 and `1e4` machine
+    /// epsilons, are those of the specification (issue #164, ADR 0013), and not
+    /// taken from a measurement: 3.8 and 556 were measured with the prototype.
+    /// For the Dirichlet kernel and the Bessel function the orthogonality is
+    /// lost without the rebuilds.
     fn the_faster_selection_is_as_accurate<T: TestScalar>()
     where
         ComplexOf<T>: TestScalar,
@@ -1229,6 +1229,7 @@ mod tests {
                 let samples = samples_of_trial(trial, &exact, &mut random);
                 kernel.select(&samples, Real::<T>::zero()).unwrap();
                 rebuilds += kernel.rebuilds;
+                assert!(name != "Dirichlet kernel" || kernel.rebuilds > 0);
                 let points = kernel.points.clone();
 
                 // The same steps once more, to look at each.
@@ -1272,7 +1273,7 @@ mod tests {
         );
         assert_within::<T>("excess in a step", worst_excess, 10.0);
         assert_within::<T>("orthogonality in a step", worst_loss, 1e4);
-        assert!(rebuilds > 0 && plain_steps > 0);
+        assert!(plain_steps > 0);
     }
 
     // One test for each scalar, as they take the longest of the module.
@@ -1402,10 +1403,7 @@ mod tests {
     #[test]
     fn the_selection_stops_at_eps_in_all_scalars() {
         for method in METHODS {
-            the_selection_stops_at_eps::<f32>(method);
-            the_selection_stops_at_eps::<Complex<f32>>(method);
-            the_selection_stops_at_eps::<f64>(method);
-            the_selection_stops_at_eps::<C64>(method);
+            in_all_scalars!(the_selection_stops_at_eps, method);
         }
     }
 
@@ -1463,10 +1461,7 @@ mod tests {
     #[test]
     fn the_support_points_of_noise_are_as_many_as_allowed_in_all_scalars() {
         for method in METHODS {
-            the_support_points_of_noise_are_as_many_as_allowed::<f32>(method);
-            the_support_points_of_noise_are_as_many_as_allowed::<Complex<f32>>(method);
-            the_support_points_of_noise_are_as_many_as_allowed::<f64>(method);
-            the_support_points_of_noise_are_as_many_as_allowed::<C64>(method);
+            in_all_scalars!(the_support_points_of_noise_are_as_many_as_allowed, method);
         }
     }
 
@@ -1553,10 +1548,7 @@ mod tests {
     #[test]
     fn an_eps_below_the_rounding_errors_is_raised_in_all_scalars() {
         for method in METHODS {
-            an_eps_below_the_rounding_errors_is_raised::<f32>(method);
-            an_eps_below_the_rounding_errors_is_raised::<Complex<f32>>(method);
-            an_eps_below_the_rounding_errors_is_raised::<f64>(method);
-            an_eps_below_the_rounding_errors_is_raised::<C64>(method);
+            in_all_scalars!(an_eps_below_the_rounding_errors_is_raised, method);
         }
     }
 
@@ -1665,10 +1657,7 @@ mod tests {
     #[test]
     fn an_exact_sum_with_the_fewest_samples_reaches_eps_in_all_scalars() {
         for method in METHODS {
-            an_exact_sum_with_the_fewest_samples_reaches_eps::<f32>(method);
-            an_exact_sum_with_the_fewest_samples_reaches_eps::<Complex<f32>>(method);
-            an_exact_sum_with_the_fewest_samples_reaches_eps::<f64>(method);
-            an_exact_sum_with_the_fewest_samples_reaches_eps::<C64>(method);
+            in_all_scalars!(an_exact_sum_with_the_fewest_samples_reaches_eps, method);
         }
     }
 
@@ -1693,7 +1682,9 @@ mod tests {
             (1000, 10),
             (1000, 47),
             (1000, 100),
-            // Too many support points for the factorization in the end.
+            // Almost as many support points as the factorization serves for, and
+            // more than that.
+            (300, 98),
             (300, 120),
             (1009, 20),
             (4096, 1),
@@ -1754,20 +1745,14 @@ mod tests {
     #[test]
     fn a_repeated_selection_keeps_its_buffers_in_all_scalars() {
         for method in METHODS {
-            a_repeated_selection_keeps_its_buffers::<f32>(method);
-            a_repeated_selection_keeps_its_buffers::<Complex<f32>>(method);
-            a_repeated_selection_keeps_its_buffers::<f64>(method);
-            a_repeated_selection_keeps_its_buffers::<C64>(method);
+            in_all_scalars!(a_repeated_selection_keeps_its_buffers, method);
         }
     }
 
     #[test]
     fn the_storage_is_close_to_what_a_selection_allocates_in_all_scalars() {
         for method in METHODS {
-            the_storage_is_close_to_what_a_selection_allocates::<f32>(method);
-            the_storage_is_close_to_what_a_selection_allocates::<Complex<f32>>(method);
-            the_storage_is_close_to_what_a_selection_allocates::<f64>(method);
-            the_storage_is_close_to_what_a_selection_allocates::<C64>(method);
+            in_all_scalars!(the_storage_is_close_to_what_a_selection_allocates, method);
         }
     }
 }
