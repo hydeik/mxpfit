@@ -14,6 +14,8 @@
 
 use std::ops::AddAssign;
 
+use num_traits::Float;
+
 use crate::scalar::{Field, Real, Scalar};
 
 /// Sums of at most this many terms are not divided.
@@ -36,6 +38,11 @@ pub(crate) fn inner_product<T: Scalar>(x: &[T], y: &[T]) -> T {
 /// The squared Euclidean norm of `x` by pairwise summation.
 pub(crate) fn squared_norm<T: Scalar>(x: &[T]) -> Real<T> {
     pairwise_sum(x, x, |x, _| x.abs2())
+}
+
+/// The Euclidean norm of `x` by pairwise summation.
+pub(crate) fn norm<T: Scalar>(x: &[T]) -> Real<T> {
+    Float::sqrt(squared_norm(x))
 }
 
 /// The sum of `term(x[i], y[i])` over the entries of two vectors of equal

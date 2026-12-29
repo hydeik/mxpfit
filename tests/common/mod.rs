@@ -7,9 +7,19 @@
 //! Every test binary includes the module and uses a part of it.
 #![allow(dead_code, unused_macros)]
 
-use mxpfit::{Complex, ExponentialSum, Grid, Real, Scalar};
+use mxpfit::{Complex, EspiraVariant, ExponentialSum, Grid, Real, Scalar};
 
 pub type C64 = Complex<f64>;
+
+/// All variants of `Espira`. The enum is `#[non_exhaustive]`, so that nothing
+/// here fails to compile when one is missing; `variants` in the unit tests of
+/// `src/espira.rs` does, and points here.
+pub const ESPIRA_VARIANTS: [EspiraVariant; 4] = [
+    EspiraVariant::I,
+    EspiraVariant::II,
+    EspiraVariant::FastI,
+    EspiraVariant::FastII,
+];
 
 /// Conversion of test literals to the four scalars.
 ///

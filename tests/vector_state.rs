@@ -19,7 +19,7 @@ use mxpfit::{
 
 #[macro_use]
 mod common;
-use common::{Literal, far_right};
+use common::{ESPIRA_VARIANTS, Literal, far_right};
 
 for_all_scalars!(
     fast_esprit_leaves_the_upper_parts_clear,
@@ -169,13 +169,6 @@ fn assert_clear_after<R>(call: impl FnOnce() -> R) -> R {
 
 const N: usize = 256;
 
-const VARIANTS: [EspiraVariant; 4] = [
-    EspiraVariant::I,
-    EspiraVariant::II,
-    EspiraVariant::FastI,
-    EspiraVariant::FastII,
-];
-
 /// Samples of a sum of four terms on `[0, 1]`.
 fn samples<T: Literal>() -> Vec<T> {
     let terms = [
@@ -246,7 +239,7 @@ fn espira_leaves_the_upper_parts_clear<T: Literal>() {
         return;
     }
     let samples = samples::<T>();
-    for variant in VARIANTS {
+    for variant in ESPIRA_VARIANTS {
         let mut solver = Espira::<T>::new(N, 20, variant).unwrap();
 
         let fit = assert_clear_after(|| solver.fit(&samples, grid::<T>(), eps::<T>()));
@@ -262,7 +255,7 @@ fn espira_leaves_the_upper_parts_clear_after_an_error<T: Literal>() {
         return;
     }
     let samples = samples::<T>();
-    for variant in VARIANTS {
+    for variant in ESPIRA_VARIANTS {
         let mut solver = Espira::<T>::new(N, 20, variant).unwrap();
 
         let fit = assert_clear_after(|| solver.fit(&samples, far_right::<T>(), eps::<T>()));

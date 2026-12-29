@@ -64,6 +64,24 @@ impl EspiraVariant {
             Self::FastI | Self::FastII => SelectionMethod::Fast,
         }
     }
+
+    /// How the Prony roots are obtained from the support points.
+    fn root_method(self) -> RootMethod {
+        match self {
+            Self::I | Self::FastI => RootMethod::Poles,
+            Self::II | Self::FastII => RootMethod::LoewnerPencil,
+        }
+    }
+}
+
+/// How the Prony roots are obtained from the support points; see
+/// [`EspiraRoots`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RootMethod {
+    /// As the poles of the approximant: ESPIRA-I.
+    Poles,
+    /// As the eigenvalues of a pencil of Loewner matrices: ESPIRA-II.
+    LoewnerPencil,
 }
 
 /// What the last fit of an [`Espira`] did; see [`Espira::last_fit`].
@@ -494,11 +512,11 @@ impl<T: Scalar> Espira<T> {
             ))
             // The matrix of the unit roots and that of the eigenvalue solve.
             .matrices::<T>(2, points, points);
-        match variant {
-            EspiraVariant::I | EspiraVariant::FastI => storage,
+        match variant.root_method() {
+            RootMethod::Poles => storage,
             // Both Loewner matrices, then the upper half of their singular
             // vectors.
-            EspiraVariant::II | EspiraVariant::FastII => {
+            RootMethod::LoewnerPencil => {
                 let cols = points.saturating_mul(2);
                 storage
                     .growing_matrix::<T>(n_samples, cols)
@@ -623,11 +641,9 @@ impl<T: Scalar> Espira<T> {
         // approximant without a support point is within `eps` of the DFT.
         //
         let selection = self.support.select(scaled_samples, eps)?;
-        let roots = match self.variant {
-            EspiraVariant::I | EspiraVariant::FastI => {
-                self.prony_roots.poles_of_the_approximant(&self.support)?
-            }
-            EspiraVariant::II | EspiraVariant::FastII => self
+        let roots = match self.variant.root_method() {
+            RootMethod::Poles => self.prony_roots.poles_of_the_approximant(&self.support)?,
+            RootMethod::LoewnerPencil => self
                 .prony_roots
                 .roots_of_the_loewner_pencil(&self.support)?,
         };
@@ -651,16 +667,24 @@ mod tests {
     use super::*;
     use crate::allocations;
 
+    /// All variants. A new one does not compile until it has its place here;
+    /// it then belongs into `ESPIRA_VARIANTS` in `tests/common/mod.rs` and into
+    /// `tests/solver_contract.rs` as well, where the compiler does not ask for
+    /// it.
+    fn variants() -> impl Iterator<Item = EspiraVariant> {
+        std::iter::successors(Some(EspiraVariant::I), |variant| match variant {
+            EspiraVariant::I => Some(EspiraVariant::II),
+            EspiraVariant::II => Some(EspiraVariant::FastI),
+            EspiraVariant::FastI => Some(EspiraVariant::FastII),
+            EspiraVariant::FastII => None,
+        })
+    }
+
     /// A fit of one term holds less than 150 numbers for each sample; with
     /// that many, the storage would fill the largest allocation.
     fn dimensions_below_the_bound_are_accepted<T: Scalar>() {
         let n_samples = isize::MAX as usize / (150 * size_of::<T>());
-        for variant in [
-            EspiraVariant::I,
-            EspiraVariant::II,
-            EspiraVariant::FastI,
-            EspiraVariant::FastII,
-        ] {
+        for variant in variants() {
             let allocations = allocations::count(|| {
                 let storage = Espira::<T>::storage(n_samples, 1, variant);
                 assert_eq!(storage.check(), Ok(()));

@@ -28,7 +28,7 @@ use faer::linalg::matmul::matmul;
 use faer::{Accum, ColMut, ColRef, MatRef, Par};
 use num_traits::{Float, One, Zero};
 
-use crate::pairwise::squared_norm;
+use crate::pairwise::{self, squared_norm};
 use crate::prony::real_of;
 use crate::scalar::{Real, Scalar};
 use crate::scratch::refill;
@@ -252,7 +252,7 @@ impl<T: Scalar> UpdatedQr<T> {
         let q = MatRef::from_column_major_slice(q, rows, cols);
 
         // The passes of Gram-Schmidt: v <- v - Q K^-1 Q^H v.
-        let mut norm = norm_of(v);
+        let mut norm = pairwise::norm(v);
         self.coefficients
             .entries
             .resize(self.coefficients.entries.len() + cols, zero);
@@ -270,7 +270,7 @@ impl<T: Scalar> UpdatedQr<T> {
                 *sum += x;
             }
             let before = norm;
-            norm = norm_of(v);
+            norm = pairwise::norm(v);
             if pass >= LEAST_PASSES && norm > real_of::<T>(FRACTION_LEFT) * before {
                 break;
             }
@@ -319,11 +319,6 @@ impl<T: Scalar> UpdatedQr<T> {
             }
         }
     }
-}
-
-/// The Euclidean norm of `v`.
-fn norm_of<T: Scalar>(v: &[T]) -> Real<T> {
-    Float::sqrt(squared_norm(v))
 }
 
 /// Replaces `out` by $Q^{\ast} v$.

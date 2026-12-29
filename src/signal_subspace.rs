@@ -29,7 +29,7 @@ use crate::dense_decomposition::{SingularVectors, SvdWorkspace};
 use crate::error::{Error, Parameter, Stage};
 use crate::hankel::HankelOperator;
 use crate::lanczos::PartialLanczosBidiagonalization;
-use crate::pairwise::squared_norm;
+use crate::pairwise::norm;
 use crate::prony::{Dimensions, check_finite};
 use crate::scalar::{Real, Scalar};
 use crate::scratch::{Scratch, refill};
@@ -492,7 +492,7 @@ fn normalize<T: Scalar>(v: &mut [T]) -> bool {
     for x in v.iter_mut() {
         *x = x.div_real(largest);
     }
-    let scale = Real::<T>::one() / Float::sqrt(squared_norm(v));
+    let scale = Real::<T>::one() / norm(v);
     for x in v.iter_mut() {
         *x = x.mul_real(scale);
     }
