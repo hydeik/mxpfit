@@ -13,8 +13,7 @@ use std::sync::OnceLock;
 use faer::linalg::matmul::matmul;
 use faer::{Accum, Mat, Par};
 use mxpfit::{
-    BalancedTruncation, Complex, Error, Espira, EspiraVariant, Esprit, ExponentialSum, FastEsprit,
-    Grid, Real,
+    BalancedTruncation, Complex, Error, Espira, Esprit, ExponentialSum, FastEsprit, Grid, Real,
 };
 
 #[macro_use]
