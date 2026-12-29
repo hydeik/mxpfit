@@ -34,7 +34,10 @@ use crate::support_points::{SelectionMethod, SupportPoints};
 ///
 /// All variants solve for the weights of the sum in the same way. There is no
 /// default, as neither ESPIRA-I nor ESPIRA-II is recommended over the other;
-/// [`Espira`] has measurements of both.
+/// [`Espira`] has measurements of all four variants.
+///
+/// For `f32` samples the fast variants can in rare cases have a larger residual
+/// than the plain ones. Convert the samples to `f64` where the accuracy counts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum EspiraVariant {
@@ -333,9 +336,9 @@ pub struct EspiraFitInfo {
 /// ([`EspiraFitInfo::approximant_error`]). It is **not a bound on the
 /// residual** of the fit, for which look at [`EspiraFitInfo::residual`]. The
 /// largest ratio of the residual to `eps` was measured on the machine
-/// [above](#measurements) for the samples $f(x_0 + k \\, \delta)$, $k = 0,
-/// \dots, N - 1$, of nine functions, with 20 values of `eps` in every decade,
-/// from `1e-4` to `1e-10` in double and from `1e-2` to `1e-4` in single
+/// [above](#measurements) for the samples $f(x_0 + k \\, \delta)$,
+/// $k = 0, \dots, N - 1$, of nine functions, with 20 values of `eps` in every
+/// decade, from `1e-4` to `1e-10` in double and from `1e-2` to `1e-4` in single
 /// precision:
 ///
 /// | $f(x)$ | $x_0$ | $\delta$ | $N$ | `I`, `f64` | `FastI`, `f64` | `II`, `f64` | `FastII`, `f64` | `I`, `f32` | `FastI`, `f32` | `II`, `f32` | `FastII`, `f32` |
@@ -422,9 +425,11 @@ pub struct EspiraFitInfo {
 ///
 /// For `f32` samples [`FastI`](EspiraVariant::FastI) and
 /// [`FastII`](EspiraVariant::FastII) can in rare cases have a larger residual
-/// than [`I`](EspiraVariant::I) and [`II`](EspiraVariant::II). The largest
-/// ratio of the residual to `eps` [above](#the-accuracy-eps) is up to about five
-/// times that of the plain variant.
+/// than [`I`](EspiraVariant::I) and [`II`](EspiraVariant::II). In the table
+/// [above](#the-accuracy-eps) the largest ratio of the residual to `eps` is two
+/// to five times that of the plain variant for four of the functions with
+/// `FastI` and for one with `FastII`, and about the same for the others. It
+/// can be larger for other samples.
 ///
 /// Convert the samples to `f64` where the accuracy or the number of terms
 /// counts.

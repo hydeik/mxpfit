@@ -6,11 +6,12 @@
 //! ```
 //!
 //! It prints the first three tables of the documentation of [`Espira`], in
-//! Markdown, with a row or a column for each [`EspiraVariant`]. All fits are in double precision, and [`FastEsprit`] has the window length
-//! $N / 2$. The noise has a fixed seed. The times are those of a fit alone,
-//! without the creation of the solver; they depend on the machine. The
-//! results depend on the platform where a fit is sensitive to rounding errors,
-//! as the documentation tells.
+//! Markdown, with a row or a column for each [`EspiraVariant`]. All fits are
+//! in double precision, and [`FastEsprit`] has the window length $N / 2$. The
+//! noise has a fixed seed. The times are those of a fit alone, without the
+//! creation of the solver; they depend on the machine. The results depend on
+//! the platform where a fit is sensitive to rounding errors, as the
+//! documentation tells.
 
 use std::error::Error;
 use std::f64::consts::PI;
