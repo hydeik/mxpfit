@@ -24,7 +24,7 @@ python3 examples/acceptance_179.py time time/run-*.tsv
 | condition | result | |
 |---|---|---|
 | Accuracy, criterion (2), arm64 | 0 of 2682 judged cells beyond the limits; with 1000 trials 0 of 36 | met |
-| Accuracy, criterion (2), x86-64 | not measured yet, see below | **open** |
+| Accuracy, criterion (2), x86-64 | 0 of 2682 judged cells beyond the limits; with 1000 trials 0 of 36 | met |
 | Speed, `N >= 1000`, at least 2.5 in the median | 2.76 on the samples of #174, the source of the 2.8 (2.38 on the older samples of the prototype) | met on the former, see below |
 | Speed, `N = 120`, not slower | gains of 1.19 to 1.33, median 1.27 | met |
 
@@ -276,6 +276,217 @@ Times in ms with the support points in brackets, median of 10 runs:
 
 Speed, judged by the set `174`: MET
 
-## x86-64
+## Results on x86-64
 
-Open. The workflow `.github/workflows/acceptance-179.yml` runs on a push of `measure/179-acceptance`. It repeats the accuracy measurement in full, with a job that fails if a judged cell is beyond the limits or missing, and runs `scripts/check.sh test`. The tables are in the log, in the summary of the run and in its artifacts.
+Run 52622428651 of the workflow, at 0132efc (library of 6d65c5e), Intel Xeon Platinum 8573C.
+
+### `fits-f64`
+
+Cells beyond the limits; `plain-again` is the baseline with other moves of the samples:
+
+| type | method | beyond | beyond, `eps` raised to `100 u` | failed fits, plain | failed fits, method |
+|---|---|---|---|---|---|
+| f64 | plain-again | 0 of 1338 | 0 of 446 | 0 | 0 |
+| f64 | fast | 0 of 1338 | 4 of 446 | 0 | 0 |
+
+Cells beyond the limits, residual / `eps` as median / 90th percentile / largest:
+
+None.
+
+The same with `eps` raised to `100 u`, residual / `eps` as median / 90th percentile / largest:
+
+| type | variant | case | eps | method | plain | method | share of the limit | points | terms |
+|---|---|---|---|---|---|---|---|---|---|
+| f64 | II | sinc | 1e-17 | fast | 4.67e+03 / 8e+03 / 1.19e+05 | 5.28e+03 / 9.1e+04 / 1.39e+05 | 227 % | 26 -> 26 | 21 -> 21 |
+| f64 | I | H0(1+x) | 1e-17 | fast | 1.48 / 12.4 / 41.7 | 7.44 / 18.7 / 30.5 | 101 % | 27 -> 25 | 25 -> 24 |
+| f64 | II | complex Gaussian | 1e-17 | fast | 4.86e+05 / 5.44e+06 / 1.46e+09 | 4.71e+05 / 1.2e+08 / 1.46e+09 | 442 % | 26 -> 26 | 24 -> 24 |
+| f64 | I | seed 69 | 1e-17 | fast | 6 / 15.6 / 48.5 | 57.5 / 108 / 185 | 192 % | 28 -> 26 | 26 -> 25 |
+
+The ten cells of the fast variants nearest to the limits, double precision:
+
+| type | variant | case | eps | method | plain | method | share of the limit | points | terms |
+|---|---|---|---|---|---|---|---|---|---|
+| f64 | II | Dirichlet kernel | 1e-8 | fast | 0.663 / 3.14 / 9.31 | 1.73 / 3.43 / 13.4 | 52 % | 48 -> 48 | 47 -> 47 |
+| f64 | I | Dirichlet kernel | 1e-12 | fast | 8.91 / 19.2 / 456 | 9.48 / 28.8 / 199 | 30 % | 56 -> 56 | 53 -> 53 |
+| f64 | I | seed 54 | 1e-12 | fast | 0.281 / 0.393 / 0.537 | 0.317 / 0.479 / 0.632 | 24 % | 26 -> 26 | 24 -> 24 |
+| f64 | I | seed 109 | 1e-12 | fast | 0.267 / 0.412 / 0.607 | 0.302 / 0.459 / 0.617 | 22 % | 24 -> 24 | 22 -> 22 |
+| f64 | I | seed 152 | 1e-12 | fast | 0.674 / 1 / 1.31 | 0.744 / 1.02 / 1.22 | 22 % | 23 -> 23 | 22 -> 22 |
+| f64 | I | seed 170 | 1e-12 | fast | 0.254 / 0.472 / 0.704 | 0.283 / 0.506 / 0.626 | 21 % | 8 -> 8 | 6 -> 6 |
+| f64 | I | seed 174 | 1e-12 | fast | 0.309 / 0.454 / 0.773 | 0.305 / 0.473 / 0.563 | 21 % | 23 -> 23 | 22 -> 22 |
+| f64 | I | 5 terms, each 1e-3 of the last | 1e-12 | fast | 0.951 / 1.1 / 1.35 | 0.988 / 1.13 / 1.2 | 21 % | 10 -> 10 | 8 -> 8 |
+| f64 | I | complex Gaussian | 1e-12 | fast | 1.84 / 1.98 / 2.13 | 1.88 / 2.03 / 2.21 | 21 % | 24 -> 24 | 23 -> 23 |
+| f64 | I | seed 38 | 1e-12 | fast | 0.354 / 0.489 / 0.645 | 0.355 / 0.501 / 0.614 | 20 % | 20 -> 20 | 18 -> 18 |
+
+Criterion (2): 0 of 1338 judged cells beyond the limits. MET
+
+### `fits-c64`
+
+Cells beyond the limits; `plain-again` is the baseline with other moves of the samples:
+
+| type | method | beyond | beyond, `eps` raised to `100 u` | failed fits, plain | failed fits, method |
+|---|---|---|---|---|---|
+| c64 | plain-again | 0 of 1344 | 0 of 448 | 0 | 0 |
+| c64 | fast | 0 of 1344 | 0 of 448 | 0 | 0 |
+
+Cells beyond the limits, residual / `eps` as median / 90th percentile / largest:
+
+None.
+
+The same with `eps` raised to `100 u`, residual / `eps` as median / 90th percentile / largest:
+
+None.
+
+The ten cells of the fast variants nearest to the limits, double precision:
+
+| type | variant | case | eps | method | plain | method | share of the limit | points | terms |
+|---|---|---|---|---|---|---|---|---|---|
+| c64 | I | seed 39 | 1e-12 | fast | 0.249 / 0.393 / 0.609 | 0.307 / 0.523 / 0.793 | 26 % | 8 -> 8 | 7 -> 7 |
+| c64 | I | Dirichlet kernel | 1e-12 | fast | 0.732 / 4.19 / 8.03 | 0.956 / 4.95 / 8.17 | 26 % | 54 -> 54 | 53 -> 53 |
+| c64 | I | seed 38 | 1e-12 | fast | 0.374 / 0.664 / 0.845 | 0.441 / 0.664 / 0.995 | 22 % | 10 -> 10 | 9 -> 9 |
+| c64 | I | on frequencies, over a decay | 1e-12 | fast | 0.262 / 0.388 / 0.627 | 0.255 / 0.416 / 0.656 | 21 % | 6 -> 6 | 5 -> 5 |
+| c64 | I | seed 16 | 1e-12 | fast | 0.247 / 0.416 / 0.572 | 0.281 / 0.426 / 0.781 | 20 % | 9 -> 9 | 8 -> 8 |
+| c64 | I | complex Gaussian | 1e-12 | fast | 1.83 / 2.24 / 2.65 | 1.85 / 2.28 / 2.75 | 20 % | 21 -> 21 | 20 -> 20 |
+| c64 | I | off a frequency by 1e-6 | 1e-12 | fast | 0.204 / 0.413 / 0.534 | 0.199 / 0.417 / 0.671 | 20 % | 6 -> 6 | 5 -> 5 |
+| c64 | I | seed 5 | 1e-12 | fast | 0.253 / 0.407 / 0.664 | 0.285 / 0.409 / 0.56 | 20 % | 6 -> 6 | 5 -> 5 |
+| c64 | I | 14 terms, each 1e-1 of the last | 1e-12 | fast | 4.51 / 4.75 / 5.27 | 4.54 / 4.74 / 5.18 | 20 % | 12 -> 12 | 11 -> 11 |
+| c64 | I | sinc | 1e-12 | fast | 0.894 / 0.903 / 0.909 | 0.896 / 0.905 / 0.912 | 20 % | 22 -> 22 | 21 -> 21 |
+
+Criterion (2): 0 of 1344 judged cells beyond the limits. MET
+
+### `tail-f64`
+
+Cells beyond the limits; `plain-again` is the baseline with other moves of the samples:
+
+| type | method | beyond | beyond, `eps` raised to `100 u` | failed fits, plain | failed fits, method |
+|---|---|---|---|---|---|
+| f64 | plain-again | 0 of 30 | 0 of 10 | 0 | 0 |
+| f64 | fast | 0 of 30 | 3 of 10 | 0 | 0 |
+
+Cells beyond the limits, residual / `eps` as median / 90th percentile / largest:
+
+None.
+
+The same with `eps` raised to `100 u`, residual / `eps` as median / 90th percentile / largest:
+
+| type | variant | case | eps | method | plain | method | share of the limit | points | terms |
+|---|---|---|---|---|---|---|---|---|---|
+| f64 | II | sinc | 1e-17 | fast | 4.84e+03 / 1.05e+04 / 1.93e+05 | 4.99e+03 / 9.12e+04 / 1.99e+05 | 173 % | 26 -> 26 | 21 -> 21 |
+| f64 | II | complex Gaussian | 1e-17 | fast | 4.8e+05 / 5.48e+06 / 1.46e+09 | 4.7e+05 / 1.2e+08 / 1.46e+09 | 440 % | 26 -> 28 | 24 -> 24 |
+| f64 | I | seed 69 | 1e-17 | fast | 6.46 / 26.9 / 207 | 43.7 / 120 / 277 | 135 % | 28 -> 26 | 26 -> 25 |
+
+The ten cells of the fast variants nearest to the limits, double precision:
+
+| type | variant | case | eps | method | plain | method | share of the limit | points | terms |
+|---|---|---|---|---|---|---|---|---|---|
+| f64 | II | Dirichlet kernel | 1e-8 | fast | 0.635 / 2.93 / 33.1 | 1.54 / 3.9 / 14.4 | 49 % | 48 -> 48 | 47 -> 47 |
+| f64 | I | Dirichlet kernel | 1e-12 | fast | 8.68 / 19.9 / 456 | 10 / 43.7 / 466 | 44 % | 56 -> 56 | 53 -> 53 |
+| f64 | I | seed 69 | 1e-12 | fast | 0.523 / 0.914 / 1.48 | 0.476 / 0.921 / 1.73 | 20 % | 24 -> 24 | 22 -> 22 |
+| f64 | I | H0(1+x) | 1e-12 | fast | 2.05 / 2.07 / 2.11 | 2.05 / 2.07 / 2.11 | 20 % | 23 -> 23 | 21 -> 21 |
+| f64 | II | sinc | 1e-4 | fast | 0.45 / 0.45 / 0.45 | 0.45 / 0.45 / 0.45 | 20 % | 12 -> 12 | 11 -> 11 |
+| f64 | II | sinc | 1e-12 | fast | 2.1 / 3.49 / 5.54 | 2.1 / 3.49 / 5.54 | 20 % | 22 -> 22 | 21 -> 21 |
+| f64 | I | H0(1+x) | 1e-4 | fast | 3.5 / 3.5 / 3.5 | 3.5 / 3.5 / 3.5 | 20 % | 12 -> 12 | 10 -> 10 |
+| f64 | I | H0(1+x) | 1e-8 | fast | 2.79 / 2.79 / 2.79 | 2.79 / 2.79 / 2.79 | 20 % | 17 -> 17 | 16 -> 16 |
+| f64 | II | H0(1+x) | 1e-12 | fast | 4.62 / 12.7 / 24.2 | 4.62 / 12.7 / 24.2 | 20 % | 23 -> 23 | 22 -> 22 |
+| f64 | II | complex Gaussian | 1e-4 | fast | 0.726 / 0.726 / 0.726 | 0.726 / 0.726 / 0.726 | 20 % | 14 -> 14 | 13 -> 13 |
+
+Criterion (2): 0 of 30 judged cells beyond the limits. MET
+
+### `tail-c64`
+
+Cells beyond the limits; `plain-again` is the baseline with other moves of the samples:
+
+| type | method | beyond | beyond, `eps` raised to `100 u` | failed fits, plain | failed fits, method |
+|---|---|---|---|---|---|
+| c64 | plain-again | 0 of 6 | 0 of 2 | 0 | 0 |
+| c64 | fast | 0 of 6 | 0 of 2 | 0 | 0 |
+
+Cells beyond the limits, residual / `eps` as median / 90th percentile / largest:
+
+None.
+
+The same with `eps` raised to `100 u`, residual / `eps` as median / 90th percentile / largest:
+
+None.
+
+The ten cells of the fast variants nearest to the limits, double precision:
+
+| type | variant | case | eps | method | plain | method | share of the limit | points | terms |
+|---|---|---|---|---|---|---|---|---|---|
+| c64 | I | Dirichlet kernel | 1e-12 | fast | 0.744 / 4.28 / 11 | 0.901 / 5.48 / 10.9 | 26 % | 54 -> 54 | 53 -> 53 |
+| c64 | II | Dirichlet kernel | 1e-8 | fast | 0.0397 / 0.566 / 4.18 | 0.0473 / 0.602 / 8.26 | 21 % | 48 -> 48 | 47 -> 47 |
+| c64 | II | Dirichlet kernel | 1e-12 | fast | 1.73e+03 / 2.58e+03 / 1.74e+04 | 1.78e+03 / 2.64e+03 / 1.36e+04 | 21 % | 54 -> 54 | 50 -> 50 |
+| c64 | I | Dirichlet kernel | 1e-4 | fast | 0.0481 / 12.6 / 53.1 | 0.0488 / 12.4 / 50.6 | 20 % | 42 -> 42 | 41 -> 40 |
+| c64 | I | Dirichlet kernel | 1e-8 | fast | 0.0579 / 0.161 / 2.15 | 0.0596 / 0.156 / 2.82 | 8 % | 48 -> 48 | 47 -> 47 |
+| c64 | II | Dirichlet kernel | 1e-4 | fast | 0.0649 / 0.12 / 1.4 | 0.0911 / 0.12 / 0.833 | 6 % | 42 -> 42 | 41 -> 41 |
+
+Criterion (2): 0 of 6 judged cells beyond the limits. MET
+
+### `fits-f32`
+
+Cells beyond the limits; `plain-again` is the baseline with other moves of the samples:
+
+| type | method | beyond | beyond, `eps` raised to `100 u` | failed fits, plain | failed fits, method |
+|---|---|---|---|---|---|
+| f32 | plain-again | 1 of 1338 | 1 of 446 | 0 | 0 |
+| f32 | fast | 1 of 1338 | 4 of 446 | 0 | 0 |
+
+Cells beyond the limits, residual / `eps` as median / 90th percentile / largest:
+
+| type | variant | case | eps | method | plain | method | share of the limit | points | terms |
+|---|---|---|---|---|---|---|---|---|---|
+| f32 | II | J0(100 pi x) | 1e-2 | plain-again | 0.586 / 0.587 / 3.09 | 0.586 / 3.08 / 3.09 | 105 % | 9 -> 9 | 8 -> 8 |
+| f32 | I | sinc | 1e-4 | fast | 0.294 / 0.449 / 1.72 | 0.45 / 4.51 / 13.1 | 201 % | 13 -> 12 | 11 -> 11 |
+
+The same with `eps` raised to `100 u`, residual / `eps` as median / 90th percentile / largest:
+
+| type | variant | case | eps | method | plain | method | share of the limit | points | terms |
+|---|---|---|---|---|---|---|---|---|---|
+| f32 | II | seed 40 | 1e-9 | plain-again | 3.24 / 218 / 223 | 212 / 222 / 226 | 1306 % | 29 -> 31 | 27 -> 26 |
+| f32 | I | 1/(1+x) | 1e-9 | fast | 2.96 / 7.97 / 58.8 | 3.58 / 66.3 / 114 | 166 % | 5 -> 5 | 4 -> 4 |
+| f32 | I | sinc | 1e-9 | fast | 0.356 / 3.08 / 4.01 | 2.93 / 4.66 / 27.7 | 146 % | 17 -> 13 | 15 -> 11 |
+| f32 | I | seed 69 | 1e-9 | fast | 4.55 / 29.4 / 67.9 | 35.8 / 70.5 / 98.4 | 157 % | 26 -> 24 | 24 -> 22 |
+| f32 | I | seed 170 | 1e-9 | fast | 1.21 / 4.16 / 19 | 17 / 23.1 / 26.1 | 281 % | 10 -> 8 | 9 -> 6 |
+
+Single precision only: for information, nothing is judged.
+
+### `fits-c32`
+
+Cells beyond the limits; `plain-again` is the baseline with other moves of the samples:
+
+| type | method | beyond | beyond, `eps` raised to `100 u` | failed fits, plain | failed fits, method |
+|---|---|---|---|---|---|
+| c32 | plain-again | 0 of 1344 | 0 of 448 | 0 | 0 |
+| c32 | fast | 0 of 1344 | 0 of 448 | 0 | 0 |
+
+Cells beyond the limits, residual / `eps` as median / 90th percentile / largest:
+
+None.
+
+The same with `eps` raised to `100 u`, residual / `eps` as median / 90th percentile / largest:
+
+None.
+
+Single precision only: for information, nothing is judged.
+
+### `tail-f32`
+
+Cells beyond the limits; `plain-again` is the baseline with other moves of the samples:
+
+| type | method | beyond | beyond, `eps` raised to `100 u` | failed fits, plain | failed fits, method |
+|---|---|---|---|---|---|
+| f32 | plain-again | 0 of 24 | 0 of 8 | 0 | 0 |
+| f32 | fast | 1 of 24 | 1 of 8 | 0 | 0 |
+
+Cells beyond the limits, residual / `eps` as median / 90th percentile / largest:
+
+| type | variant | case | eps | method | plain | method | share of the limit | points | terms |
+|---|---|---|---|---|---|---|---|---|---|
+| f32 | I | sinc | 1e-4 | fast | 0.338 / 0.542 / 2.23 | 0.392 / 4.98 / 18.9 | 184 % | 13 -> 12 | 11 -> 11 |
+
+The same with `eps` raised to `100 u`, residual / `eps` as median / 90th percentile / largest:
+
+| type | variant | case | eps | method | plain | method | share of the limit | points | terms |
+|---|---|---|---|---|---|---|---|---|---|
+| f32 | I | sinc | 1e-9 | fast | 0.405 / 3.15 / 4.62 | 2.62 / 3.75 / 38.6 | 129 % | 15 -> 13 | 15 -> 11 |
+
+Single precision only: for information, nothing is judged.
