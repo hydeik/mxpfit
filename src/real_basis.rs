@@ -21,6 +21,7 @@
 //! frequency it belongs to.
 
 use std::marker::PhantomData;
+use std::ops::Range;
 
 use crate::prony::{ComplexOf, real_of, to_complex};
 use crate::scalar::{Field, Real, Scalar};
@@ -44,6 +45,19 @@ impl<T: Scalar> RealBasis<T> {
     /// when it is its own partner, and for complex samples.
     pub(crate) fn partner(self, k: usize) -> Option<usize> {
         (T::IS_REAL && k != 0 && 2 * k != self.n_samples).then(|| self.n_samples - k)
+    }
+
+    /// The rows of the DFT frequency `k` in a matrix of
+    /// [`append_matrix`](Self::append_matrix) with a row for every DFT
+    /// frequency, where `k` stands for its partner as well.
+    pub(crate) fn rows(self, k: usize) -> Range<usize> {
+        if T::IS_REAL {
+            // One for 0 and two for each of the others before `k`.
+            let first = (2 * k).saturating_sub(1);
+            first..first + 1 + usize::from(self.partner(k).is_some())
+        } else {
+            k..k + 1
+        }
     }
 
     /// The DFT frequencies of `points` without the partners that follow
@@ -178,6 +192,7 @@ impl<T: Scalar> RealBasis<T> {
 #[cfg(test)]
 mod tests {
     use faer::Mat;
+    use num_traits::One;
 
     use super::*;
     use crate::test_support::{C64, Random, TestScalar, in_all_scalars};
@@ -192,6 +207,32 @@ mod tests {
         (9, &[4, 5, 0, 1, 8]),
         (9, &[2, 7]),
     ];
+
+    /// The rows of the DFT frequencies stored follow each other, and are as many
+    /// as there are samples.
+    fn every_row_belongs_to_a_frequency<T: TestScalar>() {
+        for n in [4, 5, 8, 9] {
+            let basis = RealBasis::<T>::new(n);
+            let stored = if T::IS_REAL { n / 2 + 1 } else { n };
+            let mut next = 0;
+            for k in 0..stored {
+                let rows = basis.rows(k);
+                assert_eq!(rows.start, next);
+                let mut matrix = Vec::new();
+                let entry =
+                    |_| |_| <ComplexOf<T> as Field>::from_re_im(Real::<T>::one(), Real::<T>::one());
+                basis.append_matrix(&[k], &[0], entry, &mut matrix);
+                assert_eq!(rows.len(), matrix.len(), "{n}, {k}");
+                next = rows.end;
+            }
+            assert_eq!(next, n);
+        }
+    }
+
+    #[test]
+    fn every_row_belongs_to_a_frequency_in_all_scalars() {
+        in_all_scalars!(every_row_belongs_to_a_frequency);
+    }
 
     /// The basis vectors of the DFT frequencies `points`, written out.
     fn basis_vectors<T: TestScalar>(n: usize, points: &[usize]) -> Mat<C64> {

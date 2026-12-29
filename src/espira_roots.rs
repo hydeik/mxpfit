@@ -348,6 +348,7 @@ mod tests {
     use num_complex::Complex;
 
     use super::*;
+    use crate::support_points::SelectionMethod;
     use crate::test_support::{
         C64, Random, TestScalar, assert_within, samples_of_trial, unit_root, unit_root_difference,
     };
@@ -747,7 +748,7 @@ mod tests {
 
     #[test]
     fn a_selection_without_support_points_has_no_roots() {
-        let mut support = SupportPoints::<f64>::new(8, 2);
+        let mut support = SupportPoints::<f64>::new(8, 2, SelectionMethod::Plain);
         support.select(&[0.0; 8], 1e-10).unwrap();
         let mut kernel = EspiraRoots::new();
         // The roots of a computation before are dropped.
@@ -793,7 +794,7 @@ mod tests {
     fn a_repeated_computation_of_the_pencil_allocates_nothing<T: TestScalar>() {
         let mut random = Random(1480);
         let samples: Vec<T> = (0..24).map(|_| random.scalar()).collect();
-        let mut support = SupportPoints::<T>::new(24, 6);
+        let mut support = SupportPoints::<T>::new(24, 6, SelectionMethod::Plain);
         support.select(&samples, T::real_from_f64(1e-4)).unwrap();
         let mut kernel = EspiraRoots::<T>::new();
         let mut run = || {
@@ -827,7 +828,7 @@ mod tests {
                 if 2 * max_terms + 2 > n {
                     continue;
                 }
-                let mut support = SupportPoints::<T>::new(n, max_terms);
+                let mut support = SupportPoints::<T>::new(n, max_terms, SelectionMethod::Plain);
                 for _ in 0..30 {
                     let samples: Vec<T> = (0..n).map(|_| random.scalar()).collect();
                     support.select(&samples, T::real_from_f64(1e-4)).unwrap();
@@ -871,7 +872,7 @@ mod tests {
         let mut zero_sums = 0;
         for n in 4..=8 {
             for terms in 1..=(n - 2) / 2 {
-                let mut support = SupportPoints::<T>::new(n, terms);
+                let mut support = SupportPoints::<T>::new(n, terms, SelectionMethod::Plain);
                 for _ in 0..200 {
                     let roots = separated_roots::<T>(terms, &mut random);
                     let exact: Vec<T> = (0..n)
@@ -923,7 +924,7 @@ mod tests {
         let mut worst = [0.0f64; 2];
         for (n, max_terms) in [(4, 1), (5, 1), (8, 3), (64, 1), (64, 10), (65, 10)] {
             let exact = vec![T::one_impl(); n];
-            let mut support = SupportPoints::<T>::new(n, max_terms);
+            let mut support = SupportPoints::<T>::new(n, max_terms, SelectionMethod::Plain);
             for trial in 0..20 {
                 let samples = samples_of_trial(trial, &exact, &mut random);
                 support.select(&samples, T::real_from_f64(1e-4)).unwrap();
@@ -958,7 +959,7 @@ mod tests {
         let samples: Vec<T> = (0..1024)
             .map(|k| T::from_parts(1.0 / (1.0 + k as f64 / 16.0), 0.0))
             .collect();
-        let mut support = SupportPoints::<T>::new(1024, 30);
+        let mut support = SupportPoints::<T>::new(1024, 30, SelectionMethod::Plain);
         let selection = support.select(&samples, T::real_from_f64(1e-2)).unwrap();
         let points = support.points().len();
         assert!(!selection.capped && (2..=30).contains(&points));

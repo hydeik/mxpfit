@@ -49,7 +49,12 @@ for_real_scalars!(
     a_negative_real_root_is_split_and_counts_once,
 );
 
-const VARIANTS: [EspiraVariant; 2] = [EspiraVariant::I, EspiraVariant::II];
+const VARIANTS: [EspiraVariant; 4] = [
+    EspiraVariant::I,
+    EspiraVariant::II,
+    EspiraVariant::FastI,
+    EspiraVariant::FastII,
+];
 
 /// `1 <= max_terms` and `2 max_terms + 2 <= n_samples`, for all scalars.
 fn a_maximum_number_of_terms_out_of_range_is_rejected<T: Sample>() {
@@ -767,86 +772,125 @@ const DOUBLE_ACCURACIES: [f64; 4] = [1.0e-4, 1.0e-6, 1.0e-8, 1.0e-10];
 /// Bounds of the residual relative to `eps`, one for each of the accuracies
 /// above.
 struct ResidualBounds {
-    variant: EspiraVariant,
+    plain: EspiraVariant,
+    fast: EspiraVariant,
     single: [f64; 3],
+    /// Those of the fast variant, where they are others.
+    fast_single: [f64; 3],
     double: [f64; 4],
 }
 
 /// `eps` bounds the approximant error, and the residual follows it by a
-/// factor that depends on the samples, on `eps` and on the variant.
+/// factor that depends on the samples, on `eps` and on the variant. The fast
+/// variant gets the samples of the plain one: a few in a hundred of those moved
+/// by rounding errors can have a much larger factor than the others, in both.
 fn assert_residuals_follow_the_accuracy<T: Sample>(
     name: &str,
     samples: &[T],
     bounds: [ResidualBounds; 2],
 ) {
     let mut random = Random(1225);
-    for ResidualBounds {
-        variant,
-        single,
-        double,
-    } in bounds
-    {
-        let (accuracies, bounds): (&[f64], &[f64]) = if T::SINGLE {
-            (&SINGLE_ACCURACIES, &single)
+    for bounds in bounds {
+        let accuracies: &[f64] = if T::SINGLE {
+            &SINGLE_ACCURACIES
         } else {
-            (&DOUBLE_ACCURACIES, &double)
+            &DOUBLE_ACCURACIES
         };
-        let mut solver = Espira::<T>::new(samples.len(), 40, variant).unwrap();
-        for (&accuracy, &bound) in accuracies.iter().zip(bounds) {
-            let mut largest_ratio = 0.0f64;
+        let mut solvers = [
+            (bounds.plain, bounds.single),
+            (bounds.fast, bounds.fast_single),
+        ]
+        .map(|(variant, single)| {
+            let solver = Espira::<T>::new(samples.len(), 40, variant).unwrap();
+            let bounds = if T::SINGLE {
+                single.to_vec()
+            } else {
+                bounds.double.to_vec()
+            };
+            (variant, solver, bounds)
+        });
+        for (i, &accuracy) in accuracies.iter().enumerate() {
+            let mut largest_ratios = [0.0f64; 2];
             for trial in 0..=PERTURBED_TRIALS {
                 let samples = samples_of_trial(trial, samples, &mut random);
+                for ((_, solver, _), largest_ratio) in solvers.iter_mut().zip(&mut largest_ratios) {
+                    let sum = solver
+                        .fit(&samples, unit_grid::<T>(), T::real_of(accuracy))
+                        .unwrap();
 
-                let sum = solver
-                    .fit(&samples, unit_grid::<T>(), T::real_of(accuracy))
-                    .unwrap();
-
-                let info = *solver.last_fit().unwrap();
-                assert!(!info.capped, "{name}: {info:?}");
-                // `eps` in the precision of the scalar.
-                let highest = accuracy * (1.0 + T::EPSILON);
-                assert!(info.approximant_error <= highest, "{name}: {info:?}");
-                let error = relative_error(&T::widen(sum), &samples);
-                largest_ratio = largest_ratio.max(error / accuracy);
+                    let info = *solver.last_fit().unwrap();
+                    assert!(!info.capped, "{name}: {info:?}");
+                    // `eps` in the precision of the scalar.
+                    let highest = accuracy * (1.0 + T::EPSILON);
+                    assert!(info.approximant_error <= highest, "{name}: {info:?}");
+                    let error = relative_error(&T::widen(sum), &samples);
+                    *largest_ratio = largest_ratio.max(error / accuracy);
+                }
             }
-            let what = format!("{name}, residual / eps at {accuracy:e}, {variant:?}");
-            assert_within::<T>(&what, largest_ratio, bound);
+            for ((variant, _, bounds), largest_ratio) in solvers.iter().zip(largest_ratios) {
+                let what = format!("{name}, residual / eps at {accuracy:e}, {variant:?}");
+                assert_within::<T>(&what, largest_ratio, bounds[i]);
+            }
         }
     }
 }
 
-/// The bounds are about four times the values measured, in the same order.
+/// The samples of $1 / (1 + t)$ on $[0, 1)$.
+fn inverse<T: Sample>() -> Vec<T> {
+    (0..120)
+        .map(|k| T::of(1.0 / (1.0 + k as f64 / 120.0), 0.0))
+        .collect()
+}
+
+/// The samples of the complex Gaussian $e^{-x^2/2 + 1.3 i x}$ on $[-4, 8)$. A
+/// real scalar cannot hold it; its real part $e^{-x^2/2} \cos(1.3 x)$ takes its
+/// place.
+fn gaussian<T: Sample>() -> Vec<T> {
+    (0..256)
+        .map(|k| {
+            let x = k as f64 * 12.0 / 256.0 - 4.0;
+            let value = C64::from_polar((-x * x / 2.0).exp(), 1.3 * x);
+            T::of(value.re, value.im)
+        })
+        .collect()
+}
+
+/// The bounds are about four times the values measured, in the same order. The
+/// fast variants share those of the plain ones.
 fn analytic_functions_are_fitted<T: Sample>() {
     let bounds = |single_1, double_1, single_2, double_2| {
         [
             ResidualBounds {
-                variant: EspiraVariant::I,
+                plain: EspiraVariant::I,
+                fast: EspiraVariant::FastI,
                 single: single_1,
+                fast_single: single_1,
                 double: double_1,
             },
             ResidualBounds {
-                variant: EspiraVariant::II,
+                plain: EspiraVariant::II,
+                fast: EspiraVariant::FastII,
                 single: single_2,
+                fast_single: single_2,
                 double: double_2,
             },
         ]
     };
-    assert_residuals_follow_the_accuracy(
-        "sinc",
-        &sinc::<T>(1024),
-        bounds(
-            [3.1, 6.5, 6.1],
-            [1.5, 9.2, 11.0, 2.0],
-            [1.9, 7.7, 4.6],
-            [1.8, 11.0, 5.4, 2.9],
-        ),
+    let mut sinc_bounds = bounds(
+        [3.1, 6.5, 6.1],
+        [1.5, 9.2, 11.0, 2.0],
+        [1.9, 7.7, 4.6],
+        [1.8, 11.0, 5.4, 2.9],
     );
-    let inverse: Vec<T> = (0..120)
-        .map(|k| T::of(1.0 / (1.0 + k as f64 / 120.0), 0.0))
-        .collect();
+    // In `f32` FastI has a much larger residual for a few of the samples (ADR
+    // 0013).
+    if !T::COMPLEX {
+        sinc_bounds[0].fast_single = [3.1, 12.0, 34.0];
+    }
+    assert_residuals_follow_the_accuracy("sinc", &sinc::<T>(1024), sinc_bounds);
     assert_residuals_follow_the_accuracy(
         "1/(1+t)",
-        &inverse,
+        &inverse::<T>(),
         bounds(
             [1.6, 19.0, 5.9],
             [29.0, 16.0, 47.0, 23.0],
@@ -854,20 +898,10 @@ fn analytic_functions_are_fitted<T: Sample>() {
             [0.19, 19.0, 0.19, 19.0],
         ),
     );
-
-    // The complex Gaussian exp(-x^2/2 + 1.3 i x) on [-4, 8). A real scalar
-    // cannot hold it; its real part exp(-x^2/2) cos(1.3 x) takes its place.
-    let gaussian: Vec<T> = (0..256)
-        .map(|k| {
-            let x = k as f64 * 12.0 / 256.0 - 4.0;
-            let value = C64::from_polar((-x * x / 2.0).exp(), 1.3 * x);
-            T::of(value.re, value.im)
-        })
-        .collect();
     if T::COMPLEX {
         assert_residuals_follow_the_accuracy(
             "complex Gaussian",
-            &gaussian,
+            &gaussian::<T>(),
             bounds(
                 [15.0, 26.0, 24.0],
                 [23.0, 5.5, 13.0, 7.5],
@@ -882,7 +916,7 @@ fn analytic_functions_are_fitted<T: Sample>() {
         // and so does an independent implementation of the method.
         assert_residuals_follow_the_accuracy(
             "Gaussian cosine",
-            &gaussian,
+            &gaussian::<T>(),
             bounds(
                 [3.2, 3.0, 41.0],
                 [15.0, 15.0, 20.0, 120.0],
@@ -891,6 +925,60 @@ fn analytic_functions_are_fitted<T: Sample>() {
             ),
         );
     }
+}
+
+/// The residual of the fast variants relative to `eps` against that of the plain
+/// ones, for samples moved by rounding errors: the median and the 90th
+/// percentile are each at most five times as large, or at most two (ADR 0013).
+/// This holds in double precision only.
+fn the_fast_variants_are_as_accurate_as_the_plain_ones<T: Sample>() {
+    let functions = [
+        ("sinc", sinc::<T>(1024)),
+        ("1/(1+t)", inverse()),
+        ("Gaussian", gaussian()),
+    ];
+    let pairs = [
+        (EspiraVariant::I, EspiraVariant::FastI),
+        (EspiraVariant::II, EspiraVariant::FastII),
+    ];
+    let mut random = Random(1227);
+    let mut largest_quotient = 0.0f64;
+    for (name, exact) in functions {
+        let trials: Vec<_> = (1..=PERTURBED_TRIALS)
+            .map(|trial| samples_of_trial(trial, &exact, &mut random))
+            .collect();
+        for accuracy in DOUBLE_ACCURACIES {
+            let quantiles = |variant| {
+                let mut solver = Espira::<T>::new(exact.len(), 40, variant).unwrap();
+                let mut ratios: Vec<f64> = (trials.iter())
+                    .map(|samples| {
+                        solver
+                            .fit(samples, unit_grid::<T>(), T::real_of(accuracy))
+                            .unwrap();
+                        solver.last_fit().unwrap().residual / accuracy
+                    })
+                    .collect();
+                ratios.sort_by(f64::total_cmp);
+                [0.5, 0.9].map(|part| ratios[(part * ratios.len() as f64) as usize - 1])
+            };
+            for (plain, fast) in pairs {
+                for (reference, found) in quantiles(plain).into_iter().zip(quantiles(fast)) {
+                    let what = format!("{name}, {accuracy:e}, {fast:?}: {found} for {reference}");
+                    assert!(found <= f64::max(5.0 * reference, 2.0), "{what}");
+                    if found > 2.0 {
+                        largest_quotient = largest_quotient.max(found / reference);
+                    }
+                }
+            }
+        }
+    }
+    assert_within::<T>("fast against plain", largest_quotient, 5.0);
+}
+
+#[test]
+fn the_fast_variants_are_as_accurate_as_the_plain_ones_in_double_precision() {
+    the_fast_variants_are_as_accurate_as_the_plain_ones::<f64>();
+    the_fast_variants_are_as_accurate_as_the_plain_ones::<C64>();
 }
 
 /// Samples whose own growth is far above the bound `1 / MIN_POSITIVE`: the

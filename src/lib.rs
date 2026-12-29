@@ -45,8 +45,11 @@
 //!
 //! [`Espira`] is a solver of another kind, with the methods ESPIRA-I and
 //! ESPIRA-II ([`EspiraVariant`]): it approximates the DFT of the samples by a
-//! rational function and takes the Prony roots from it. It is there as a
-//! reference for these methods; [`FastEsprit`] stays the recommended solver.
+//! rational function and takes the Prony roots from it. [`FastEsprit`] stays
+//! the recommended solver. Where ESPIRA is wanted, use the variants
+//! [`FastI`](EspiraVariant::FastI) and [`FastII`](EspiraVariant::FastII);
+//! [`I`](EspiraVariant::I) and [`II`](EspiraVariant::II) are the plain methods,
+//! which are slower and there as a reference.
 //! Its $\varepsilon$ bounds the error of the rational approximation and not
 //! that of the fit. Its documentation compares it with [`FastEsprit`] by
 //! measurements.
@@ -475,7 +478,7 @@
 //!   measured. In single precision no accuracy is promised, and with
 //!   $\varepsilon$ below the noise of the samples a fit has surplus roots,
 //!   which can grow strongly. See the documentation of [`Espira`]
-//!   (ADRs 0011 and 0012).
+//!   (ADRs 0011, 0012 and 0013).
 //! - **Samples that grow beyond the range of the scalar.** A Prony root whose
 //!   growth $|z|^{N-1}$ over the $N$ samples exceeds `1 / MIN_POSITIVE` of the
 //!   scalar is dropped. Samples with such a term of their own are an `Ok`
@@ -550,6 +553,7 @@ mod storage;
 mod support_points;
 #[cfg(test)]
 mod test_support;
+mod updated_qr;
 mod vector_state;
 mod weights_solve;
 

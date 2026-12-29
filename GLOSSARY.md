@@ -84,6 +84,10 @@ _Avoid_: Interpolant, rational fit
 The largest modulus of the difference between the DFT values and the approximant, relative to the largest modulus of a DFT value.
 _Avoid_: Residual
 
+**Fast variant**:
+A variant of ESPIRA that finds the weights of the approximant by a faster computation than the plain variant, from the same minimization problem. Its support points can differ from those of the plain variant because of rounding errors.
+_Avoid_: FastEspira, approximate variant
+
 **Miss**:
 A fit whose residual against the samples exceeds the threshold of the solver although the fit is returned as an `Ok`.
 _Avoid_: Failure, wrong fit, inaccurate fit

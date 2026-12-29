@@ -54,7 +54,7 @@ fn main() -> Result<(), mxpfit::Error> {
 
 For a single fit with the default window length there is the function `fast_esprit(&samples, grid, eps)`.
 
-`Espira` fits samples with the methods ESPIRA-I and ESPIRA-II ([arXiv:2106.15140](https://arxiv.org/abs/2106.15140)) and is there as a reference; `FastEsprit` stays the recommended solver. The `eps` of `Espira` does not bound the residual, and its documentation has measurements of both solvers.
+`Espira` fits samples with the methods ESPIRA-I and ESPIRA-II ([arXiv:2106.15140](https://arxiv.org/abs/2106.15140)); `FastEsprit` stays the recommended solver. `EspiraVariant::FastI` and `FastII` are the variants to use when ESPIRA is wanted; `I` and `II`, which solve the same problems with a new singular value decomposition in every step, are there as a reference. The `eps` of `Espira` does not bound the residual, and its documentation has measurements next to `FastEsprit`.
 
 ### Truncating a sum
 
@@ -153,7 +153,7 @@ git config core.hooksPath .githooks
 
 The hook checks the working tree, not the commits that are pushed. `git push --no-verify` skips it.
 
-The head of [`benches/fit.rs`](benches/fit.rs) tells how to run a part of the benchmarks, and the one case that does not run by default. The group `espira` is there for a later fast version of ESPIRA, which is to be compared with it.
+The head of [`benches/fit.rs`](benches/fit.rs) tells how to run a part of the benchmarks, and the one case that does not run by default. The group `espira` has the plain variants of `Espira`, with which the fast variants are to be compared.
 
 A refactoring must not change a result: `tools/compare/compare.sh [commit]` runs the three solvers of the working tree and of a commit (`master` by default) on the same inputs, and fails if a sum, a `last_fit` or an error differs in a single bit. The head of [`tools/compare/main.rs`](tools/compare/main.rs) tells what the inputs are.
 

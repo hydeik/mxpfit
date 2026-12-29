@@ -168,6 +168,12 @@ struct EspiraI<T: Sample>(Espira<T>);
 /// `Espira` with the variant ESPIRA-II.
 struct EspiraII<T: Sample>(Espira<T>);
 
+/// `Espira` with the variant ESPIRA-I and the faster selection.
+struct EspiraFastI<T: Sample>(Espira<T>);
+
+/// `Espira` with the variant ESPIRA-II and the faster selection.
+struct EspiraFastII<T: Sample>(Espira<T>);
+
 macro_rules! impl_contract_for_espira {
     ($($solver:ident: $variant:expr),*) => {$(
         impl<T: Sample> Contract<T> for $solver<T> {
@@ -202,7 +208,12 @@ macro_rules! impl_contract_for_espira {
         }
     )*};
 }
-impl_contract_for_espira!(EspiraI: EspiraVariant::I, EspiraII: EspiraVariant::II);
+impl_contract_for_espira!(
+    EspiraI: EspiraVariant::I,
+    EspiraII: EspiraVariant::II,
+    EspiraFastI: EspiraVariant::FastI,
+    EspiraFastII: EspiraVariant::FastII
+);
 
 /// Instantiates a rule for one solver and the four scalars.
 macro_rules! rule_for_solver {
@@ -238,6 +249,8 @@ macro_rules! for_all_solvers {
             rule_for_solver!($rule, esprit, Esprit);
             rule_for_solver!($rule, espira_i, EspiraI);
             rule_for_solver!($rule, espira_ii, EspiraII);
+            rule_for_solver!($rule, espira_fast_i, EspiraFastI);
+            rule_for_solver!($rule, espira_fast_ii, EspiraFastII);
         }
     )*};
 }
