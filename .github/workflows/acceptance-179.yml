@@ -1,0 +1,82 @@
+# MEASUREMENT ONLY (issue #179), not to be merged. Runs on a push to its own
+# branch only. A job fails if a judged cell is beyond the limits of criterion
+# (2) of issue #164; the jobs in single precision are for information.
+name: Acceptance of FastI and FastII on x86_64
+
+on:
+  push:
+    branches: [measure/179-acceptance]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+
+defaults:
+  run:
+    # With `pipefail`, so that `tee` does not hide a failure.
+    shell: bash
+
+jobs:
+  accuracy:
+    name: ${{ matrix.what }} ${{ matrix.type }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # `cells`: the number of judged cells there must be.
+          - { what: fits, type: f64, trials: 100, cells: 1338 }
+          - { what: fits, type: c64, trials: 100, cells: 1344 }
+          - { what: fits, type: f32, trials: 100, cells: 0 }
+          - { what: fits, type: c32, trials: 100, cells: 0 }
+          # The cells found critical in issues #169 and #175, with more trials.
+          - { what: tail, type: f64, trials: 1000, cells: 30, cases: '"Dirichlet kernel" "seed 69" "H0(1+x)" "sinc" "complex Gaussian"' }
+          - { what: tail, type: c64, trials: 1000, cells: 6, cases: '"Dirichlet kernel"' }
+          - { what: tail, type: f32, trials: 1000, cells: 0, cases: '"sinc" "J0(100 pi x)" "1/(1+x)" "complex Gaussian"' }
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: |
+          mkdir out
+          { git log --oneline -1; rustc -vV; lscpu | grep -E 'Model name|^CPU\(s\)|Flags' | cut -c 1-2000; } | tee out/machine-${{ matrix.what }}-${{ matrix.type }}.txt
+      - name: The library is that of 3cace6b
+        run: |
+          git fetch --depth=1 origin 3cace6b40accf9253a91f45d873b29f4330403cf
+          git diff --exit-code FETCH_HEAD -- src Cargo.toml Cargo.lock .cargo
+      - run: cargo build --release --locked --example acceptance_179
+      - name: Measure
+        run: |
+          target/release/examples/acceptance_179 fits ${{ matrix.type }} ${{ matrix.trials }} ${{ matrix.cases }} > out/${{ matrix.what }}-${{ matrix.type }}.tsv
+      - name: Judge
+        run: |
+          python3 examples/acceptance_179.py fits out/${{ matrix.what }}-${{ matrix.type }}.tsv --cells ${{ matrix.cells }} | tee out/${{ matrix.what }}-${{ matrix.type }}.md
+      - if: always()
+        run: cat out/*.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.what }}-${{ matrix.type }}
+          path: out
+
+  test:
+    name: scripts/check.sh test
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: |
+          mkdir out
+          scripts/check.sh test 2>&1 | tee out/check-test.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: check-test
+          path: out
