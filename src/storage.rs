@@ -40,6 +40,13 @@ impl Storage {
         self.matrices::<V>(count, len, 1)
     }
 
+    /// Adds a matrix that grows column by column to the shape `rows x cols`, in
+    /// a `Vec`: its buffer can have twice the size needed, and the one it
+    /// replaces is held until the entries are moved.
+    pub(crate) fn growing_matrix<V>(self, rows: usize, cols: usize) -> Self {
+        self.matrices::<V>(3, rows, cols)
+    }
+
     /// Adds the buffers of `other`.
     pub(crate) fn and(self, other: Self) -> Self {
         let bytes = self

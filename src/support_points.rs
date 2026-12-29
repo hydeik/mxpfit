@@ -286,17 +286,15 @@ impl<T: Scalar> SupportPoints<T> {
     }
 
     /// The large buffers of a selection with the most support points, those of
-    /// the FFT included. Nothing is allocated, and the numbers need not be
-    /// [accepted](Self::accepts).
+    /// the FFT included, for numbers that are [accepted](Self::accepts).
+    /// Nothing is allocated.
     pub(crate) fn storage(n_samples: usize, max_terms: usize) -> Storage {
         let points = Self::most_points(max_terms);
         let frequencies = <T::Fft as FftPair<T>>::spectrum_len(n_samples);
         // A Loewner matrix has at most as many rows as there are samples.
         SvdWorkspace::<T>::storage(n_samples, points, SingularVectors::FullRight)
-            // The Loewner matrix grows with the support points: its buffer can
-            // have twice the size needed, and the one it replaces is held until
-            // the entries are moved.
-            .matrices::<T>(3, n_samples, points)
+            // The Loewner matrix, which grows with the support points.
+            .growing_matrix::<T>(n_samples, points)
             // The input of the FFT.
             .vectors::<T>(1, n_samples)
             // The DFT, as it comes from the FFT and in the type of the crate,
@@ -311,9 +309,9 @@ impl<T: Scalar> SupportPoints<T> {
             // differences between the DFT and three approximants.
             .vectors::<usize>(1, n_samples)
             .vectors::<Real<T>>(3, n_samples)
-            // The Cauchy columns, which grow as the Loewner matrix does, and
-            // the denominators and numerators of an approximant.
-            .matrices::<ComplexOf<T>>(3, frequencies, points)
+            // The Cauchy columns, and the denominators and numerators of an
+            // approximant.
+            .growing_matrix::<ComplexOf<T>>(frequencies, points)
             .vectors::<ComplexOf<T>>(2, frequencies)
     }
 
@@ -1300,9 +1298,10 @@ mod tests {
 
             let ratio = counted as f64 / peak as f64;
             eprintln!("{}, {n}, {max_terms}: {ratio:.2}", T::TAG);
+            // The buffers that grow count for up to three times what they need.
             // The share of the FFT is that of a length with large prime factors,
             // and counts for much with a single term.
-            let bound = if max_terms == 1 { 6.0 } else { 2.5 };
+            let bound = if max_terms == 1 { 6.0 } else { 4.0 };
             assert!(
                 (1.0..bound).contains(&ratio),
                 "{}, {n}, {max_terms}: {ratio}",

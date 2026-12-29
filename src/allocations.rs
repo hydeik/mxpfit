@@ -10,29 +10,37 @@ use std::cell::Cell;
 
 struct CountingAllocator;
 
-thread_local! {
-    static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
-    /// The bytes held, and the most that were held. The thread can free what
-    /// another one has allocated, so the number can be negative.
-    static BYTES: Cell<(isize, isize)> = const { Cell::new((0, 0)) };
+/// The bytes the current thread holds. The thread can free what another one
+/// has allocated, so the numbers can be negative.
+#[derive(Clone, Copy)]
+struct Bytes {
+    held: isize,
+    /// The most that were held.
+    peak: isize,
 }
 
 // The thread-locals are gone while a thread is torn down; allocations made
-// then belong to no test.
+// then belong to no test, and `try_with` passes over them.
+thread_local! {
+    static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
+    static BYTES: Cell<Bytes> = const { Cell::new(Bytes { held: 0, peak: 0 }) };
+}
 
 fn record_allocation(size: usize) {
     let _ = ALLOCATIONS.try_with(|count| count.set(count.get() + 1));
     let _ = BYTES.try_with(|bytes| {
-        let (held, peak) = bytes.get();
+        let Bytes { held, peak } = bytes.get();
         let held = held + size as isize;
-        bytes.set((held, peak.max(held)));
+        let peak = peak.max(held);
+        bytes.set(Bytes { held, peak });
     });
 }
 
 fn record_release(size: usize) {
     let _ = BYTES.try_with(|bytes| {
-        let (held, peak) = bytes.get();
-        bytes.set((held - size as isize, peak));
+        let Bytes { held, peak } = bytes.get();
+        let held = held - size as isize;
+        bytes.set(Bytes { held, peak });
     });
 }
 
@@ -76,11 +84,13 @@ pub(crate) fn count(f: impl FnOnce()) -> usize {
 /// those it held before. A block that is reallocated counts with its old and
 /// its new size until its contents are moved.
 pub(crate) fn peak_bytes(f: impl FnOnce()) -> usize {
-    let (before, _) = BYTES.get();
-    BYTES.set((before, before));
+    let before = BYTES.get().held;
+    BYTES.set(Bytes {
+        held: before,
+        peak: before,
+    });
     f();
-    let (_, peak) = BYTES.get();
-    (peak - before) as usize
+    (BYTES.get().peak - before) as usize
 }
 
 #[cfg(test)]
@@ -114,6 +124,7 @@ mod tests {
             grown.reserve_exact(700);
             drop(std::hint::black_box(grown));
         });
+        // The old block and the new one, for the entry and 700 more.
         assert_eq!(peak, 400 + 701);
     }
 

@@ -443,13 +443,11 @@ impl<T: Scalar> Espira<T> {
         match variant {
             EspiraVariant::I => storage,
             // Both Loewner matrices, then the upper half of their singular
-            // vectors. The buffer of the matrices can have twice the size
-            // needed, and the one it replaces is held until the entries are
-            // moved.
+            // vectors.
             EspiraVariant::II => {
                 let cols = points.saturating_mul(2);
                 storage
-                    .matrices::<T>(3, n_samples, cols)
+                    .growing_matrix::<T>(n_samples, cols)
                     .and(SvdWorkspace::<T>::storage(
                         n_samples,
                         cols,
