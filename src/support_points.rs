@@ -256,6 +256,7 @@ pub(crate) struct SupportPoints<T: Scalar> {
     r: Vec<T>,
     offsets: Vec<usize>,
     cauchy: Vec<ComplexOf<T>>,
+    scratch: crate::scratch::Scratch,
     wide: Option<Box<dyn std::any::Any + Send + Sync>>,
 }
 
@@ -295,6 +296,7 @@ impl<T: Scalar> SupportPoints<T> {
             r: Vec::new(),
             offsets: Vec::new(),
             cauchy: Vec::new(),
+            scratch: crate::scratch::Scratch::new(),
             wide: None,
         }
     }
@@ -534,7 +536,7 @@ impl<T: Scalar> SupportPoints<T> {
         }
         let t = Instant::now();
         let before = proto::STATS.with(|s| s.borrow().t[0]);
-        if mode == 1 {
+        if mode == 1 || mode == 4 {
             self.loewner.clear();
             self.spectrum.append_loewner(
                 LoewnerValues::G,
@@ -546,9 +548,13 @@ impl<T: Scalar> SupportPoints<T> {
             proto::stat(|s| s.t[0] += build);
             let m = self.points.len();
             let rows = self.loewner.len() / m;
-            self.r = proto::fresh_r(&mut self.loewner, rows, m);
+            self.r = if mode == 4 && rows >= m {
+                proto::blocked_r(&mut self.loewner, rows, m, &mut self.scratch)
+            } else {
+                proto::fresh_r(&mut self.loewner, rows, m)
+            };
         } else {
-            let tau = 10f64.powi(-(proto::THRESHOLD.load(Relaxed) as i32));
+            let tau = proto::tau();
             let old = self.qr.m;
             let new = self.points[old..].to_vec();
             let k = new
@@ -558,7 +564,16 @@ impl<T: Scalar> SupportPoints<T> {
                 .unwrap();
             let ok = self.qr.delete(self.offsets[k]..self.offsets[k + 1], tau);
             let pivot = self.qr.min_pivot;
-            proto::stat(|s| s.min_pivot = s.min_pivot.min(pivot - 1.0));
+            let bound = self.qr.bound;
+            proto::stat(|s| {
+                s.min_pivot = s.min_pivot.min(pivot - 1.0);
+                s.bound = s.bound.min(bound - 1.0);
+            });
+            let ok = ok
+                || proto::REPAIR.load(Relaxed) == 1 && old > 0 && {
+                    proto::stat(|s| s.repairs += 1);
+                    self.qr.orthonormalize(tau)
+                };
             if ok {
                 self.append_columns(&new);
             } else {
@@ -571,6 +586,78 @@ impl<T: Scalar> SupportPoints<T> {
         }
         let total = t.elapsed().as_secs_f64();
         proto::stat(|s| s.t[1] += total - (s.t[0] - before));
+        if proto::DIAG.load(Relaxed) > 0 {
+            self.diagnose();
+        }
+    }
+
+    /// The true errors of R, and of the updated factorization behind it.
+    fn diagnose(&mut self) {
+        let m = self.points.len();
+        if self.qr.n < 3 * m {
+            return;
+        }
+        let mut l = Vec::new();
+        self.spectrum
+            .append_loewner(LoewnerValues::G, &self.others, &self.points, &mut l);
+        let rows = l.len() / m;
+        let values = |a: &[T], rows: usize| -> Vec<f64> {
+            let a: Vec<T::Wide> = a.iter().map(|&x| proto::convert(x)).collect();
+            let a = MatRef::from_column_major_slice(&a, rows, m);
+            let mut svd = SvdWorkspace::<T::Wide>::new();
+            match svd.compute(a, SingularVectors::Right, Stage::PronyRoots) {
+                Ok(svd) => svd.values.to_vec(),
+                Err(_) => vec![f64::INFINITY; m],
+            }
+        };
+        let u = <f64 as num_traits::NumCast>::from(<Real<T> as Float>::epsilon()).unwrap();
+        let (exact, found) = (values(&l, rows), values(&self.r, m));
+        let sigma = exact
+            .iter()
+            .zip(&found)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0, f64::max)
+            / (u * exact[0]);
+        proto::stat(|s| s.sigma = s.sigma.max(sigma));
+        if proto::mode() != 2 {
+            return;
+        }
+        let mut scattered = vec![T::zero_impl(); self.qr.n * m];
+        for (j, column) in l.chunks_exact(rows).enumerate() {
+            let mut at = 0;
+            for &k in &self.others {
+                for i in self.offsets[k]..self.offsets[k + 1] {
+                    scattered[j * self.qr.n + i] = column[at];
+                    at += 1;
+                }
+            }
+        }
+        let t = self.qr.truth(&scattered, m as u64);
+        proto::stat(|s| {
+            s.gap = s.gap.max(t.gap);
+            s.eta = s.eta.max(t.eta);
+            s.backward = s.backward.max(t.backward);
+            s.lambda = s.lambda.min(t.lambda_trace - 1.0);
+            if t.eta > 100.0 && t.eta.is_finite() {
+                s.probe = s.probe.min(t.probe / t.eta - 1.0);
+            }
+        });
+        if proto::DIAG.load(Relaxed) == 2 {
+            println!(
+                "m {m:2}|sigma_m/sigma_1 {:.0e}|pivot {:.1e}|lambda(before) {:.1e}|lambda(now) {:.1e}|passes {}|rho {:.3}|gap {:.0e}|eta/u {:.1e}|probe/u {:.1e}|L-QG {:.1}|sigma err {:.1e}",
+                exact[m - 1] / exact[0],
+                self.qr.min_pivot,
+                self.qr.bound,
+                t.lambda_trace,
+                self.qr.last_passes,
+                self.qr.last_rho,
+                t.gap,
+                t.eta,
+                t.probe,
+                t.backward,
+                sigma
+            );
+        }
     }
 
     fn small_vector(&mut self, constraint: Constraint) -> Result<Vec<T>, Error> {
