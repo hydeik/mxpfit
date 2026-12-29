@@ -1,18 +1,20 @@
-//! Measurement for issue #169: the accuracy of the selections of ESPIRA by a
-//! QR factorization, next to a new singular value decomposition in every step.
+//! Measurement for issues #169 and #175: the accuracy of the selections of
+//! ESPIRA by a QR factorization, next to a new singular value decomposition in
+//! every step. `chosen` is the form of the updated QR taken in #172, `updated`
+//! that of #164 without the repair.
 //! Not to be merged.
 //!
 //! ```text
 //! cargo run --release --example measure_accuracy -- <steps|fits> <f32|f64|c32|c64> [trials [cases]] > out.tsv
 //! ```
 //!
-//! `trace <type> <case>` prints the steps of the updated QR for one case.
+//! `trace <type> <case>` prints the steps of the chosen updated QR for one case.
 //! `steps` checks every step against an accurate reference (`src/measure.rs`),
 //! `fits` compares whole fits. The trials move the samples by one unit in the
 //! last place, but for the first, or draw new noise. All methods see the same
 //! samples. A further method is a row of `METHODS`, and a branch in
 //! `SupportPoints::prepare` if it is a new factorization.
-//! `examples/measure_accuracy.py` turns the output into tables.
+//! `examples/check_updated_qr.py` judges the output by the criterion of #172.
 
 use mxpfit::qr_update as q;
 use mxpfit::{Complex, Espira, EspiraVariant, Grid};
@@ -21,41 +23,56 @@ use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 type C64 = Complex<f64>;
 type C32 = Complex<f32>;
 
-/// The name, the factorization (`qr_update::MODE`), whether the Cauchy columns
+/// The name, the factorization (`qr_update::MODE`), whether the updated QR has
+/// the storage and the repair chosen in #172, whether the Cauchy columns
 /// are kept, the precision (0: that of the samples, 1: the selection in double
 /// precision, 2: the roots as well), and the seed of the moves.
 struct Method {
     name: &'static str,
     mode: u32,
+    repair: u32,
     cache: u32,
     wide: u32,
     seed: u64,
 }
 
-const fn method(name: &'static str, mode: u32, cache: u32, wide: u32, seed: u64) -> Method {
+const fn method(
+    name: &'static str,
+    factor: (u32, u32),
+    cache: u32,
+    wide: u32,
+    seed: u64,
+) -> Method {
     Method {
         name,
-        mode,
+        mode: factor.0,
+        repair: factor.1,
         cache,
         wide,
         seed,
     }
 }
 
-const METHODS: [Method; 11] = [
-    method("svd", 0, 0, 0, 1),
-    // The baseline once more with other moves: how much the largest value of
-    // a set of trials varies by itself.
-    method("svd-again", 0, 0, 0, 2),
-    method("fresh", 1, 0, 0, 1),
-    method("updated", 2, 0, 0, 1),
-    method("updated+cache", 2, 1, 0, 1),
-    method("svd/select64", 0, 0, 1, 1),
-    method("fresh/select64", 1, 0, 1, 1),
-    method("updated/select64", 2, 0, 1, 1),
-    method("svd/roots64", 0, 0, 2, 1),
-    method("fresh/roots64", 1, 0, 2, 1),
-    method("updated/roots64", 2, 0, 2, 1),
+const SVD: (u32, u32) = (0, 0);
+const FRESH: (u32, u32) = (1, 0);
+const UPDATED: (u32, u32) = (2, 0);
+const CHOSEN: (u32, u32) = (2, 1);
+
+const METHODS: [Method; 10] = [
+    method("svd", SVD, 0, 0, 1),
+    // The baseline once more with other moves: how much the quantiles of a set
+    // of trials vary by themselves.
+    method("svd-again", SVD, 0, 0, 2),
+    method("fresh", FRESH, 0, 0, 1),
+    // For `steps` only: the breakdown must show for this one, or the check
+    // would miss it.
+    method("updated", UPDATED, 0, 0, 1),
+    method("chosen", CHOSEN, 1, 0, 1),
+    method("chosen, no cache", CHOSEN, 0, 0, 1),
+    method("svd/roots64", SVD, 0, 2, 1),
+    method("fresh/roots64", FRESH, 0, 2, 1),
+    method("chosen/roots64", CHOSEN, 1, 2, 1),
+    method("chosen/roots64, no cache", CHOSEN, 0, 2, 1),
 ];
 
 /// The uniform generator SplitMix64.
@@ -404,6 +421,12 @@ fn quantile(x: &[f64], p: f64) -> f64 {
 
 fn set(method: &Method, trace: u32) {
     q::MODE.store(method.mode, Relaxed);
+    // The computed Q^H v in K, and a rebuild when the lower bound of the
+    // smallest eigenvalue falls below 1e-2.
+    q::STORE.store(method.repair, Relaxed);
+    q::TRIGGER.store(method.repair, Relaxed);
+    q::REPAIR.store(0, Relaxed);
+    q::THRESHOLD.store(2, Relaxed);
     q::CACHE.store(method.cache, Relaxed);
     q::WIDE.store(method.wide, Relaxed);
     q::TRACE.store(trace, Relaxed);
@@ -414,10 +437,7 @@ fn set(method: &Method, trace: u32) {
 fn steps<T: Run>(ty: &str, trials: usize) {
     let cases = cases(T::COMPLEX);
     println!("type\tgroup\tcase\tmethod\tsteps\trebuilds\tfailed\tquantity\tmedian\tp99\tmax\tmin");
-    for method in METHODS
-        .iter()
-        .filter(|m| m.wide == 0 && m.cache == 0 && m.seed == 1)
-    {
+    for method in METHODS.iter().filter(|m| m.wide == 0 && m.seed == 1) {
         set(method, 2);
         let outs = parallel(cases.len() * trials, |i| {
             let case = &cases[i / trials];
@@ -476,6 +496,12 @@ fn steps<T: Run>(ty: &str, trials: usize) {
     }
 }
 
+/// The trials of a random sum. The 90th percentile of 20 trials is too coarse
+/// to be judged, so there are half as many as for the other cases.
+fn random_trials(trials: usize) -> usize {
+    trials.div_ceil(2)
+}
+
 fn fits<T: Run>(ty: &str, trials: usize, only: &[String]) {
     let mut cases = cases(T::COMPLEX);
     cases.retain(|c| only.is_empty() || only.contains(&c.name));
@@ -483,14 +509,17 @@ fn fits<T: Run>(ty: &str, trials: usize, only: &[String]) {
         "type\tvariant\tgroup\tcase\teps\tmethod\ttrials\tfailed\tpoints\tterms\tmedian\tp90\tmax"
     );
     let variants = [("I", EspiraVariant::I), ("II", EspiraVariant::II)];
-    for method in METHODS.iter().filter(|m| T::SINGLE || m.wide == 0) {
+    for method in METHODS
+        .iter()
+        .filter(|m| (T::SINGLE || m.wide == 0) && m.name != "updated")
+    {
         set(method, 0);
         let cells = cases.len() * T::EPS.len() * 2;
         // The trials of one cell are spread over the threads.
         let outs = parallel(cells * trials, |i| {
             let (cell, trial) = (i / trials, i % trials);
             let case = &cases[cell / (2 * T::EPS.len())];
-            if only.is_empty() && case.group == "random sums" && trial >= trials.div_ceil(5) {
+            if only.is_empty() && case.group == "random sums" && trial >= random_trials(trials) {
                 return None;
             }
             let eps = T::EPS[cell / 2 % T::EPS.len()];
@@ -535,7 +564,7 @@ fn fits<T: Run>(ty: &str, trials: usize, only: &[String]) {
 
 /// Every step of the updated QR for the cases with `name`, trial by trial.
 fn trace<T: Run>(ty: &str, name: &str, trials: usize) {
-    set(METHODS.iter().find(|m| m.name == "updated").unwrap(), 2);
+    set(METHODS.iter().find(|m| m.name == "chosen").unwrap(), 2);
     println!("type\tcase\ttrial\tpoints\trebuilds\tstep\texcess\tvalues\tloss");
     for case in cases(T::COMPLEX).iter().filter(|c| c.name == name) {
         for trial in 0..trials {

@@ -1,0 +1,84 @@
+# MEASUREMENT ONLY (issue #175), not to be merged. Runs on a push to its own
+# branch only.
+name: Accuracy of the chosen updated QR on x86_64
+
+on:
+  push:
+    branches: [measure/updated-qr-accuracy]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  measure:
+    name: ${{ matrix.what }} ${{ matrix.type }}
+    strategy:
+      fail-fast: false
+      matrix:
+        type: [f32, f64, c32, c64]
+        what: [steps, fits]
+        include:
+          - { what: steps, trials: 10 }
+          - { what: fits, trials: 100 }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: lscpu | grep -E 'Model name|Flags' | cut -c 1-2000
+      - run: cargo test --release --lib measure
+        if: matrix.what == 'steps'
+      - run: cargo build --release --example measure_accuracy
+      - run: |
+          mkdir out
+          target/release/examples/measure_accuracy ${{ matrix.what }} ${{ matrix.type }} ${{ matrix.trials }} > out/${{ matrix.what }}-${{ matrix.type }}.tsv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.what }}-${{ matrix.type }}
+          path: out
+
+  # The cells nearest to the limits or beyond them on arm64, with more trials.
+  tail:
+    name: tail ${{ matrix.type }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { type: f32, cases: '"sinc" "J0(100 pi x)" "1/(1+x)" "complex Gaussian"' }
+          - { type: f64, cases: '"Dirichlet kernel" "seed 69" "H0(1+x)" "sinc" "complex Gaussian"' }
+          - { type: c64, cases: '"Dirichlet kernel"' }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --example measure_accuracy
+      - run: |
+          mkdir tail
+          target/release/examples/measure_accuracy fits ${{ matrix.type }} 1000 ${{ matrix.cases }} > tail/fits-${{ matrix.type }}.tsv
+          python3 examples/check_updated_qr.py tail >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tail-${{ matrix.type }}
+          path: tail
+
+  tables:
+    needs: measure
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          pattern: "{steps,fits}-*"
+          merge-multiple: true
+      - run: python3 examples/check_updated_qr.py out | tee results.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: results
+          path: results.md
