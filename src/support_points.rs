@@ -617,6 +617,104 @@ impl<T: Scalar> SupportPoints<T> {
         })
     }
 
+    /// Records how far `w` and the factorization are from the exact ones for
+    /// the Loewner matrix as it was rounded (issue #169).
+    fn measure(&mut self, constraint: Constraint, w: &[T], small: bool) -> Result<(), Error> {
+        type Workspace<T> = SvdWorkspace<<T as Field>::Wide>;
+        let mut rounded = Vec::new();
+        self.spectrum
+            .append_loewner(LoewnerValues::G, &self.others, &self.points, &mut rounded);
+        let u = <f64 as num_traits::NumCast>::from(<Real<T> as Float>::epsilon()).unwrap();
+        let m = self.points.len();
+        let rows = rounded.len() / m;
+        let l: Vec<T::Wide> = rounded.iter().map(|&x| proto::convert(x)).collect();
+        let mut workspace = Workspace::<T>::new();
+        let full = workspace.compute(
+            MatRef::from_column_major_slice(&l, rows, m),
+            SingularVectors::FullRight,
+            Stage::PronyRoots,
+        )?;
+        let values = full.values.to_vec();
+        let unit = u * values[0];
+        // The basis of the weights allowed, close to the singular vectors.
+        let (z, cols): (Vec<T::Wide>, usize) = match constraint {
+            Constraint::Norm => (
+                (0..m).flat_map(|j| full.v.col(j).iter().copied()).collect(),
+                m,
+            ),
+            Constraint::ZeroSum => {
+                let h = sum_reflector(
+                    RealBasis::<T::Wide>::new(self.spectrum.n_samples),
+                    &self.points,
+                );
+                let mut a = l.clone();
+                h.apply_on_the_right(&mut a, rows);
+                let svd = workspace.compute(
+                    MatRef::from_column_major_slice(&a[rows..], rows, m - 1),
+                    SingularVectors::FullRight,
+                    Stage::PronyRoots,
+                )?;
+                let mut z = Vec::new();
+                for j in 0..m - 1 {
+                    let mut x = vec![T::Wide::zero_impl()];
+                    x.extend(svd.v.col(j).iter().copied());
+                    h.apply_on_the_right(&mut x, 1);
+                    z.extend(x);
+                }
+                (z, m - 1)
+            }
+        };
+        let smallest = crate::measure::smallest(&l, rows, &z, cols);
+        let w: Vec<T::Wide> = w.iter().map(|&x| proto::convert(x)).collect();
+        let excess = (crate::measure::quotient(&l, rows, &w) - smallest) / unit;
+        if excess > 20.0 {
+            if let Ok(path) = std::env::var("MEASURE_DUMP") {
+                let mut text =
+                    format!("{rows} {m} {constraint:?} {excess:e} {smallest:e} {unit:e}\n");
+                for x in l.iter().chain(&w) {
+                    text += &format!("{:x} {:x}\n", x.real().to_bits(), x.imag().to_bits());
+                }
+                std::fs::write(path, text).unwrap();
+            }
+        }
+        let large = smallest > 0.01 * values[0];
+        proto::stat(|s| {
+            s.excesses.push(excess);
+            s.large.push(large);
+        });
+        if constraint == Constraint::ZeroSum {
+            return Ok(());
+        }
+        let computed: Vec<f64> = if small {
+            let r: Vec<T::Wide> = self.r.iter().map(|&x| proto::convert(x)).collect();
+            let svd = workspace.compute(
+                MatRef::from_column_major_slice(&r, m, m),
+                SingularVectors::Right,
+                Stage::PronyRoots,
+            )?;
+            svd.values.to_vec()
+        } else {
+            let svd = self.svd.compute(
+                MatRef::from_column_major_slice(&rounded, rows, m),
+                SingularVectors::Right,
+                Stage::PronyRoots,
+            )?;
+            let wide = |&x| <f64 as num_traits::NumCast>::from(x).unwrap();
+            svd.values.iter().map(wide).collect()
+        };
+        let error = values.iter().zip(&computed);
+        let error = error.map(|(a, b)| (a - b).abs()).fold(0.0, f64::max);
+        proto::stat(|s| s.values.push(error / unit));
+        if small && proto::mode() >= 2 {
+            let (loss, gram) = self.qr.loss();
+            proto::stat(|s| {
+                s.losses.push(loss / u);
+                s.gram.push(gram / u);
+            });
+        }
+        Ok(())
+    }
+
     /// Compares `w` with the full SVD of the same matrix.
     fn trace(&mut self, constraint: Constraint, w: &[T]) -> Result<(), Error> {
         let f = |x: Real<T>| <f64 as num_traits::NumCast>::from(x).unwrap();
@@ -725,8 +823,10 @@ impl<T: Scalar> SupportPoints<T> {
             }
         };
         proto::stat(|s| s.t[2] += t.elapsed().as_secs_f64());
-        if proto::TRACE.load(Relaxed) == 1 {
-            self.trace(constraint, &coordinates)?;
+        match proto::TRACE.load(Relaxed) {
+            1 => self.trace(constraint, &coordinates)?,
+            2 => self.measure(constraint, &coordinates, small)?,
+            _ => {}
         }
         let t = Instant::now();
         let differences = if proto::CACHE.load(Relaxed) == 1

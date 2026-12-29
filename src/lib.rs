@@ -535,6 +535,8 @@ mod fixtures;
 mod hankel;
 mod jacobi_svd;
 mod lanczos;
+#[allow(clippy::needless_range_loop)]
+mod measure;
 #[cfg(test)]
 mod oracle_fits;
 mod pairwise;

@@ -55,6 +55,18 @@ pub struct Stats {
     pub ratio: f64,
     /// max sine of the angle to the singular vector where the gap is clear.
     pub sine: f64,
+    /// Issue #169, with TRACE = 2. For every approximant: (||L w|| - the
+    /// smallest singular value) / (u ||L||).
+    pub excesses: Vec<f64>,
+    /// Whether that singular value is above 0.01 ||L||. The reference is off
+    /// by a few units in its own last place, which shows in `excesses` there.
+    pub large: Vec<bool>,
+    /// For every step: the largest error of a singular value / (u ||L||).
+    pub values: Vec<f64>,
+    /// For every step with the updated QR: ||P^H P - I|| / u for
+    /// P = Q S^-1, and the largest entry of Q^H Q - K / u.
+    pub losses: Vec<f64>,
+    pub gram: Vec<f64>,
 }
 thread_local!(pub static STATS: RefCell<Stats> = RefCell::new(Stats::default()));
 pub fn stat(f: impl FnOnce(&mut Stats)) {
@@ -228,6 +240,52 @@ impl<T: Scalar> UpdatedQr<T> {
         self.k[m * c + m] = T::from_real(Real::<T>::one());
         self.s[m * c + m] = T::from_real(Real::<T>::one());
         self.m += 1;
+    }
+    /// ||P^H P - I|| for P = Q S^-1 and the largest entry of Q^H Q - K, in
+    /// double precision.
+    pub fn loss(&self) -> (f64, f64) {
+        use crate::scalar::Field;
+        use faer::traits::ComplexField;
+        let (m, c, n) = (self.m, self.cap, self.n);
+        let q: Vec<T::Wide> = self.q.iter().map(|&x| convert(x)).collect();
+        let q = MatRef::from_column_major_slice(&q, n, m);
+        let mut a = q.adjoint() * q;
+        let mut worst = 0.0f64;
+        for j in 0..m {
+            for i in 0..m {
+                let k: T::Wide = convert(self.k[j * c + i]);
+                worst = worst.max(Field::abs(a[(i, j)] - k));
+            }
+        }
+        let s = faer::Mat::<T::Wide>::from_fn(m, m, |i, j| {
+            if i <= j {
+                convert(self.s[j * c + i])
+            } else {
+                T::Wide::zero_impl()
+            }
+        });
+        let lower = s.adjoint().to_owned();
+        // S^-H (Q^H Q) S^-1, by two solves from the left.
+        for _ in 0..2 {
+            faer::linalg::triangular_solve::solve_lower_triangular_in_place(
+                lower.as_ref(),
+                a.as_mut(),
+                Par::Seq,
+            );
+            a = a.adjoint().to_owned();
+        }
+        for i in 0..m {
+            a[(i, i)] -= T::Wide::from_real(1.0);
+        }
+        let mut svd = crate::dense_decomposition::SvdWorkspace::<T::Wide>::new();
+        let loss = svd
+            .compute(
+                a.as_ref(),
+                crate::dense_decomposition::SingularVectors::Right,
+                crate::error::Stage::PronyRoots,
+            )
+            .map_or(f64::INFINITY, |svd| svd.values[0]);
+        (loss, worst)
     }
     /// R = S G, column-major m x m.
     pub fn r(&self) -> Vec<T> {

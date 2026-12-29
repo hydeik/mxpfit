@@ -1,0 +1,81 @@
+# MEASUREMENT ONLY (issue #169), not to be merged. Runs on a push to its own
+# branch only.
+name: Accuracy of the QR-based selections on x86_64
+
+on:
+  push:
+    branches: [measure/qr-selection-accuracy]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  measure:
+    name: ${{ matrix.type }}
+    strategy:
+      fail-fast: false
+      matrix:
+        type: [f32, f64, c32, c64]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: lscpu | grep -E 'Model name|Flags' | cut -c 1-2000
+      - run: cargo test --lib measure
+      - run: cargo build --release --example measure_accuracy
+      - run: |
+          mkdir out
+          target/release/examples/measure_accuracy steps ${{ matrix.type }} 5 > out/steps-${{ matrix.type }}.tsv
+          target/release/examples/measure_accuracy fits ${{ matrix.type }} 100 > out/fits-${{ matrix.type }}.tsv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.type }}
+          path: out
+
+  # The cells that were beyond the factor 5 on arm64, with more trials.
+  tail:
+    name: tail ${{ matrix.type }} ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { type: f32, part: 1, cases: '"sinc" "seed 21" "seed 184"' }
+          - { type: f64, part: 1, cases: '"seed 69" "seed 23"' }
+          - { type: f64, part: 2, cases: '"Dirichlet kernel"' }
+          - { type: c64, part: 1, cases: '"Dirichlet kernel"' }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --example measure_accuracy
+      - run: |
+          mkdir tail
+          target/release/examples/measure_accuracy fits ${{ matrix.type }} 1000 ${{ matrix.cases }} > tail/${{ matrix.type }}-${{ matrix.part }}.tsv
+          python3 examples/measure_accuracy_tail.py tail | tee tail/${{ matrix.type }}-${{ matrix.part }}.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tail-${{ matrix.type }}-${{ matrix.part }}
+          path: tail
+
+  tables:
+    needs: measure
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          pattern: "[fc][36]*"
+          merge-multiple: true
+      - run: python3 examples/measure_accuracy.py out | tee results.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: results
+          path: results.md
