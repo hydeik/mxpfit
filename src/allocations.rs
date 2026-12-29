@@ -1,8 +1,8 @@
-//! Counts the heap allocations of the test binary, for the tests of the
-//! kernels that must not allocate.
+//! Counts the heap allocations of the test binary and their bytes, for the
+//! tests of the kernels that must not allocate and of the storage estimates.
 //!
 //! A test binary has one global allocator, so every such test shares this
-//! one. The count is kept per thread: tests running in parallel do not see
+//! one. The counts are kept per thread: tests running in parallel do not see
 //! each other's allocations.
 
 use std::alloc::{GlobalAlloc, Layout, System};
@@ -12,32 +12,51 @@ struct CountingAllocator;
 
 thread_local! {
     static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
+    /// The bytes held, and the most that were held. The thread can free what
+    /// another one has allocated, so the number can be negative.
+    static BYTES: Cell<(isize, isize)> = const { Cell::new((0, 0)) };
 }
 
-fn record() {
-    // The thread-local is gone while a thread is torn down; allocations made
-    // then belong to no test.
+// The thread-locals are gone while a thread is torn down; allocations made
+// then belong to no test.
+
+fn record_allocation(size: usize) {
     let _ = ALLOCATIONS.try_with(|count| count.set(count.get() + 1));
+    let _ = BYTES.try_with(|bytes| {
+        let (held, peak) = bytes.get();
+        let held = held + size as isize;
+        bytes.set((held, peak.max(held)));
+    });
+}
+
+fn record_release(size: usize) {
+    let _ = BYTES.try_with(|bytes| {
+        let (held, peak) = bytes.get();
+        bytes.set((held - size as isize, peak));
+    });
 }
 
 // SAFETY: every request is forwarded unchanged to the system allocator.
 unsafe impl GlobalAlloc for CountingAllocator {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        record();
+        record_allocation(layout.size());
         unsafe { System.alloc(layout) }
     }
 
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-        record();
+        record_allocation(layout.size());
         unsafe { System.alloc_zeroed(layout) }
     }
 
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        record();
+        // Both blocks are held while the contents are moved.
+        record_allocation(new_size);
+        record_release(layout.size());
         unsafe { System.realloc(ptr, layout, new_size) }
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        record_release(layout.size());
         unsafe { System.dealloc(ptr, layout) }
     }
 }
@@ -53,6 +72,17 @@ pub(crate) fn count(f: impl FnOnce()) -> usize {
     ALLOCATIONS.get() - before
 }
 
+/// The most bytes the current thread holds at a time while `f` runs, beyond
+/// those it held before. A block that is reallocated counts with its old and
+/// its new size until its contents are moved.
+pub(crate) fn peak_bytes(f: impl FnOnce()) -> usize {
+    let (before, _) = BYTES.get();
+    BYTES.set((before, before));
+    f();
+    let (_, peak) = BYTES.get();
+    (peak - before) as usize
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -62,6 +92,29 @@ mod tests {
         let allocations = count(|| drop(std::hint::black_box(vec![0u8; 64])));
 
         assert_eq!(allocations, 1);
+    }
+
+    #[test]
+    fn the_peak_is_that_of_the_blocks_held_at_the_same_time() {
+        let held = std::hint::black_box(vec![0u8; 1000]);
+
+        let peak = peak_bytes(|| {
+            drop(held);
+            drop(std::hint::black_box(vec![0u8; 1300]));
+            let mut grown = std::hint::black_box(Vec::<u8>::with_capacity(400));
+            grown.reserve_exact(700);
+            drop(std::hint::black_box(grown));
+        });
+
+        // 1300 - 1000 for the vector, 400 + 700 - 1000 for the one that grows.
+        assert_eq!(peak, 300);
+        let peak = peak_bytes(|| {
+            let mut grown = std::hint::black_box(Vec::<u8>::with_capacity(400));
+            grown.push(0);
+            grown.reserve_exact(700);
+            drop(std::hint::black_box(grown));
+        });
+        assert_eq!(peak, 400 + 701);
     }
 
     #[test]

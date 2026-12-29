@@ -10,7 +10,7 @@ use crate::dense_decomposition::{SingularVectors, SvdWorkspace};
 use crate::error::Error;
 use crate::espira_roots::EspiraRoots;
 use crate::exponential_sum::ExponentialSum;
-use crate::prony::{ComplexOf, Grid, check_finite, check_parameters};
+use crate::prony::{Grid, check_finite, check_parameters};
 use crate::root_fit::{self, RootFit, RootPolicy};
 use crate::scalar::{Real, Scalar};
 use crate::storage::Storage;
@@ -437,51 +437,31 @@ impl<T: Scalar> Espira<T> {
     fn storage(n_samples: usize, max_terms: usize, variant: EspiraVariant) -> Storage {
         let points = SupportPoints::<T>::most_points(max_terms);
         let storage = root_fit::fit_storage::<T>(n_samples, max_terms)
-            // The input of the FFT.
-            .vectors::<T>(1, n_samples)
-            // The DFT, as it comes from the FFT and in the type of the crate,
-            // and the values the approximant takes.
-            .vectors::<ComplexOf<T>>(3, n_samples)
-            // The FFT of any length: the scratch buffer, and the twiddle
-            // factors of two plans.
-            .vectors::<ComplexOf<T>>(8 + 2 * 10, n_samples)
-            // The roots of unity.
-            .vectors::<Complex<f64>>(1, n_samples)
-            // The DFT frequencies that are no support points, and the
-            // differences between the DFT and three approximants.
-            .vectors::<usize>(1, n_samples)
-            .vectors::<Real<T>>(3, n_samples)
+            .and(SupportPoints::<T>::storage(n_samples, max_terms))
             // The matrix of the unit roots and that of the eigenvalue solve.
-            .matrices::<T>(2, points, points)
-            .and(Self::loewner_storage(
-                n_samples,
-                points,
-                SingularVectors::FullRight,
-            ));
+            .matrices::<T>(2, points, points);
         match variant {
             EspiraVariant::I => storage,
             // Both Loewner matrices, then the upper half of their singular
-            // vectors.
-            EspiraVariant::II => storage
-                .and(Self::loewner_storage(
-                    n_samples,
-                    points.saturating_mul(2),
-                    SingularVectors::Right,
-                ))
-                .and(SvdWorkspace::<T>::storage(
-                    points,
-                    points,
-                    SingularVectors::ThinBoth,
-                )),
+            // vectors. The buffer of the matrices can have twice the size
+            // needed, and the one it replaces is held until the entries are
+            // moved.
+            EspiraVariant::II => {
+                let cols = points.saturating_mul(2);
+                storage
+                    .matrices::<T>(3, n_samples, cols)
+                    .and(SvdWorkspace::<T>::storage(
+                        n_samples,
+                        cols,
+                        SingularVectors::Right,
+                    ))
+                    .and(SvdWorkspace::<T>::storage(
+                        points,
+                        points,
+                        SingularVectors::ThinBoth,
+                    ))
+            }
         }
-    }
-
-    /// A Loewner matrix with at most `rows` rows and its singular value
-    /// decomposition. The matrix grows with the support points: its buffer can
-    /// have twice the size needed, and the one it replaces is held until the
-    /// entries are moved.
-    fn loewner_storage(rows: usize, cols: usize, vectors: SingularVectors) -> Storage {
-        SvdWorkspace::<T>::storage(rows, cols, vectors).matrices::<T>(3, rows, cols)
     }
 
     /// The number of samples the solver fits.
