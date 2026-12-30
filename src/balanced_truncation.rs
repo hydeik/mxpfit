@@ -403,7 +403,7 @@ mod tests {
     use serde_json::Value;
 
     use super::*;
-    use crate::test_support::TestScalar;
+    use crate::test_support::{TestScalar, tests_in_all_scalars};
     use crate::{allocations, fixtures};
 
     /// The check both entry points begin with, on a number of terms alone:
@@ -711,31 +711,6 @@ mod tests {
         let roots: Vec<T> = sum.as_ref().weights().iter().map(|&w| sqrt(w)).collect();
 
         assert_eq!(roots, expected);
-    }
-
-    macro_rules! tests_in_all_scalars {
-        ($($test:ident),* $(,)?) => {$(
-            mod $test {
-                use super::*;
-
-                #[test]
-                fn f32() {
-                    super::$test::<f32>();
-                }
-                #[test]
-                fn c32() {
-                    super::$test::<Complex<f32>>();
-                }
-                #[test]
-                fn f64() {
-                    super::$test::<f64>();
-                }
-                #[test]
-                fn c64() {
-                    super::$test::<Complex<f64>>();
-                }
-            }
-        )*};
     }
 
     tests_in_all_scalars!(

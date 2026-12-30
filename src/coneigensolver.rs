@@ -272,15 +272,10 @@ fn solve_upper_triangular_in_place<T: Scalar>(r: MatRef<'_, T>, mut b: MatMut<'_
 #[cfg(test)]
 mod tests {
     use num_complex::Complex;
-    use num_traits::ToPrimitive;
 
     use super::*;
     use crate::fixtures;
     use crate::test_support::TestScalar;
-
-    fn to_f64<R: ToPrimitive>(x: R) -> f64 {
-        x.to_f64().unwrap()
-    }
 
     /// The deviation of a decomposition from that of the oracle, in units of
     /// the machine epsilon.
@@ -318,7 +313,10 @@ mod tests {
             vectors: 0.0,
         };
         for j in 0..n {
-            let (value, expected) = (to_f64(got.values[j]), to_f64(expected_values[j]));
+            let (value, expected) = (
+                T::real_to_f64(got.values[j]),
+                T::real_to_f64(expected_values[j]),
+            );
             assert!(expected > 0.0, "{name}: the oracle has a zero");
             deviation.values = deviation
                 .values
@@ -463,7 +461,7 @@ mod tests {
         assert!((1..=15).contains(&got.sweeps.count));
         let eps = T::EPSILON;
         let (values, vectors) = got.retained(n);
-        let sigma: Vec<f64> = values.iter().map(|&value| to_f64(value)).collect();
+        let sigma: Vec<f64> = values.iter().map(|&value| T::real_to_f64(value)).collect();
         assert!(
             sigma[n - 1] < 100.0 * eps * sigma[0],
             "the con-eigenvalues {sigma:?} are not graded"
@@ -476,7 +474,7 @@ mod tests {
                         let terms: Vec<_> = (0..m)
                             .map(|i| (x[(i, k)].to_c64().conj(), vectors[(i, j)].to_c64()))
                             .collect();
-                        accurate_complex_dot(&terms) * to_f64(d[k])
+                        accurate_complex_dot(&terms) * T::real_to_f64(d[k])
                     })
                     .collect()
             })

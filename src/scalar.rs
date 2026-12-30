@@ -418,7 +418,7 @@ impl_complex_scalar!(f64, divide_c64, libm::ilogb, libm::scalbn);
 mod tests {
     use super::*;
     use crate::fixtures;
-    use crate::test_support::in_all_scalars;
+    use crate::test_support::tests_in_all_scalars;
 
     /// Compares `Field::div` with every quotient of a file written by
     /// `oracle/division_quotients.c`, bit for bit; NaN equals NaN, whatever
@@ -510,10 +510,7 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_square_root_is_the_principal_value_in_all_scalars() {
-        in_all_scalars!(the_square_root_is_the_principal_value);
-    }
+    tests_in_all_scalars!(the_square_root_is_the_principal_value);
 
     #[test]
     fn real_division_is_the_plain_quotient() {

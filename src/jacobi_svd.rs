@@ -569,12 +569,8 @@ mod tests {
             fixtures::real(&fixture.input["tolerance"]).unwrap(),
         )
         .unwrap();
-        let expected_values: Vec<f64> = fixture.output["singular_values"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|value| fixtures::real(value).unwrap())
-            .collect();
+        // Not rounded to the real type of `T`.
+        let expected_values = fixtures::reals::<f64>(&fixture.output["singular_values"]);
 
         let got = svd(&a, tolerance);
 

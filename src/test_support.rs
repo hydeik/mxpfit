@@ -107,6 +107,32 @@ macro_rules! in_all_scalars {
 }
 pub(crate) use in_all_scalars;
 
+/// Makes a module of four named tests of each generic function `$test`, one
+/// for each scalar, so that the name of a test tells which scalar failed.
+macro_rules! tests_in_all_scalars {
+    ($($test:ident),* $(,)?) => {$(
+        mod $test {
+            #[test]
+            fn f32() {
+                super::$test::<f32>();
+            }
+            #[test]
+            fn c32() {
+                super::$test::<num_complex::Complex<f32>>();
+            }
+            #[test]
+            fn f64() {
+                super::$test::<f64>();
+            }
+            #[test]
+            fn c64() {
+                super::$test::<num_complex::Complex<f64>>();
+            }
+        }
+    )*};
+}
+pub(crate) use tests_in_all_scalars;
+
 /// The deviation of the squared norm of `x` from one, in units of the machine
 /// epsilon of the scalar. The sum is compensated (Neumaier), so that its own
 /// rounding errors do not count for a long vector in double precision.
