@@ -69,9 +69,8 @@ mod sealed {
         /// The complex scalar over the same real type: the type of the Prony
         /// roots and of the weights of a fit of samples of this scalar.
         type Complex: super::Scalar<Real = <Self as ComplexField>::Real>;
-        /// The FFT pair the products with a Hankel matrix of this scalar run
-        /// on.
-        type Fft: crate::hankel::FftPair<Self>;
+        /// The FFT pair for signals of this scalar.
+        type Fft: crate::fft::FftPair<Self>;
         /// The scalar with real part `re` and imaginary part zero.
         fn from_real(re: Self::Real) -> Self;
         /// The scalar with real part `re` and imaginary part `im`; a real
@@ -133,7 +132,7 @@ macro_rules! impl_real_scalar {
 
         impl Field for $real {
             type Complex = Complex<$real>;
-            type Fft = crate::hankel::RealFftPair<$real>;
+            type Fft = crate::fft::RealFftPair<$real>;
 
             #[inline(always)]
             fn from_real(re: $real) -> Self {
@@ -211,7 +210,7 @@ macro_rules! impl_complex_scalar {
 
         impl Field for Complex<$real> {
             type Complex = Complex<$real>;
-            type Fft = crate::hankel::ComplexFftPair<$real>;
+            type Fft = crate::fft::ComplexFftPair<$real>;
 
             #[inline(always)]
             fn from_real(re: $real) -> Self {

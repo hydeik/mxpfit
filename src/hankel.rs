@@ -9,7 +9,6 @@
 //! [`HankelOperator`] implements faer's `LinOp` / `BiLinOp`.
 
 use std::fmt;
-use std::sync::Arc;
 
 use faer::dyn_stack::{MemBuffer, MemStack, StackReq};
 use faer::matrix_free::{BiLinOp, LinOp};
@@ -17,153 +16,10 @@ use faer::reborrow::ReborrowMut;
 use faer::{MatMut, MatRef, Par};
 use num_complex::Complex;
 use num_traits::{NumCast, One, Zero};
-use realfft::{ComplexToReal, FftError, RealFftPlanner, RealToComplex};
-use rustfft::{Fft, FftPlanner};
 
-use crate::scalar::{Field, Real, Scalar};
-
-/// The real type of a scalar, named through the sealed side of the scalar
-/// trait: the FFT pair is an associated type of that side.
-type FieldReal<T> = <T as faer::traits::ComplexField>::Real;
-
-/// A forward and a backward transform of one length, unnormalized, with the
-/// sign convention of FFTW (forward: $e^{-2 \pi i jk / N}$). The plans are
-/// created once, by [`FftPair::new`].
-///
-/// The pair of a scalar is the associated type `Fft` of its sealed side:
-/// `realfft` for the real scalars, `rustfft` for the complex ones.
-pub trait FftPair<T: Field>: Sized + Send + Sync {
-    /// Plans both transforms of length `n`.
-    fn new(n: usize) -> Self;
-    /// Length of the spectrum of a signal of length `n`.
-    fn spectrum_len(n: usize) -> usize;
-    /// Length of the scratch buffer either direction needs.
-    fn scratch_len(&self) -> usize;
-    /// `spectrum <- FFT[signal]`; `signal` is overwritten.
-    fn forward(
-        &self,
-        signal: &mut [T],
-        spectrum: &mut [Complex<FieldReal<T>>],
-        scratch: &mut [Complex<FieldReal<T>>],
-    );
-    /// `signal <- IFFT[spectrum]`, unnormalized; `spectrum` is overwritten.
-    fn backward(
-        &self,
-        spectrum: &mut [Complex<FieldReal<T>>],
-        signal: &mut [T],
-        scratch: &mut [Complex<FieldReal<T>>],
-    );
-}
-
-/// R2C and C2R transforms of `realfft`; the spectrum has `n / 2 + 1` entries.
-pub struct RealFftPair<R> {
-    r2c: Arc<dyn RealToComplex<R>>,
-    c2r: Arc<dyn ComplexToReal<R>>,
-}
-
-/// C2C transforms of `rustfft`.
-pub struct ComplexFftPair<R> {
-    forward: Arc<dyn Fft<R>>,
-    backward: Arc<dyn Fft<R>>,
-}
-
-macro_rules! impl_fft_scalar {
-    ($real:ty) => {
-        impl FftPair<$real> for RealFftPair<$real> {
-            fn new(n: usize) -> Self {
-                let mut planner = RealFftPlanner::<$real>::new();
-                Self {
-                    r2c: planner.plan_fft_forward(n),
-                    c2r: planner.plan_fft_inverse(n),
-                }
-            }
-
-            fn spectrum_len(n: usize) -> usize {
-                n / 2 + 1
-            }
-
-            fn scratch_len(&self) -> usize {
-                self.r2c.get_scratch_len().max(self.c2r.get_scratch_len())
-            }
-
-            fn forward(
-                &self,
-                signal: &mut [$real],
-                spectrum: &mut [Complex<$real>],
-                scratch: &mut [Complex<$real>],
-            ) {
-                let scratch = &mut scratch[..self.r2c.get_scratch_len()];
-                // The only error of R2C is a wrong buffer length: a bug.
-                self.r2c
-                    .process_with_scratch(signal, spectrum, scratch)
-                    .expect("the buffers have the lengths of the plan");
-            }
-
-            fn backward(
-                &self,
-                spectrum: &mut [Complex<$real>],
-                signal: &mut [$real],
-                scratch: &mut [Complex<$real>],
-            ) {
-                let scratch = &mut scratch[..self.c2r.get_scratch_len()];
-                match self.c2r.process_with_scratch(spectrum, signal, scratch) {
-                    // `InputValues`: realfft found a nonzero imaginary part
-                    // in bin 0 or n / 2, zeroed it and transformed anyway.
-                    // The product of two R2C spectra of finite data has none;
-                    // with non-finite data the product is non-finite either
-                    // way. Rejecting such data is not the task of this kernel.
-                    Ok(()) | Err(FftError::InputValues(..)) => {}
-                    Err(error) => panic!("the buffers have the lengths of the plan: {error}"),
-                }
-            }
-        }
-
-        impl FftPair<Complex<$real>> for ComplexFftPair<$real> {
-            fn new(n: usize) -> Self {
-                let mut planner = FftPlanner::<$real>::new();
-                Self {
-                    forward: planner.plan_fft_forward(n),
-                    backward: planner.plan_fft_inverse(n),
-                }
-            }
-
-            fn spectrum_len(n: usize) -> usize {
-                n
-            }
-
-            fn scratch_len(&self) -> usize {
-                self.forward
-                    .get_outofplace_scratch_len()
-                    .max(self.backward.get_outofplace_scratch_len())
-            }
-
-            fn forward(
-                &self,
-                signal: &mut [Complex<$real>],
-                spectrum: &mut [Complex<$real>],
-                scratch: &mut [Complex<$real>],
-            ) {
-                let scratch = &mut scratch[..self.forward.get_outofplace_scratch_len()];
-                self.forward
-                    .process_outofplace_with_scratch(signal, spectrum, scratch);
-            }
-
-            fn backward(
-                &self,
-                spectrum: &mut [Complex<$real>],
-                signal: &mut [Complex<$real>],
-                scratch: &mut [Complex<$real>],
-            ) {
-                let scratch = &mut scratch[..self.backward.get_outofplace_scratch_len()];
-                self.backward
-                    .process_outofplace_with_scratch(spectrum, signal, scratch);
-            }
-        }
-    };
-}
-
-impl_fft_scalar!(f32);
-impl_fft_scalar!(f64);
+use crate::fft::{self, FftPair};
+use crate::scalar::{Real, Scalar};
+use crate::storage::Storage;
 
 /// The FFT length of a `rows x cols` Hankel matrix: the smallest even number
 /// of the form $2^a$ or $3 \cdot 2^a$ that is at least `rows + cols - 1`.
@@ -244,6 +100,25 @@ impl<T: Scalar> HankelOperator<T> {
         let mut buffer = MemBuffer::new(operator.set_coeffs_scratch());
         operator.set_coeffs(coeffs, MemStack::new(&mut buffer));
         operator
+    }
+
+    /// The large buffers of the operator and of the stack of its products.
+    /// Nothing is allocated.
+    pub(crate) fn storage(rows: usize, cols: usize) -> Storage {
+        // `fft_len` overflows for numbers of coefficients beyond the largest
+        // allocation; the storage is refused with their number as well.
+        let n_coeffs = rows.saturating_add(cols - 1);
+        let n = if n_coeffs > isize::MAX as usize {
+            n_coeffs
+        } else {
+            fft_len(rows, cols)
+        };
+        let spectrum_len = <T::Fft as FftPair<T>>::spectrum_len(n);
+        fft::storage::<T>(n)
+            // The spectrum of the coefficients, and that of a product with its
+            // signal.
+            .vectors::<Complex<Real<T>>>(2, spectrum_len)
+            .vectors::<T>(1, n)
     }
 
     /// Length of the FFTs of a product.
@@ -409,8 +284,9 @@ mod tests {
     use serde_json::Value;
 
     use super::*;
+    use crate::error::Error;
     use crate::fixtures;
-    use crate::test_support::{Random, TestScalar};
+    use crate::test_support::{Random, TestScalar, assert_storage_is_close, in_all_scalars};
 
     fn vector<T: TestScalar>(value: &Value) -> Vec<T> {
         value
@@ -746,5 +622,36 @@ mod tests {
         repeated_products_allocate_nothing::<Complex<f32>>();
         repeated_products_allocate_nothing::<f64>();
         repeated_products_allocate_nothing::<Complex<f64>>();
+    }
+
+    /// The estimate against the bytes held by an operator with the stack of its
+    /// products.
+    fn the_storage_is_close_to_what_is_held<T: TestScalar>() {
+        // FFT lengths of 1024, 1536 and 6144.
+        for (rows, cols) in [(512, 513), (1000, 100), (100, 5000)] {
+            let run = || {
+                let coeffs = vec![T::one_impl(); rows + cols - 1];
+                let operator = HankelOperator::<T>::new(rows, cols, &coeffs);
+                let buffer = MemBuffer::new(operator.product_scratch());
+                (operator, buffer)
+            };
+            let counted = HankelOperator::<T>::storage(rows, cols);
+            let label = format!("{}, {rows} x {cols}", T::TAG);
+            assert_storage_is_close(&label, counted, 1.0..1.6, run);
+        }
+    }
+
+    #[test]
+    fn the_storage_is_close_to_what_is_held_in_all_scalars() {
+        in_all_scalars!(the_storage_is_close_to_what_is_held);
+    }
+
+    #[test]
+    fn the_storage_of_a_matrix_beyond_the_address_space_is_refused() {
+        for (rows, cols) in [(usize::MAX, 1), (1, usize::MAX), (usize::MAX, usize::MAX)] {
+            let storage = HankelOperator::<f32>::storage(rows, cols);
+
+            assert_eq!(storage.check(), Err(Error::StorageTooLarge));
+        }
     }
 }

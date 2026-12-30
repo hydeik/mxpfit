@@ -23,7 +23,7 @@ use num_complex::Complex;
 use num_traits::{Float, Zero};
 
 use crate::error::{Error, Stage};
-use crate::hankel::FftPair;
+use crate::fft::{self, FftPair};
 use crate::real_basis::RealBasis;
 use crate::scalar::{ComplexOf, Field, Real, Scalar, real_of};
 use crate::storage::Storage;
@@ -94,15 +94,12 @@ impl<T: Scalar> LoewnerMatrices<T> {
     /// The large buffers for `n_samples` samples, those of the FFT included.
     /// Nothing is allocated.
     pub(crate) fn storage(n_samples: usize) -> Storage {
-        Storage::new()
+        fft::storage::<T>(n_samples)
             // The input of the FFT.
             .vectors::<T>(1, n_samples)
             // The DFT, as it comes from the FFT and in the type of the crate,
             // and g.
             .vectors::<ComplexOf<T>>(3, n_samples)
-            // The FFT of any length: the scratch buffer, and the twiddle
-            // factors of two plans.
-            .vectors::<ComplexOf<T>>(8 + 2 * 10, n_samples)
             // The roots of unity.
             .vectors::<Complex<f64>>(1, n_samples)
             // The DFT frequencies that are no support points.

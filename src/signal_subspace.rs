@@ -22,7 +22,6 @@ use faer::linalg::matmul::matmul;
 use faer::matrix_free::{BiLinOp, LinOp};
 use faer::reborrow::ReborrowMut;
 use faer::{Accum, ColMut, ColRef, MatMut, MatRef, Par};
-use num_complex::Complex;
 use num_traits::{Float, NumCast, One, Zero};
 
 use crate::dense_decomposition::{SingularVectors, SvdWorkspace};
@@ -145,17 +144,13 @@ impl<T: Scalar> SignalSubspace<T> {
             max_terms,
         } = *dimensions;
         let nsteps = max_steps(dimensions);
-        Storage::new()
+        // The Hankel matrix, with the stack of its products in `scratch`.
+        HankelOperator::<T>::storage(rows, cols)
             // The zero samples of `new`; two vectors as long as a row of the
             // Hankel matrix and one as long as a column.
             .vectors::<T>(1, n_samples)
             .vectors::<T>(2, cols)
             .vectors::<T>(1, rows)
-            // The FFTs, whose length is less than twice the number of
-            // samples but for the smallest: the signal, two spectra, the
-            // scratch buffer and the twiddle factors of two plans.
-            .vectors::<T>(2, n_samples)
-            .vectors::<Complex<Real<T>>>(2 * 5, n_samples)
             // The Lanczos vectors.
             .matrices::<T>(1, rows, nsteps)
             .matrices::<T>(1, cols, nsteps)
@@ -543,6 +538,7 @@ fn default_start_vector<T: Scalar>(len: usize) -> Vec<T> {
 #[cfg(test)]
 mod tests {
     use faer::Mat;
+    use num_complex::Complex;
 
     use super::*;
     use crate::allocations;
@@ -980,8 +976,8 @@ mod tests {
 
     /// The estimate against the bytes held after a computation that truncates
     /// the Lanczos subspace: not below them but for buffers of a lower order.
-    /// The FFTs count for more than they need, up to a factor of about two in
-    /// the sum when there are few terms.
+    /// The FFTs count for up to one and a half times what they need, which shows
+    /// when there are few terms.
     fn the_storage_is_close_to_what_is_held<T: TestScalar>() {
         for (n_samples, max_terms) in [(1000, 100), (1000, 300), (4096, 30), (10_000, 1)] {
             let dimensions = Dimensions::new(n_samples, n_samples / 2, max_terms).unwrap();
@@ -995,7 +991,7 @@ mod tests {
             };
             let counted = SignalSubspace::<T>::storage(&dimensions);
             let label = format!("{}, {n_samples}, {max_terms}", T::TAG);
-            assert_storage_is_close(&label, counted, 0.95..2.5, run);
+            assert_storage_is_close(&label, counted, 0.95..1.5, run);
         }
     }
 

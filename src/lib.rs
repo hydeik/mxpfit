@@ -534,6 +534,7 @@ mod espira_roots;
 mod esprit;
 mod exponential_sum;
 mod fast_esprit;
+mod fft;
 #[cfg(test)]
 mod fixtures;
 mod hankel;
