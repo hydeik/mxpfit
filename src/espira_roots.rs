@@ -1,6 +1,6 @@
 //! The second half of the ESPIRA methods: the Prony roots from the support
 //! points of the [greedy selection](crate::support_points), for ESPIRA-I and
-//! for ESPIRA-II (ADRs 0011 and 0012).
+//! for ESPIRA-II (ADRs 0011, 0012 and 0013).
 //!
 //! # ESPIRA-I
 //!
@@ -68,10 +68,13 @@
 //! singular values and right singular vectors. For real samples $D$, $e$ and
 //! $g$ are those in the real basis.
 //!
-//! [`PencilMethod::Reduced`] decomposes this matrix. The factorization is an
-//! [`UpdatedQr`] whose columns are appended and which loses no rows. For
-//! $N < 3 m$, where the selection of the fast variants does without a
-//! factorization as well (ADR 0013), it decomposes the full pencil.
+//! [`PencilMethod::Reduced`], the method of the variant `FastII`, decomposes
+//! this matrix. The factorization is an [`UpdatedQr`] whose columns are appended
+//! and which loses no rows. It is not that of the selection, whose factor $R$
+//! gave wrong singular values in a prototype. For $N < 3 m$, where the selection
+//! of the fast variants does without a factorization as well, the full pencil is
+//! decomposed. ADR 0013 has the measurements and the rejected options.
+//! [`PencilMethod::Full`], the method of `II`, always decomposes the full pencil.
 
 use faer::MatRef;
 use num_traits::{Float, Zero};

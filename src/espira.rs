@@ -23,13 +23,16 @@ use crate::support_points::{SelectionMethod, SupportPoints};
 /// [`II`](Self::II) are the plain methods, there as a reference: they solve the
 /// same minimization problems with a new singular value decomposition of the
 /// whole Loewner matrix for every support point, where the fast variants update
-/// a QR factorization. `FastII` also computes the roots faster than `II`. For $N$ samples and $M$ terms the selection costs
+/// a QR factorization. For $N$ samples and $M$ terms the selection costs
 /// $O(N M^3)$ operations in the plain variants and $O(N M^2 + M^4)$ in the
-/// fast ones.
+/// fast ones. `FastII` also computes the roots faster than `II`, from a smaller
+/// matrix; those of `FastI` are computed as in `I`.
 ///
 /// `I` and `II` select the same support points, and so do `FastI` and
 /// `FastII`. Those of a fast variant can differ from those of the plain one
-/// because of rounding errors, and the sum with them.
+/// because of rounding errors, and the sum with them. The roots of `FastII`
+/// can differ from those of `II` by rounding errors for the same support points
+/// too.
 ///
 /// All variants solve for the weights of the sum in the same way. There is no
 /// default, as neither ESPIRA-I nor ESPIRA-II is recommended over the other;
@@ -168,12 +171,14 @@ pub struct EspiraFitInfo {
 /// singular value decomposition for every support point, $O(N M^3)$ operations
 /// for $M$ terms. The fast variants solve the same minimization problems by a
 /// QR factorization that is updated from step to step, in $O(N M^2 + M^4)$
-/// operations.
+/// operations. `FastII` also reduces the matrix pencil of the roots by a QR
+/// factorization before its singular value decomposition.
 ///
 /// The support points of a fast variant can differ from those of the plain one
 /// because of rounding errors, and with them the terms and the residual of the
 /// fit. They are the same only between `I` and `II`, and between `FastI` and
-/// `FastII`. For `f32` samples see
+/// `FastII`. The reduced pencil of `FastII` gives other rounding errors than the
+/// full one of `II`, which can change the fit as well. For `f32` samples see
 /// [below](#accuracy-in-single-precision).
 ///
 /// # Measurements
@@ -186,12 +191,13 @@ pub struct EspiraFitInfo {
 /// are those of [`fit`](Self::fit) alone and depend on the machine.
 ///
 /// Some of the other numbers depend on rounding errors, and so on the
-/// platform. With every sample moved by one unit in the last place, 20 times,
-/// `I` took 50 to 54 terms and `FastI` 50 to 53 for the last function in the
-/// first table, and the residual of both changed by about three orders of
-/// magnitude. In the second table `II` needed 44 to 48 terms and `FastII` 45
-/// to 48 for the residual `1e-8` of that function, and entries for `1e-12`
-/// changed between "-" and a number.
+/// platform. With every sample moved by one unit in the last place, 40 times,
+/// `I` and `FastI` took 50 to 53 terms and `II` and `FastII` 48 to 50 for the
+/// last function in the first table, and the residual changed by about three
+/// orders of magnitude for `I` and `FastI` and two for `II` and `FastII`. In
+/// the second table `II` needed 45 to 48 terms and `FastII` 46 to 48 for the
+/// residual `1e-8` of that function, and some entries for `1e-12` changed
+/// between "-" and a number.
 ///
 /// Samples without noise, `eps = 1e-10`:
 ///
@@ -201,37 +207,37 @@ pub struct EspiraFitInfo {
 /// | $1 / (1 + x)$ | 120 | `I` | 5 | 5.6e-10 | 3.8e-11 | 0.035 |
 /// | $1 / (1 + x)$ | 120 | `FastI` | 5 | 5.6e-10 | 3.8e-11 | 0.027 |
 /// | $1 / (1 + x)$ | 120 | `II` | 5 | 4.7e-10 | 3.8e-11 | 0.047 |
-/// | $1 / (1 + x)$ | 120 | `FastII` | 5 | 4.7e-10 | 3.8e-11 | 0.039 |
-/// | $J_0(100 \pi x)$ | 1030 | `FastEsprit` | 25 | 7.9e-11 | - | 0.536 |
-/// | $J_0(100 \pi x)$ | 1030 | `I` | 27 | 2.3e-10 | 2.6e-11 | 4.509 |
-/// | $J_0(100 \pi x)$ | 1030 | `FastI` | 27 | 2.3e-10 | 2.6e-11 | 1.741 |
-/// | $J_0(100 \pi x)$ | 1030 | `II` | 27 | 4.5e-11 | 2.6e-11 | 5.405 |
-/// | $J_0(100 \pi x)$ | 1030 | `FastII` | 27 | 4.5e-11 | 2.6e-11 | 2.695 |
-/// | $\sin(x) / x$ | 1024 | `FastEsprit` | 19 | 1.1e-10 | - | 0.275 |
-/// | $\sin(x) / x$ | 1024 | `I` | 19 | 4.1e-11 | 3.3e-11 | 2.046 |
-/// | $\sin(x) / x$ | 1024 | `FastI` | 19 | 4.1e-11 | 3.3e-11 | 1.027 |
-/// | $\sin(x) / x$ | 1024 | `II` | 19 | 6.6e-11 | 3.3e-11 | 2.558 |
-/// | $\sin(x) / x$ | 1024 | `FastII` | 19 | 6.6e-11 | 3.3e-11 | 1.530 |
+/// | $1 / (1 + x)$ | 120 | `FastII` | 5 | 4.7e-10 | 3.8e-11 | 0.033 |
+/// | $J_0(100 \pi x)$ | 1030 | `FastEsprit` | 25 | 7.9e-11 | - | 0.540 |
+/// | $J_0(100 \pi x)$ | 1030 | `I` | 27 | 2.3e-10 | 2.6e-11 | 4.532 |
+/// | $J_0(100 \pi x)$ | 1030 | `FastI` | 27 | 2.3e-10 | 2.6e-11 | 1.765 |
+/// | $J_0(100 \pi x)$ | 1030 | `II` | 27 | 4.5e-11 | 2.6e-11 | 5.600 |
+/// | $J_0(100 \pi x)$ | 1030 | `FastII` | 27 | 4.5e-11 | 2.6e-11 | 2.151 |
+/// | $\sin(x) / x$ | 1024 | `FastEsprit` | 19 | 1.1e-10 | - | 0.277 |
+/// | $\sin(x) / x$ | 1024 | `I` | 19 | 4.1e-11 | 3.3e-11 | 2.063 |
+/// | $\sin(x) / x$ | 1024 | `FastI` | 19 | 4.1e-11 | 3.3e-11 | 1.021 |
+/// | $\sin(x) / x$ | 1024 | `II` | 19 | 6.6e-11 | 3.3e-11 | 2.587 |
+/// | $\sin(x) / x$ | 1024 | `FastII` | 19 | 6.6e-11 | 3.3e-11 | 1.209 |
 /// | $x^2 e^{-x^2/2}$ | 256 | `FastEsprit` | 13 | 4.7e-10 | - | 0.051 |
-/// | $x^2 e^{-x^2/2}$ | 256 | `I` | 13 | 5.5e-11 | 4.5e-11 | 0.303 |
-/// | $x^2 e^{-x^2/2}$ | 256 | `FastI` | 13 | 5.5e-11 | 4.5e-11 | 0.190 |
-/// | $x^2 e^{-x^2/2}$ | 256 | `II` | 13 | 5.6e-11 | 4.5e-11 | 0.383 |
-/// | $x^2 e^{-x^2/2}$ | 256 | `FastII` | 13 | 5.6e-11 | 4.5e-11 | 0.268 |
-/// | $H_0^{(1)}(1 + x)$ | 1024 | `FastEsprit` | 14 | 2.2e-10 | - | 0.368 |
-/// | $H_0^{(1)}(1 + x)$ | 1024 | `I` | 13 | 8.7e-10 | 5.9e-11 | 1.742 |
-/// | $H_0^{(1)}(1 + x)$ | 1024 | `FastI` | 13 | 8.7e-10 | 5.9e-11 | 0.749 |
-/// | $H_0^{(1)}(1 + x)$ | 1024 | `II` | 13 | 1.0e-9 | 5.9e-11 | 2.504 |
-/// | $H_0^{(1)}(1 + x)$ | 1024 | `FastII` | 13 | 1.0e-9 | 5.9e-11 | 1.506 |
-/// | $e^{-(x - 4)^2/2 + 1.3 i x}$ | 256 | `FastEsprit` | 18 | 1.4e-10 | - | 0.144 |
-/// | $e^{-(x - 4)^2/2 + 1.3 i x}$ | 256 | `I` | 18 | 1.9e-10 | 1.4e-11 | 0.984 |
-/// | $e^{-(x - 4)^2/2 + 1.3 i x}$ | 256 | `FastI` | 18 | 1.9e-10 | 1.4e-11 | 0.505 |
-/// | $e^{-(x - 4)^2/2 + 1.3 i x}$ | 256 | `II` | 18 | 7.9e-11 | 1.4e-11 | 1.295 |
-/// | $e^{-(x - 4)^2/2 + 1.3 i x}$ | 256 | `FastII` | 18 | 7.9e-11 | 1.4e-11 | 0.825 |
-/// | $\sin(101 \pi x) / (101 \sin(\pi x))$ | 2000 | `FastEsprit` | 41 | 1.9e-9 | - | 1.614 |
-/// | $\sin(101 \pi x) / (101 \sin(\pi x))$ | 2000 | `I` | 50 | 9.3e-11 | 8.2e-12 | 36.551 |
-/// | $\sin(101 \pi x) / (101 \sin(\pi x))$ | 2000 | `FastI` | 50 | 9.2e-11 | 8.2e-12 | 12.123 |
-/// | $\sin(101 \pi x) / (101 \sin(\pi x))$ | 2000 | `II` | 50 | 5.9e-12 | 8.2e-12 | 41.771 |
-/// | $\sin(101 \pi x) / (101 \sin(\pi x))$ | 2000 | `FastII` | 50 | 5.9e-12 | 8.2e-12 | 17.436 |
+/// | $x^2 e^{-x^2/2}$ | 256 | `I` | 13 | 5.5e-11 | 4.5e-11 | 0.310 |
+/// | $x^2 e^{-x^2/2}$ | 256 | `FastI` | 13 | 5.5e-11 | 4.5e-11 | 0.191 |
+/// | $x^2 e^{-x^2/2}$ | 256 | `II` | 13 | 5.6e-11 | 4.5e-11 | 0.393 |
+/// | $x^2 e^{-x^2/2}$ | 256 | `FastII` | 13 | 5.7e-11 | 4.5e-11 | 0.233 |
+/// | $H_0^{(1)}(1 + x)$ | 1024 | `FastEsprit` | 14 | 2.2e-10 | - | 0.374 |
+/// | $H_0^{(1)}(1 + x)$ | 1024 | `I` | 13 | 8.7e-10 | 5.9e-11 | 1.780 |
+/// | $H_0^{(1)}(1 + x)$ | 1024 | `FastI` | 13 | 8.7e-10 | 5.9e-11 | 0.761 |
+/// | $H_0^{(1)}(1 + x)$ | 1024 | `II` | 13 | 1.0e-9 | 5.9e-11 | 2.519 |
+/// | $H_0^{(1)}(1 + x)$ | 1024 | `FastII` | 13 | 1.0e-9 | 5.9e-11 | 1.047 |
+/// | $e^{-(x - 4)^2/2 + 1.3 i x}$ | 256 | `FastEsprit` | 18 | 1.4e-10 | - | 0.147 |
+/// | $e^{-(x - 4)^2/2 + 1.3 i x}$ | 256 | `I` | 18 | 1.9e-10 | 1.4e-11 | 0.966 |
+/// | $e^{-(x - 4)^2/2 + 1.3 i x}$ | 256 | `FastI` | 18 | 1.9e-10 | 1.4e-11 | 0.502 |
+/// | $e^{-(x - 4)^2/2 + 1.3 i x}$ | 256 | `II` | 18 | 7.9e-11 | 1.4e-11 | 1.310 |
+/// | $e^{-(x - 4)^2/2 + 1.3 i x}$ | 256 | `FastII` | 18 | 7.9e-11 | 1.4e-11 | 0.677 |
+/// | $\sin(101 \pi x) / (101 \sin(\pi x))$ | 2000 | `FastEsprit` | 41 | 1.9e-9 | - | 1.619 |
+/// | $\sin(101 \pi x) / (101 \sin(\pi x))$ | 2000 | `I` | 50 | 9.3e-11 | 8.2e-12 | 36.645 |
+/// | $\sin(101 \pi x) / (101 \sin(\pi x))$ | 2000 | `FastI` | 50 | 9.2e-11 | 8.2e-12 | 12.240 |
+/// | $\sin(101 \pi x) / (101 \sin(\pi x))$ | 2000 | `II` | 50 | 5.9e-12 | 8.2e-12 | 41.737 |
+/// | $\sin(101 \pi x) / (101 \sin(\pi x))$ | 2000 | `FastII` | 50 | 2.8e-12 | 8.2e-12 | 14.425 |
 ///
 /// The smallest `max_terms` with a residual of at most `r`, `eps = 1e-17`:
 ///
@@ -245,16 +251,16 @@ pub struct EspiraFitInfo {
 /// | $J_0(100 \pi x)$ | 1e-12 | 29 | 29 | 29 | 30 | 30 |
 /// | $\sin(x) / x$ | 1e-4 | 9 | 11 | 11 | 11 | 11 |
 /// | $\sin(x) / x$ | 1e-8 | 15 | 17 | 17 | 16 | 16 |
-/// | $\sin(x) / x$ | 1e-12 | 21 | 21 | 21 | - | - |
+/// | $\sin(x) / x$ | 1e-12 | 21 | 21 | 21 | - | 21 |
 /// | $x^2 e^{-x^2/2}$ | 1e-4 | 7 | 7 | 7 | 7 | 7 |
 /// | $x^2 e^{-x^2/2}$ | 1e-8 | 11 | 12 | 12 | 11 | 11 |
 /// | $x^2 e^{-x^2/2}$ | 1e-12 | 15 | - | - | 15 | 15 |
 /// | $H_0^{(1)}(1 + x)$ | 1e-4 | 6 | 7 | 7 | 6 | 6 |
 /// | $H_0^{(1)}(1 + x)$ | 1e-8 | 12 | 12 | 12 | 12 | 12 |
-/// | $H_0^{(1)}(1 + x)$ | 1e-12 | 17 | 18 | 18 | - | - |
+/// | $H_0^{(1)}(1 + x)$ | 1e-12 | 17 | 18 | 18 | - | 18 |
 /// | $e^{-(x - 4)^2/2 + 1.3 i x}$ | 1e-4 | 10 | 11 | 11 | 11 | 11 |
 /// | $e^{-(x - 4)^2/2 + 1.3 i x}$ | 1e-8 | 15 | 16 | 16 | 16 | 16 |
-/// | $e^{-(x - 4)^2/2 + 1.3 i x}$ | 1e-12 | - | 22 | 21 | - | - |
+/// | $e^{-(x - 4)^2/2 + 1.3 i x}$ | 1e-12 | - | 22 | 21 | - | 20 |
 /// | $\sin(101 \pi x) / (101 \sin(\pi x))$ | 1e-4 | 39 | 39 | 39 | 40 | 40 |
 /// | $\sin(101 \pi x) / (101 \sin(\pi x))$ | 1e-8 | 45 | 46 | 46 | 47 | 47 |
 /// | $\sin(101 \pi x) / (101 \sin(\pi x))$ | 1e-12 | - | 52 | 52 | - | - |
@@ -264,26 +270,26 @@ pub struct EspiraFitInfo {
 ///
 /// | Prony roots | `eps` | solver | terms | residual | approximant error | error without noise | error of the roots | time (ms) |
 /// |---|---|---|---|---|---|---|---|---|
-/// | four pairs | 1e-2 | `FastEsprit` | 9 | 3.2e-3 | - | 8.0e-4 | 4.2e-6 | 0.119 |
-/// | four pairs | 1e-2 | `I` | 8 | 3.2e-3 | 1.7e-3 | 6.3e-4 | 6.7e-6 | 0.426 |
-/// | four pairs | 1e-2 | `FastI` | 8 | 3.2e-3 | 1.7e-3 | 6.3e-4 | 6.7e-6 | 0.251 |
-/// | four pairs | 1e-2 | `II` | 8 | 3.2e-3 | 1.7e-3 | 5.2e-4 | 5.1e-6 | 0.587 |
-/// | four pairs | 1e-2 | `FastII` | 8 | 3.2e-3 | 1.7e-3 | 5.2e-4 | 5.1e-6 | 0.399 |
-/// | four pairs | 1e-5 | `FastEsprit` | 31 | 3.3e-3 | - | 1.9e-3 | 4.2e-6 | 1.248 |
-/// | four pairs | 1e-5 | `I` | 40 | 3.3e-3 | 1.6e-3 | 1.6e-3 | 7.1e-6 | 10.884 |
-/// | four pairs | 1e-5 | `FastI` | 40 | 3.3e-3 | 1.6e-3 | 1.6e-3 | 7.1e-6 | 3.866 |
-/// | four pairs | 1e-5 | `II` | 40.5 | 3.2e-3 | 1.6e-3 | 1.3e-3 | 5.0e-6 | 12.819 |
-/// | four pairs | 1e-5 | `FastII` | 40.5 | 3.2e-3 | 1.6e-3 | 1.3e-3 | 5.0e-6 | 5.823 |
-/// | one real, two pairs | 1e-2 | `FastEsprit` | 6 | 3.2e-3 | - | 7.7e-4 | 6.4e-5 | 0.078 |
-/// | one real, two pairs | 1e-2 | `I` | 5 | 9.1e-3 | 2.6e-3 | 9.0e-3 | 2.5e-3 | 0.213 |
-/// | one real, two pairs | 1e-2 | `FastI` | 5 | 9.1e-3 | 2.6e-3 | 9.0e-3 | 2.5e-3 | 0.138 |
-/// | one real, two pairs | 1e-2 | `II` | 5 | 6.9e-3 | 2.6e-3 | 6.3e-3 | 1.9e-3 | 0.277 |
-/// | one real, two pairs | 1e-2 | `FastII` | 5 | 6.9e-3 | 2.6e-3 | 6.3e-3 | 1.9e-3 | 0.210 |
-/// | one real, two pairs | 1e-5 | `FastEsprit` | 31 | 3.2e-3 | - | 1.8e-3 | 7.0e-5 | 1.283 |
-/// | one real, two pairs | 1e-5 | `I` | 40 | 3.5e-3 | 1.9e-3 | 2.2e-3 | 6.2e-4 | 11.000 |
-/// | one real, two pairs | 1e-5 | `FastI` | 40 | 3.5e-3 | 1.9e-3 | 2.2e-3 | 6.2e-4 | 3.985 |
-/// | one real, two pairs | 1e-5 | `II` | 40 | 3.2e-3 | 1.9e-3 | 1.3e-3 | 1.8e-4 | 12.811 |
-/// | one real, two pairs | 1e-5 | `FastII` | 40 | 3.2e-3 | 1.9e-3 | 1.3e-3 | 1.8e-4 | 5.929 |
+/// | four pairs | 1e-2 | `FastEsprit` | 9 | 3.2e-3 | - | 8.0e-4 | 4.2e-6 | 0.130 |
+/// | four pairs | 1e-2 | `I` | 8 | 3.2e-3 | 1.7e-3 | 6.3e-4 | 6.7e-6 | 0.440 |
+/// | four pairs | 1e-2 | `FastI` | 8 | 3.2e-3 | 1.7e-3 | 6.3e-4 | 6.7e-6 | 0.252 |
+/// | four pairs | 1e-2 | `II` | 8 | 3.2e-3 | 1.7e-3 | 5.2e-4 | 5.1e-6 | 0.586 |
+/// | four pairs | 1e-2 | `FastII` | 8 | 3.2e-3 | 1.7e-3 | 5.2e-4 | 5.1e-6 | 0.311 |
+/// | four pairs | 1e-5 | `FastEsprit` | 31 | 3.3e-3 | - | 1.9e-3 | 4.2e-6 | 1.219 |
+/// | four pairs | 1e-5 | `I` | 40 | 3.3e-3 | 1.6e-3 | 1.6e-3 | 7.1e-6 | 10.998 |
+/// | four pairs | 1e-5 | `FastI` | 40 | 3.3e-3 | 1.6e-3 | 1.6e-3 | 7.1e-6 | 3.927 |
+/// | four pairs | 1e-5 | `II` | 40.5 | 3.2e-3 | 1.6e-3 | 1.3e-3 | 5.0e-6 | 12.884 |
+/// | four pairs | 1e-5 | `FastII` | 40.5 | 3.2e-3 | 1.6e-3 | 1.3e-3 | 5.0e-6 | 4.753 |
+/// | one real, two pairs | 1e-2 | `FastEsprit` | 6 | 3.2e-3 | - | 7.7e-4 | 6.4e-5 | 0.079 |
+/// | one real, two pairs | 1e-2 | `I` | 5 | 9.1e-3 | 2.6e-3 | 9.0e-3 | 2.5e-3 | 0.214 |
+/// | one real, two pairs | 1e-2 | `FastI` | 5 | 9.1e-3 | 2.6e-3 | 9.0e-3 | 2.5e-3 | 0.139 |
+/// | one real, two pairs | 1e-2 | `II` | 5 | 6.9e-3 | 2.6e-3 | 6.3e-3 | 1.9e-3 | 0.281 |
+/// | one real, two pairs | 1e-2 | `FastII` | 5 | 6.9e-3 | 2.6e-3 | 6.3e-3 | 1.9e-3 | 0.170 |
+/// | one real, two pairs | 1e-5 | `FastEsprit` | 31 | 3.2e-3 | - | 1.8e-3 | 7.0e-5 | 1.261 |
+/// | one real, two pairs | 1e-5 | `I` | 40 | 3.5e-3 | 1.9e-3 | 2.2e-3 | 6.2e-4 | 11.087 |
+/// | one real, two pairs | 1e-5 | `FastI` | 40 | 3.5e-3 | 1.9e-3 | 2.2e-3 | 6.2e-4 | 3.995 |
+/// | one real, two pairs | 1e-5 | `II` | 40 | 3.2e-3 | 1.9e-3 | 1.3e-3 | 1.8e-4 | 12.957 |
+/// | one real, two pairs | 1e-5 | `FastII` | 40 | 3.2e-3 | 1.9e-3 | 1.3e-3 | 1.8e-4 | 4.857 |
 ///
 /// In the second table `eps` is below the rounding errors, and `Espira` raises
 /// it to 100 times the machine epsilon; "-" stands for a residual that no
@@ -297,12 +303,18 @@ pub struct EspiraFitInfo {
 /// What they say about the choice of a solver:
 ///
 /// - **Fast and plain variants.** A fast variant has the terms and the errors
-///   of the plain one, but for the last digit of one residual in the first
-///   table and one entry for `1e-12` in the second.
+///   of the plain one, but for three residuals in the first table, of which
+///   only that of `FastII` for the last function differs by more than the last
+///   digit, and four entries for `1e-12` in the second, one of `FastI` and three
+///   of `FastII`.
 /// - **Terms.** For the residuals `1e-4` and `1e-8` all variants need as many
 ///   terms as `FastEsprit`, or one or two more.
-/// - **Small residuals.** No solver reaches `1e-12` for all of the functions,
-///   and ESPIRA-II, plain or fast, does for the fewest.
+/// - **Small residuals.** No solver reaches `1e-12` for all of the functions.
+///   `I`, `FastI` and `FastII` do for six of the seven, `FastEsprit` for five
+///   and `II` for three. The advantage of `FastII` over `II` is no accident of
+///   the rounding errors: with the 40 moves of the samples above, `FastII`
+///   reached `1e-12` in all for the third and the fifth function and in 35 for
+///   the sixth, and `II` in two, none and none.
 /// - **Noise, four conjugate pairs.** All solvers are on a par: the errors of
 ///   the roots differ by less than a factor of two.
 /// - **Noise, one real root and two pairs.** The variants are worse than
@@ -313,17 +325,17 @@ pub struct EspiraFitInfo {
 ///   [below](#the-terms-of-a-fit) for the part of the support points in this.
 /// - **An `eps` below the noise** costs more than 20 surplus terms, in
 ///   `Espira` and in `FastEsprit` alike.
-/// - **Time.** `FastI` is 1.3 to 3.0 times faster than `I`, and `FastII` 1.2 to
-///   2.4 times faster than `II`; the gain is the largest for the fits with the
-///   most terms. `FastEsprit` is faster still: `FastI` takes 1.8 to 7.5 times
-///   as long, and `I` 2.7 to 23 times. `FastII` takes 1.4 to 2.0 times as long
+/// - **Time.** `FastI` is 1.3 to 3.0 times faster than `I`, and `FastII` 1.4 to
+///   2.9 times faster than `II`; the gain is the largest for the fits with the
+///   most terms. `FastEsprit` is faster still: `FastI` takes 1.8 to 7.6 times
+///   as long, and `I` 2.7 to 23 times. `FastII` takes 1.2 to 1.4 times as long
 ///   as `FastI`, and `II` 1.1 to 1.4 times as long as `I`.
 ///
 /// So `FastEsprit` is the solver to use, and a fast variant where ESPIRA is
 /// wanted. Between `FastI` and `FastII` there is no clear choice: `FastI` is
-/// faster and reaches `1e-12` for more of the functions, `FastII` has the
-/// smaller errors in the third table, and neither has the smaller residual
-/// throughout the first.
+/// faster, `FastII` has the smaller errors in the third table, both reach
+/// `1e-12` for six of the functions, and neither has the smaller residual
+/// throughout the first table.
 ///
 /// # The accuracy `eps`
 ///
@@ -339,22 +351,22 @@ pub struct EspiraFitInfo {
 /// | $f(x)$ | $x_0$ | $\delta$ | $N$ | `I`, `f64` | `FastI`, `f64` | `II`, `f64` | `FastII`, `f64` | `I`, `f32` | `FastI`, `f32` | `II`, `f32` | `FastII`, `f32` |
 /// |---|---|---|---|---|---|---|---|---|---|---|---|
 /// | $\sin(x) / x$ | 0 | 1/16 | 1024 | 8.9 | 8.9 | 4.5 | 4.5 | 2.3 | 5.4 | 0.5 | 0.4 |
-/// | $1 / (1 + x)$ | 0 | 1/120 | 120 | 18 | 18 | 7.3 | 7.3 | 2.7 | 14 | 1.5 | 1.5 |
+/// | $1 / (1 + x)$ | 0 | 1/120 | 120 | 18 | 18 | 7.3 | 7.3 | 2.7 | 14 | 1.5 | 1.4 |
 /// | $J_0(100 \pi x)$ | 0 | 1/1030 | 1030 | 13 | 13 | 13 | 13 | 3.7 | 11 | 3.5 | 8.5 |
 /// | $x^2 e^{-x^2/2}$ | 0 | 20/256 | 256 | 6.9 | 6.9 | 7.4 | 7.4 | 6.6 | 6.6 | 1.9 | 1.9 |
 /// | $e^{-x^2/2}$ | -4 | 12/256 | 256 | 27 | 27 | 78 | 78 | 2.0 | 5.0 | 0.9 | 1.0 |
 /// | $e^{-x^2/2} \cos(1.3 x)$ | -4 | 12/256 | 256 | 38 | 38 | 2400 | 2400 | 6.0 | 6.0 | 3.3 | 3.3 |
 /// | $e^{-x^2/2 + 1.3 i x}$ | -4 | 12/256 | 256 | 12 | 12 | 6.3 | 6.3 | 10 | 10 | 2.9 | 2.9 |
 /// | $H_0^{(1)}(1 + x)$ | 0 | 1/16 | 1024 | 57 | 57 | 46 | 46 | 22 | 22 | 17 | 17 |
-/// | $\sin(101 \pi x) / (101 \sin(\pi x))$ | 0 | 1/2000 | 2000 | 1.8 | 1.8 | 1.0 | 1.0 | missed | missed | missed | missed |
+/// | $\sin(101 \pi x) / (101 \sin(\pi x))$ | 0 | 1/2000 | 2000 | 1.8 | 1.8 | 1.0 | 1.4 | missed | missed | missed | missed |
 ///
 /// The ratios of the last function depend on rounding errors. With every
-/// sample moved by one unit in the last place, 20 times, they were 1.7 to 7.1
-/// (`I`), 1.9 to 8.7 (`FastI`), 1.2 to 100 (`II`) and 1.0 to 390 (`FastII`) in
-/// double precision.
+/// sample moved by one unit in the last place, 40 times, they were 1.7 to 7.3
+/// (`I`), 1.8 to 7.1 (`FastI`), 0.8 to 47 (`II`) and 1.1 to 220 (`FastII`) in
+/// double precision, with the medians 3.4, 5.9, 3.9 and 11.
 ///
 /// That function is missed in single precision at `eps = 1e-4`, with a residual
-/// of 0.24 (`I`), 0.28 (`FastI`), 0.33 (`II`) and 0.24 (`FastII`). Its samples
+/// of 0.24 (`I`), 0.28 (`FastI`), 0.33 (`II`) and 0.26 (`FastII`). Its samples
 /// have a second peak, at the end of the grid, and the terms that make it up
 /// grow over the samples by more than the range of `f32`, so that the rule for
 /// the growth below drops them. [`FastEsprit`](crate::FastEsprit) misses it in

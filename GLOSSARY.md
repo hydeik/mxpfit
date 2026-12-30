@@ -85,7 +85,7 @@ The largest modulus of the difference between the DFT values and the approximant
 _Avoid_: Residual
 
 **Fast variant**:
-A variant of ESPIRA that finds the weights of the approximant by a faster computation than the plain variant, from the same minimization problem. Its support points can differ from those of the plain variant because of rounding errors.
+A variant of ESPIRA that solves the same problems as the plain variant by faster computations: that for the weights of the approximant, and for ESPIRA-II that for the Prony roots. Its support points can differ from those of the plain variant because of rounding errors.
 _Avoid_: FastEspira, approximate variant
 
 **Miss**:
