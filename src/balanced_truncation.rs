@@ -382,8 +382,9 @@ fn truncate_sum<T: Scalar>(
 /// `2 (sigma[k] + sigma[k + 1] + ...) <= eps * sigma[0]`, the left-hand side
 /// being the bound on the error of the truncation.
 ///
-/// The con-eigenvalues `sigma` must be in descending order and not negative.
-/// The retained ones are then all positive. No con-eigenvalues give no terms.
+/// The con-eigenvalues `sigma` must be in descending order and not negative,
+/// and `eps` must not be negative. The retained con-eigenvalues are then all
+/// positive. No con-eigenvalues give no terms.
 ///
 /// # Errors
 ///
@@ -636,8 +637,9 @@ mod tests {
         assert_eq!(retained_of::<R>(&[], real(1.0e-3)), Ok(0));
     }
 
-    /// Without the check an infinite or NaN tail would be within an infinite
-    /// or NaN tolerance, and no term be retained.
+    /// Without the check no term would be retained when the largest
+    /// con-eigenvalue is not finite. The value is in the other places too: the
+    /// check does not rely on the order.
     fn a_con_eigenvalue_that_is_not_finite_is_a_numerical_breakdown<R: Float>() {
         let (one, zero) = (R::one(), R::zero());
         for value in [R::infinity(), R::nan()] {
