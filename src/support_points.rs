@@ -540,6 +540,14 @@ impl<T: Scalar> SupportPoints<T> {
             .append_loewner(values, &self.others, &self.points, out);
     }
 
+    /// PROTOTYPE: appends $g$ for the rows of the Loewner matrix.
+    pub(crate) fn append_g(&self, out: &mut Vec<T>) {
+        let g = &self.spectrum.g;
+        self.spectrum
+            .basis
+            .append_vector(&self.others, |l| g[l], out);
+    }
+
     /// Replaces the samples and drops the support points.
     fn start(&mut self, samples: &[T]) -> Result<(), Error> {
         self.points.clear();
@@ -762,7 +770,7 @@ fn sum_reflector<T: Scalar>(basis: RealBasis<T>, points: &[usize]) -> Reflector<
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use faer::Mat;
 
     use super::*;
@@ -1186,7 +1194,7 @@ mod tests {
     /// The functions of [`the_selection_of_the_fast_variants_is_as_accurate`]: the number of
     /// samples, the maximum number of terms and the samples. Those of a complex
     /// scalar are modulated, so that their DFT has no symmetry.
-    fn samples_of_functions<T: TestScalar>() -> Vec<(&'static str, usize, Vec<T>)> {
+    pub(crate) fn samples_of_functions<T: TestScalar>() -> Vec<(&'static str, usize, Vec<T>)> {
         use std::f64::consts::{PI, TAU};
         let sample = |n: usize, f: &dyn Fn(f64) -> f64| -> Vec<T> {
             (0..n)

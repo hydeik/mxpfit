@@ -131,6 +131,25 @@ impl<T: Scalar> RealBasis<T> {
         matrix
     }
 
+    /// PROTOTYPE: appends the coordinates of a vector with an entry for each of
+    /// `rows`.
+    pub(crate) fn append_vector(
+        self,
+        rows: &[usize],
+        entry: impl Fn(usize) -> ComplexOf<T>,
+        out: &mut Vec<T>,
+    ) {
+        let root = real_of::<T>(std::f64::consts::SQRT_2);
+        for &l in rows {
+            let a = entry(l);
+            if self.partner(l).is_some() {
+                out.extend([T::from_real(root * a.real()), T::from_real(root * a.imag())]);
+            } else {
+                out.push(T::from_re_im(a.real(), a.imag()));
+            }
+        }
+    }
+
     /// Appends the matrix $U_r^{\ast} A U_c$ to `out`, column-major, for the
     /// matrices $U_r$ and $U_c$ of the basis vectors of its rows and columns.
     ///

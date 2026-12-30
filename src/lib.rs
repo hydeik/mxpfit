@@ -566,3 +566,9 @@ pub use fast_esprit::{FastEsprit, FastEspritFitInfo, WeightsSolve, fast_esprit};
 pub use num_complex::Complex;
 pub use prony::Grid;
 pub use scalar::{Real, Scalar};
+
+/// PROTOTYPE (issue #166).
+#[doc(hidden)]
+pub mod proto {
+    pub use crate::espira_roots::{LEAST_ROWS, PENCIL};
+}

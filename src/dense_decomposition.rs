@@ -103,6 +103,12 @@ impl<T: Scalar> SvdWorkspace<T> {
         }
     }
 
+    /// PROTOTYPE: the singular values of the last decomposition.
+    #[cfg(test)]
+    pub(crate) fn values_for_test(&self) -> &[Real<T>] {
+        &self.values
+    }
+
     /// The large buffers for a matrix of the shape `rows x cols`: those of the
     /// singular vectors and the scratch memory. The matrix itself is the
     /// caller's.

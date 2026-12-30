@@ -49,7 +49,8 @@
 //! $V_{1:m,\\,1:M}^{+} V_{m+1:2m,\\,1:M}$.
 
 use faer::MatRef;
-use num_traits::{Float, Zero};
+use num_traits::{Float, One, Zero};
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 use crate::dense_decomposition::{EigenvalueWorkspace, SingularVectors, SvdWorkspace};
 use crate::error::{Error, Stage};
@@ -66,10 +67,12 @@ use crate::support_points::{BREAKDOWN, LoewnerValues, SupportPoints};
 /// For real samples the roots are real or in exact conjugate pairs. They are
 /// returned as they are computed: a root can be zero or infinite, and surplus
 /// roots are not removed.
-#[derive(Debug)]
 pub(crate) struct EspiraRoots<T: Scalar> {
     /// $[L(0), L(1)]$, column-major.
     loewner: Vec<T>,
+    /// PROTOTYPE: the reduction of the pencil.
+    qr: crate::updated_qr::UpdatedQr<T>,
+    reduced: Vec<T>,
     /// The singular value decomposition of $[L(0), L(1)]$.
     joint_svd: SvdWorkspace<T>,
     /// That of the upper half of its dominant right singular vectors, which
@@ -86,6 +89,8 @@ impl<T: Scalar> EspiraRoots<T> {
     pub(crate) fn new() -> Self {
         Self {
             loewner: Vec::new(),
+            qr: crate::updated_qr::UpdatedQr::new(),
+            reduced: Vec::new(),
             joint_svd: SvdWorkspace::new(),
             upper_svd: SvdWorkspace::new(),
             matrix: Vec::new(),
@@ -236,9 +241,16 @@ impl<T: Scalar> EspiraRoots<T> {
         let points = support.points().len();
         self.loewner.clear();
         support.append_loewner(LoewnerValues::G, &mut self.loewner);
-        support.append_loewner(LoewnerValues::Dft, &mut self.loewner);
         let cols = 2 * points;
-        let rows = self.loewner.len() / cols;
+        let mut rows = self.loewner.len() / points;
+        let mode = PENCIL.load(Relaxed);
+        if mode != 0 && 10 * rows >= LEAST_ROWS.load(Relaxed) * points {
+            support.append_g(&mut self.loewner);
+            self.reduce(support, rows, mode == 1);
+            rows = points + 1;
+        } else {
+            support.append_loewner(LoewnerValues::Dft, &mut self.loewner);
+        }
         let joint = MatRef::from_column_major_slice(&self.loewner, rows, cols);
         let joint_svd = self
             .joint_svd
@@ -285,6 +297,46 @@ impl<T: Scalar> EspiraRoots<T> {
         Ok(&self.roots)
     }
 
+    /// PROTOTYPE: `loewner` holds `[L(0), g]` and becomes
+    /// `[R, R D + r e^T]`.
+    fn reduce(&mut self, support: &SupportPoints<T>, rows: usize, gram_schmidt: bool) {
+        let points = support.points();
+        let m = points.len();
+        if gram_schmidt {
+            self.qr.start(rows);
+            for column in self.loewner.chunks_exact(rows) {
+                self.qr.append(column.iter().copied().enumerate());
+            }
+            self.qr.write_r(&mut self.reduced);
+        } else {
+            householder(&mut self.loewner, rows, m + 1);
+            self.reduced.clear();
+            for (j, column) in self.loewner.chunks_exact(rows).enumerate() {
+                self.reduced.extend_from_slice(&column[..=j]);
+                self.reduced.resize((j + 1) * (m + 1), T::zero_impl());
+            }
+        }
+        let unit_roots: Vec<_> = points.iter().map(|&k| support.unit_root(k)).collect();
+        let d = support.basis().diagonal(points, &unit_roots);
+        let e = support.basis().sum_of_the_weights(points);
+        let size = m + 1;
+        let (r, last) = self.reduced.split_at(m * size);
+        self.loewner.clear();
+        self.loewner.extend_from_slice(r);
+        for j in 0..m {
+            let e = real_of::<T>(e[j]);
+            let start = self.loewner.len();
+            self.loewner.extend(last.iter().map(|x| x.mul_real(e)));
+            // A pair is a block of the order two.
+            for k in j.saturating_sub(1)..(j + 2).min(m) {
+                let value = d[k + j * m];
+                for (x, &r) in self.loewner[start..].iter_mut().zip(&r[k * size..]) {
+                    *x += r * value;
+                }
+            }
+        }
+    }
+
     /// Appends the eigenvalues of `matrix`, which has the order `order`, to
     /// the roots.
     fn append_eigenvalues(&mut self, order: usize) -> Result<(), Error> {
@@ -296,6 +348,54 @@ impl<T: Scalar> EspiraRoots<T> {
                 .map(|z| <ComplexOf<T> as Field>::from_re_im(z.re, z.im)),
         );
         Ok(())
+    }
+}
+
+/// PROTOTYPE: 0 the full pencil, 1 reduced by `UpdatedQr`, 2 by Householder.
+pub static PENCIL: AtomicUsize = AtomicUsize::new(0);
+/// PROTOTYPE: the least number of rows for each support point, in tenths.
+pub static LEAST_ROWS: AtomicUsize = AtomicUsize::new(30);
+
+/// PROTOTYPE: an unpivoted QR factorization; `R` replaces the upper triangle.
+fn householder<T: Scalar>(a: &mut [T], rows: usize, cols: usize) {
+    for j in 0..cols.min(rows) {
+        let (head, tail) = a.split_at_mut((j + 1) * rows);
+        let v = &mut head[j * rows + j..];
+        let norm = crate::pairwise::norm(v);
+        if norm == Real::<T>::zero() {
+            continue;
+        }
+        let modulus = v[0].abs();
+        let phase = if modulus > Real::<T>::zero() {
+            v[0].div_real(modulus)
+        } else {
+            T::from_real(Real::<T>::one())
+        };
+        let first = v[0] + phase.mul_real(norm);
+        // H = I - tau v v^H with v[0] = 1.
+        let tau = (norm + modulus) / norm;
+        for x in &mut v[1..] {
+            *x = Field::div(*x, first);
+        }
+        v[0] = T::from_real(Real::<T>::one());
+        let v_ref = MatRef::from_column_major_slice(&*v, rows - j, 1);
+        for column in tail.chunks_exact_mut(rows) {
+            let c = &mut column[j..];
+            let mut product = [T::zero_impl()];
+            faer::linalg::matmul::matmul(
+                faer::MatMut::from_column_major_slice_mut(&mut product, 1, 1),
+                faer::Accum::Replace,
+                v_ref.adjoint(),
+                MatRef::from_column_major_slice(&*c, rows - j, 1),
+                T::from_real(tau),
+                faer::Par::Seq,
+            );
+            for (x, &v) in c.iter_mut().zip(&*v) {
+                *x -= product[0] * v;
+            }
+        }
+        crate::vector_state::zero_upper();
+        v[0] = -phase.mul_real(norm);
     }
 }
 
@@ -1037,5 +1137,178 @@ mod tests {
         a_tiny_sum_of_the_weights_does_not_spoil_the_poles::<Complex<f32>>();
         a_tiny_sum_of_the_weights_does_not_spoil_the_poles::<f64>();
         a_tiny_sum_of_the_weights_does_not_spoil_the_poles::<C64>();
+    }
+
+    /// PROTOTYPE (issue #166): the reduced against the full pencil for the same
+    /// support points. Prints and asserts nothing.
+    fn compare<T: TestScalar>()
+    where
+        ComplexOf<T>: TestScalar,
+    {
+        use crate::support_points::tests::samples_of_functions;
+        let mut random = Random(166);
+        let mut sets = samples_of_functions::<T>();
+        let modes = |n: usize, noise: f64, random: &mut Random| -> Vec<T> {
+            let list = [
+                (0.998, 0.21, 1.0),
+                (0.999, 0.25, 0.7),
+                (0.995, 1.1, 1.5),
+                (1.0, 2.4, 0.4),
+            ];
+            (0..n)
+                .map(|k| {
+                    let k = k as f64;
+                    let z: C64 = (list.iter())
+                        .map(|&(r, p, a): &(f64, f64, f64)| C64::from_polar(a * r.powf(k), p * k))
+                        .sum();
+                    T::from_c64(z + C64::new(noise * random.real(), noise * random.real()))
+                })
+                .collect()
+        };
+        for (name, n, noise) in [
+            ("four", 1024, 0.0),
+            ("four, noise", 1024, 1e-3),
+            ("four, short", 100, 1e-3),
+        ] {
+            let x = modes(n, noise, &mut random);
+            sets.push((name, 40, x));
+        }
+        let from = |n: usize, f: &dyn Fn(f64) -> f64| -> Vec<T> {
+            (0..n)
+                .map(|k| T::from_c64(C64::from(f(k as f64))))
+                .collect()
+        };
+        sets.push(("1/(1+x)", 12, from(120, &|k| 1.0 / (1.0 + k / 120.0))));
+        sets.push((
+            "gaussian",
+            32,
+            from(256, &|k| {
+                let x = k * 20.0 / 256.0;
+                x * x * (-x * x / 2.0).exp()
+            }),
+        ));
+        let mut full = EspiraRoots::<T>::new();
+        let mut other = EspiraRoots::<T>::new();
+        let mut worst = [0.0f64; 3];
+        let mut ranks = [0; 3];
+        let mut count = 0;
+        LEAST_ROWS.store(0, Relaxed);
+        for (name, max_terms, exact) in &sets {
+            let mut support =
+                SupportPoints::<T>::new(exact.len(), *max_terms, SelectionMethod::Fast);
+            let all_eps: [f64; 4] = if T::EPSILON < 1e-10 {
+                [1e-4, 1e-8, 1e-12, 1e-17]
+            } else {
+                [1e-2, 1e-3, 1e-4, 1e-9]
+            };
+            for eps in all_eps {
+                let mut line = [0.0f64; 3];
+                let mut line_ranks = [0; 3];
+                let mut root_moves: [Vec<f64>; 3] = Default::default();
+                let mut base: Vec<C64> = vec![];
+                for trial in 0..20 {
+                    let samples = samples_of_trial(trial, exact, &mut random);
+                    support.select(&samples, real_of::<T>(eps)).unwrap();
+                    if support.points().len() < 2 {
+                        continue;
+                    }
+                    count += 1;
+                    PENCIL.store(0, Relaxed);
+                    let wide =
+                        |r: &[ComplexOf<T>]| r.iter().map(|z| z.to_c64()).collect::<Vec<_>>();
+                    let roots = wide(full.roots_of_the_loewner_pencil(&support).unwrap());
+                    let values = full.joint_svd.values_for_test().to_vec();
+                    // As far as each root of one is from the nearest of the other.
+                    let far = |a: &[C64], b: &[C64]| {
+                        a.iter()
+                            .map(|x| {
+                                b.iter()
+                                    .map(|y| (x - y).norm())
+                                    .fold(f64::INFINITY, f64::min)
+                            })
+                            .fold(0.0, f64::max)
+                    };
+                    if trial == 0 {
+                        base = roots.clone();
+                    } else {
+                        root_moves[0].push(far(&base, &roots));
+                    }
+                    for mode in [1, 2] {
+                        PENCIL.store(mode, Relaxed);
+                        let r = wide(other.roots_of_the_loewner_pencil(&support).unwrap());
+                        let v = other.joint_svd.values_for_test();
+                        let top = T::from_real(values[0]).to_c64().re;
+                        // Beyond the shorter list the values are compared with zero.
+                        for i in 0..values.len().max(v.len()) {
+                            let at = |x: &[Real<T>]| {
+                                x.get(i).map_or(0.0, |&x| T::from_real(x).to_c64().re)
+                            };
+                            line[mode] =
+                                line[mode].max((at(&values) - at(v)).abs() / top / T::EPSILON);
+                        }
+                        line_ranks[mode] += usize::from(r.len() != roots.len());
+                        root_moves[mode].push(far(&roots, &r));
+                    }
+                }
+                let med = |v: &mut Vec<f64>| {
+                    v.sort_by(f64::total_cmp);
+                    v.get(v.len() / 2).copied().unwrap_or(0.0)
+                };
+                let moves: Vec<String> = root_moves
+                    .iter_mut()
+                    .map(|v| format!("{:.1e}", med(v)))
+                    .collect();
+                eprintln!(
+                    "{} | {name} | {eps:.0e} | {} | {:.1} | {:.1} | {} | {} | {}",
+                    T::TAG,
+                    support.points().len(),
+                    line[1],
+                    line[2],
+                    line_ranks[1],
+                    line_ranks[2],
+                    moves.join(" | ")
+                );
+                for m in [1, 2] {
+                    worst[m] = worst[m].max(line[m]);
+                    ranks[m] += line_ranks[m];
+                }
+            }
+        }
+        eprintln!(
+            "{} TOTAL of {count}: values {:.1} {:.1}, ranks {} {}",
+            T::TAG,
+            worst[1],
+            worst[2],
+            ranks[1],
+            ranks[2]
+        );
+    }
+
+    // Each in a process of its own: the mode is a global.
+    #[test]
+    #[ignore]
+    fn compare_f32() {
+        compare::<f32>();
+    }
+
+    // Each in a process of its own: the mode is a global.
+    #[test]
+    #[ignore]
+    fn compare_c32() {
+        compare::<Complex<f32>>();
+    }
+
+    // Each in a process of its own: the mode is a global.
+    #[test]
+    #[ignore]
+    fn compare_f64() {
+        compare::<f64>();
+    }
+
+    // Each in a process of its own: the mode is a global.
+    #[test]
+    #[ignore]
+    fn compare_c64() {
+        compare::<C64>();
     }
 }
