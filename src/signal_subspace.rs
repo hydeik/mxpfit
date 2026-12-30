@@ -25,11 +25,11 @@ use num_traits::{Float, NumCast, One, Zero};
 
 use crate::dense_decomposition::{SingularVectors, SvdWorkspace};
 use crate::error::{Error, Parameter, Stage};
+use crate::fit_input::{Dimensions, check_finite};
 use crate::hankel::HankelOperator;
 use crate::lanczos::PartialLanczosBidiagonalization;
 use crate::matrix_product::assign_product;
 use crate::pairwise::norm;
-use crate::prony::{Dimensions, check_finite};
 use crate::scalar::{Real, Scalar};
 use crate::scratch::{Scratch, refill};
 use crate::storage::Storage;

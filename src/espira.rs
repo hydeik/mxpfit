@@ -11,7 +11,7 @@ use crate::approximant_weights::SelectionMethod;
 use crate::error::Error;
 use crate::espira_roots::{EspiraRoots, PencilMethod, RootMethod};
 use crate::exponential_sum::ExponentialSum;
-use crate::prony::{Grid, check_finite, check_parameters};
+use crate::fit_input::{Grid, check_finite, check_parameters};
 use crate::root_fit::{RootFit, RootPolicy};
 use crate::scalar::{Real, Scalar};
 use crate::storage::Storage;
@@ -548,7 +548,7 @@ impl<T: Scalar> Espira<T> {
             max_terms,
             variant,
             support: SupportPoints::new(n_samples, max_terms, variant.selection_method()),
-            prony_roots: EspiraRoots::new(),
+            prony_roots: EspiraRoots::new(max_terms, variant.root_method()),
             root_fit: RootFit::new(),
             last_fit: None,
         })
@@ -677,14 +677,7 @@ impl<T: Scalar> Espira<T> {
         // approximant without a support point is within `eps` of the DFT.
         //
         let selection = self.support.select(scaled_samples, eps)?;
-        let roots = match self.variant.root_method() {
-            RootMethod::Poles => self.prony_roots.poles_of_the_approximant(&selection)?,
-            RootMethod::LoewnerPencil(method) => self.prony_roots.roots_of_the_loewner_pencil(
-                selection.loewner,
-                self.max_terms,
-                method,
-            )?,
-        };
+        let roots = self.prony_roots.compute(&selection)?;
         debug_assert!(roots.len() <= self.max_terms);
 
         let fitted = self.root_fit.fit(roots, grid, RootPolicy::SplitAll)?;
