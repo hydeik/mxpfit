@@ -26,8 +26,7 @@ use num_traits::{Float, One, Zero};
 use crate::approximant_weights::{ApproximantWeights, Constraint, SelectionMethod};
 use crate::error::Error;
 use crate::loewner::LoewnerMatrices;
-use crate::prony::{ComplexOf, real_of};
-use crate::scalar::{Field, Real, Scalar};
+use crate::scalar::{ComplexOf, Field, Real, Scalar, real_of};
 use crate::scratch::refill;
 use crate::storage::Storage;
 
@@ -780,8 +779,8 @@ mod tests {
             let ratio = counted as f64 / peak as f64;
             eprintln!("{}, {method:?}, {n}, {max_terms}: {ratio:.2}", T::TAG);
             // The buffers that grow count for up to three times what they need.
-            // The share of the FFT is that of a length with large prime factors,
-            // and counts for much with a single term.
+            // The FFT of 1000 samples counts as that of a length with a large prime
+            // factor, which it has not, and for much with a single term.
             let bound = if max_terms == 1 { 6.0 } else { 4.0 };
             assert!(
                 (1.0..bound).contains(&ratio),

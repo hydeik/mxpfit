@@ -15,10 +15,9 @@ use faer::MatRef;
 use crate::dense_decomposition::{SingularVectors, SvdWorkspace};
 use crate::error::{Error, Stage};
 use crate::loewner::{LoewnerMatrices, LoewnerValues};
-use crate::prony::real_of;
 use crate::real_basis::RealBasis;
 use crate::reflector::Reflector;
-use crate::scalar::Scalar;
+use crate::scalar::{Scalar, real_of};
 use crate::storage::Storage;
 use crate::updated_qr::UpdatedQr;
 
@@ -263,8 +262,7 @@ mod tests {
     use super::*;
     use crate::jacobi_svd::one_sided_jacobi_svd;
     use crate::loewner::BREAKDOWN;
-    use crate::prony::ComplexOf;
-    use crate::scalar::Real;
+    use crate::scalar::{ComplexOf, Real};
     use crate::support_points::SupportPoints;
     use crate::test_support::{
         C64, Random, TestScalar, all_values, assert_within, in_all_scalars, loewner_by_definition,

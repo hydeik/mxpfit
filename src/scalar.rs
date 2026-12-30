@@ -1,8 +1,10 @@
-//! The scalar types of the crate and the arithmetic the kernels share.
+//! The scalar types of the crate, the arithmetic the kernels share, and the
+//! conversions between the scalars.
 
 use std::fmt::Debug;
 
 use num_complex::Complex;
+use num_traits::NumCast;
 
 /// A scalar type of the crate: `f32`, `f64`, [`Complex<f32>`] or
 /// [`Complex<f64>`].
@@ -23,6 +25,33 @@ pub type Real<T> = <T as Scalar>::Real;
 
 pub(crate) use sealed::Field;
 
+/// The complex scalar over the real type of `T`, as a scalar of the crate:
+/// `Complex<Real<T>>`.
+pub(crate) type ComplexOf<T> = <T as Field>::Complex;
+
+/// The number `value` in the real type of the scalar `T`.
+pub(crate) fn real_of<T: Scalar>(value: f64) -> Real<T> {
+    <Real<T> as NumCast>::from(value).expect("a finite number converts")
+}
+
+/// The scalar `value` in the complex type.
+pub(crate) fn to_complex<T: Scalar>(value: T) -> ComplexOf<T> {
+    <ComplexOf<T> as Field>::from_re_im(value.real(), value.imag())
+}
+
+/// The scalar `value` in double precision; exact.
+pub(crate) fn widen<T: Scalar>(value: T) -> Complex<f64> {
+    let part = |x: Real<T>| <f64 as NumCast>::from(x).expect("a real scalar converts to `f64`");
+    Complex::new(part(value.real()), part(value.imag()))
+}
+
+/// The scalar nearest to `value`, componentwise; a real scalar drops the
+/// imaginary part.
+pub(crate) fn narrow<T: Scalar>(value: Complex<f64>) -> T {
+    let part = |x: f64| <Real<T> as NumCast>::from(x).expect("`f64` converts to a real scalar");
+    T::from_re_im(part(value.re), part(value.im))
+}
+
 mod sealed {
     use faer::traits::{ComplexField, RealField};
     use num_traits::Float;
@@ -40,9 +69,8 @@ mod sealed {
         /// The complex scalar over the same real type: the type of the Prony
         /// roots and of the weights of a fit of samples of this scalar.
         type Complex: super::Scalar<Real = <Self as ComplexField>::Real>;
-        /// The FFT pair the products with a Hankel matrix of this scalar run
-        /// on.
-        type Fft: crate::hankel::FftPair<Self>;
+        /// The FFT pair for signals of this scalar.
+        type Fft: crate::fft::FftPair<Self>;
         /// The scalar with real part `re` and imaginary part zero.
         fn from_real(re: Self::Real) -> Self;
         /// The scalar with real part `re` and imaginary part `im`; a real
@@ -104,7 +132,7 @@ macro_rules! impl_real_scalar {
 
         impl Field for $real {
             type Complex = Complex<$real>;
-            type Fft = crate::hankel::RealFftPair<$real>;
+            type Fft = crate::fft::RealFftPair<$real>;
 
             #[inline(always)]
             fn from_real(re: $real) -> Self {
@@ -182,7 +210,7 @@ macro_rules! impl_complex_scalar {
 
         impl Field for Complex<$real> {
             type Complex = Complex<$real>;
-            type Fft = crate::hankel::ComplexFftPair<$real>;
+            type Fft = crate::fft::ComplexFftPair<$real>;
 
             #[inline(always)]
             fn from_real(re: $real) -> Self {
