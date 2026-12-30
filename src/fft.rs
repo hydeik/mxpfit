@@ -156,12 +156,13 @@ impl_fft_scalar!(f64);
 /// The large buffers of an [`FftPair`] of the length `n`: the two plans, and a
 /// scratch buffer of the length it asks for. Nothing is allocated.
 ///
-/// The numbers of vectors are measured, with rustfft 6.4 and realfft 3.5. For
-/// a length with a large prime factor, rustfft computes the transform as a
-/// convolution with FFTs of a larger length: the plans take up to 14 vectors
-/// and the scratch buffer up to 7. For the lengths $2^a$ and $3 \cdot 2^a$ the
-/// plans take the twiddle factors, about 2 vectors, and there is no scratch
-/// buffer.
+/// The numbers of vectors are measured on arm64, with rustfft 6.4 and realfft
+/// 3.5; rustfft chooses its algorithms by the features of the processor. For
+/// the lengths $2^a$ and $3 \cdot 2^a$ the plans take the twiddle factors, about
+/// 2 vectors, and there is no scratch buffer. Every other length counts as the
+/// worst case: with a large prime factor, rustfft computes the transform as a
+/// convolution with FFTs of a larger length, for which the plans take up to 14
+/// vectors and the scratch buffer up to 7.
 pub(crate) fn storage<T: Scalar>(n: usize) -> Storage {
     let short = n.is_power_of_two() || (n % 3 == 0 && (n / 3).is_power_of_two());
     Storage::new().vectors::<Complex<Real<T>>>(if short { 3 } else { 21 }, n)
@@ -176,7 +177,7 @@ mod tests {
 
     /// The estimate against the bytes held by a pair of the length `n` and its
     /// scratch buffer.
-    fn compare<T: TestScalar>(n: usize, bounds: Range<f64>) {
+    fn compare_with_held<T: TestScalar>(n: usize, bounds: Range<f64>) {
         let run = || {
             let pair = <T::Fft as FftPair<T>>::new(n);
             let zero = Complex::new(T::real_from_f64(0.0), T::real_from_f64(0.0));
@@ -189,15 +190,16 @@ mod tests {
 
     fn the_storage_is_close_to_what_is_held<T: TestScalar>() {
         for n in [1024, 1536, 4096, 6144, 65_536] {
-            compare::<T>(n, 1.0..2.5);
+            compare_with_held::<T>(n, 1.0..3.0);
         }
-        // Prime numbers that take the most of all lengths measured.
+        // Prime numbers that take the most of all lengths measured. With AVX
+        // rustfft takes a shorter convolution for them, and less storage.
         for n in [1031, 4099, 65_539] {
-            compare::<T>(n, 0.99..1.3);
+            compare_with_held::<T>(n, 0.99..1.6);
         }
         // Lengths that take less, down to those without a large prime factor.
         for n in [1000, 10_007, 60_060] {
-            compare::<T>(n, 1.0..20.0);
+            compare_with_held::<T>(n, 1.0..20.0);
         }
     }
 

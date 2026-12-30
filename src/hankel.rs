@@ -102,8 +102,8 @@ impl<T: Scalar> HankelOperator<T> {
         operator
     }
 
-    /// The large buffers of the operator and of the stack of its products.
-    /// Nothing is allocated.
+    /// The large buffers of the operator and of the stack of its products, for
+    /// a matrix without an empty side. Nothing is allocated.
     pub(crate) fn storage(rows: usize, cols: usize) -> Storage {
         // `fft_len` overflows for numbers of coefficients beyond the largest
         // allocation; the storage is refused with their number as well.
@@ -637,7 +637,7 @@ mod tests {
             };
             let counted = HankelOperator::<T>::storage(rows, cols);
             let label = format!("{}, {rows} x {cols}", T::TAG);
-            assert_storage_is_close(&label, counted, 1.0..1.6, run);
+            assert_storage_is_close(&label, counted, 1.0..2.0, run);
         }
     }
 

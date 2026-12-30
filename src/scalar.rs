@@ -1,5 +1,5 @@
-//! The scalar types of the crate, and the arithmetic and the conversions the
-//! kernels share.
+//! The scalar types of the crate, the arithmetic the kernels share, and the
+//! conversions between the scalars.
 
 use std::fmt::Debug;
 
