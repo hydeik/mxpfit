@@ -1,6 +1,6 @@
 //! The second half of the ESPIRA methods: the Prony roots from the support
 //! points of the [greedy selection](crate::support_points), for ESPIRA-I and
-//! for ESPIRA-II (ADRs 0011 and 0012).
+//! for ESPIRA-II (ADRs 0011, 0012 and 0013).
 //!
 //! # ESPIRA-I
 //!
@@ -47,6 +47,34 @@
 //! this is the corrected formula. In the right singular vectors
 //! $V = W^{\ast}$, which faer returns, the matrix is the conjugate of
 //! $V_{1:m,\\,1:M}^{+} V_{m+1:2m,\\,1:M}$.
+//!
+//! # The reduced pencil
+//!
+//! Only the singular values and the right singular vectors of the pencil
+//! $[L(0), L(1)]$ are needed. It has up to $N$ rows for $N$ samples, and can be
+//! replaced by a matrix of $m + 1$ rows. With $F_k = x_k \\, g_k$ the entries of
+//! the Loewner matrices satisfy
+//!
+//! $$ \frac{x_l \\, g_l - x_k \\, g_k}{x_l - x_k}
+//!    = x_k \\, \frac{g_l - g_k}{x_l - x_k} + g_l ,
+//!    \qquad L(1) = L(0) \\, D + g \\, e^T , $$
+//!
+//! for the vector $g$ of the $g_l$ in the rows. With the QR factorization
+//! $[L(0), g] = Q \\, [R, r]$ this gives
+//!
+//! $$ [L(0), L(1)] = Q \\, [R, \\, R D + r \\, e^T] , $$
+//!
+//! and the matrix in brackets, of the shape $(m + 1) \times 2m$, has the same
+//! singular values and right singular vectors. For real samples $D$, $e$ and
+//! $g$ are those in the real basis.
+//!
+//! [`PencilMethod::Reduced`], the method of the variant `FastII`, decomposes
+//! this matrix. The factorization is an [`UpdatedQr`] whose columns are appended
+//! and which loses no rows. It is not that of the selection, whose factor $R$
+//! gave wrong singular values in a prototype. For $N < 3 m$, where the selection
+//! of the fast variants does without a factorization as well, the full pencil is
+//! decomposed. ADR 0013 has the measurements and the rejected options.
+//! [`PencilMethod::Full`], the method of `II`, always decomposes the full pencil.
 
 use faer::MatRef;
 use num_traits::{Float, Zero};
@@ -57,7 +85,44 @@ use crate::prony::{ComplexOf, real_of};
 use crate::real_basis::RealBasis;
 use crate::reflector::Reflector;
 use crate::scalar::{Field, Real, Scalar};
+use crate::storage::Storage;
 use crate::support_points::{BREAKDOWN, LoewnerValues, SupportPoints};
+use crate::updated_qr::UpdatedQr;
+
+/// How the Prony roots are obtained from the support points.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RootMethod {
+    /// As the [poles of the approximant](EspiraRoots::poles_of_the_approximant):
+    /// ESPIRA-I.
+    Poles,
+    /// As the eigenvalues of the
+    /// [pencil of the Loewner matrices](EspiraRoots::roots_of_the_loewner_pencil):
+    /// ESPIRA-II.
+    LoewnerPencil(PencilMethod),
+}
+
+/// How the singular value decomposition of the pencil $[L(0), L(1)]$ of
+/// ESPIRA-II is computed. The singular values and the right singular vectors
+/// are the same up to rounding errors.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PencilMethod {
+    /// From the whole matrix.
+    Full,
+    /// From the matrix [reduced](self#the-reduced-pencil) to one row more than
+    /// support points, unless there are too few samples for it.
+    Reduced,
+}
+
+impl PencilMethod {
+    /// The largest number of support points whose pencil is reduced; none for
+    /// [`Full`](Self::Full).
+    fn most_reduced_points<T: Scalar>(self, n_samples: usize) -> usize {
+        match self {
+            Self::Full => 0,
+            Self::Reduced => SupportPoints::<T>::most_points_of_a_factorization(n_samples),
+        }
+    }
+}
 
 /// The computation of the Prony roots. The buffers of this type, those of the
 /// decompositions included, grow to the size needed and are kept; only the
@@ -66,10 +131,13 @@ use crate::support_points::{BREAKDOWN, LoewnerValues, SupportPoints};
 /// For real samples the roots are real or in exact conjugate pairs. They are
 /// returned as they are computed: a root can be zero or infinite, and surplus
 /// roots are not removed.
-#[derive(Debug)]
 pub(crate) struct EspiraRoots<T: Scalar> {
-    /// $[L(0), L(1)]$, column-major.
-    loewner: Vec<T>,
+    /// $[L(0), L(1)]$ or what it is reduced to, column-major. Before the
+    /// reduction it is $[L(0), g]$.
+    pencil: Vec<T>,
+    /// The factorization of $[L(0), g]$ and its factor $[R, r]$, column-major.
+    qr: UpdatedQr<T>,
+    factor: Vec<T>,
     /// The singular value decomposition of $[L(0), L(1)]$.
     joint_svd: SvdWorkspace<T>,
     /// That of the upper half of its dominant right singular vectors, which
@@ -85,12 +153,71 @@ impl<T: Scalar> EspiraRoots<T> {
     /// Empty storage; nothing is allocated.
     pub(crate) fn new() -> Self {
         Self {
-            loewner: Vec::new(),
+            pencil: Vec::new(),
+            qr: UpdatedQr::new(),
+            factor: Vec::new(),
             joint_svd: SvdWorkspace::new(),
             upper_svd: SvdWorkspace::new(),
             matrix: Vec::new(),
             eigenvalues: EigenvalueWorkspace::new(),
             roots: Vec::new(),
+        }
+    }
+
+    /// The large buffers for `n_samples` samples and the most support points of
+    /// a selection for at most `max_terms` Prony roots, numbers that are
+    /// [accepted](SupportPoints::accepts). Nothing is allocated.
+    pub(crate) fn storage(n_samples: usize, max_terms: usize, method: RootMethod) -> Storage {
+        let points = SupportPoints::<T>::most_points(max_terms);
+        // The matrix whose eigenvalues are the roots, the eigenvalues and the
+        // roots, which grow. The vectors count next to small matrices.
+        let eigenvalues = EigenvalueWorkspace::<T>::storage(points)
+            .growing_matrix::<T>(points, points)
+            .vectors::<ComplexOf<T>>(4, points);
+        match method {
+            // The unit roots and their matrix.
+            RootMethod::Poles => eigenvalues
+                .vectors::<ComplexOf<T>>(1, points)
+                .matrices::<T>(1, points, points),
+            RootMethod::LoewnerPencil(method) => {
+                eigenvalues.and(Self::pencil_storage(n_samples, points, method))
+            }
+        }
+    }
+
+    /// The part of [`storage`](Self::storage) for the pencil, its reduction and
+    /// the singular value decompositions, for at most `points` support points.
+    fn pencil_storage(n_samples: usize, points: usize, method: PencilMethod) -> Storage {
+        let cols = points.saturating_mul(2);
+        let upper_svd = SvdWorkspace::<T>::storage(points, points, SingularVectors::ThinBoth);
+        let reduced = points.min(method.most_reduced_points::<T>(n_samples));
+        let size = reduced + 1;
+        let storage = if reduced == 0 {
+            upper_svd
+        } else {
+            upper_svd
+                .and(UpdatedQr::<T>::storage(n_samples, size))
+                .growing_matrix::<T>(size, size)
+        };
+        // The pencil and its decomposition; the largest is a full one if there
+        // is any.
+        if reduced < points {
+            storage
+                .growing_matrix::<T>(n_samples, cols)
+                .and(SvdWorkspace::<T>::storage(
+                    n_samples,
+                    cols,
+                    SingularVectors::Right,
+                ))
+        } else {
+            // With the vector g; the reduced pencil is not larger.
+            storage
+                .growing_matrix::<T>(n_samples, size)
+                .and(SvdWorkspace::<T>::storage(
+                    size,
+                    cols,
+                    SingularVectors::Right,
+                ))
         }
     }
 
@@ -202,7 +329,8 @@ impl<T: Scalar> EspiraRoots<T> {
     }
 
     /// The Prony roots of ESPIRA-II: the eigenvalues of the matrix pencil of
-    /// the Loewner matrices for the support points of `support`.
+    /// the Loewner matrices for the support points of `support`, whose singular
+    /// value decomposition is computed by `method`.
     ///
     /// There are as many as singular values of $[L(0), L(1)]$ of at least
     /// $2 m u$ times the largest, for $m$ support points and the machine
@@ -217,9 +345,10 @@ impl<T: Scalar> EspiraRoots<T> {
     pub(crate) fn roots_of_the_loewner_pencil(
         &mut self,
         support: &SupportPoints<T>,
+        method: PencilMethod,
     ) -> Result<&[ComplexOf<T>], Error> {
         let most = support.points().len().saturating_sub(1);
-        self.pencil_roots(support, most.min(support.max_terms()))
+        self.pencil_roots(support, method, most.min(support.max_terms()))
     }
 
     /// [`roots_of_the_loewner_pencil`](Self::roots_of_the_loewner_pencil)
@@ -227,6 +356,7 @@ impl<T: Scalar> EspiraRoots<T> {
     fn pencil_roots(
         &mut self,
         support: &SupportPoints<T>,
+        method: PencilMethod,
         most: usize,
     ) -> Result<&[ComplexOf<T>], Error> {
         self.roots.clear();
@@ -234,12 +364,10 @@ impl<T: Scalar> EspiraRoots<T> {
             return Ok(&self.roots);
         }
         let points = support.points().len();
-        self.loewner.clear();
-        support.append_loewner(LoewnerValues::G, &mut self.loewner);
-        support.append_loewner(LoewnerValues::Dft, &mut self.loewner);
+        self.form_pencil(support, method);
         let cols = 2 * points;
-        let rows = self.loewner.len() / cols;
-        let joint = MatRef::from_column_major_slice(&self.loewner, rows, cols);
+        let rows = self.pencil.len() / cols;
+        let joint = MatRef::from_column_major_slice(&self.pencil, rows, cols);
         let joint_svd = self
             .joint_svd
             .compute(joint, SingularVectors::Right, Stage::PronyRoots)?;
@@ -283,6 +411,38 @@ impl<T: Scalar> EspiraRoots<T> {
         }
         self.append_eigenvalues(rank)?;
         Ok(&self.roots)
+    }
+
+    /// Makes `pencil` the pencil $[L(0), L(1)]$ for the support points of
+    /// `support`, of which there is at least one, or the
+    /// [reduced](self#the-reduced-pencil) one.
+    fn form_pencil(&mut self, support: &SupportPoints<T>, method: PencilMethod) {
+        let points = support.points().len();
+        self.pencil.clear();
+        support.append_loewner(LoewnerValues::G, &mut self.pencil);
+        if points > method.most_reduced_points::<T>(support.n_samples()) {
+            support.append_loewner(LoewnerValues::Dft, &mut self.pencil);
+            return;
+        }
+
+        support.append_g(&mut self.pencil);
+        let size = points + 1;
+        let rows = self.pencil.len() / size;
+        self.qr.start(rows);
+        for column in self.pencil.chunks_exact(rows) {
+            self.qr.append(column.iter().copied().enumerate());
+        }
+        self.qr.write_r(&mut self.factor);
+        let (r, last) = self.factor.split_at(points * size);
+        self.pencil.clear();
+        self.pencil.extend_from_slice(r);
+        support.basis().append_shifted(
+            support.points(),
+            |k| support.unit_root(k),
+            r,
+            last,
+            &mut self.pencil,
+        );
     }
 
     /// Appends the eigenvalues of `matrix`, which has the order `order`, to
@@ -348,10 +508,14 @@ mod tests {
     use num_complex::Complex;
 
     use super::*;
+    use crate::allocations;
     use crate::support_points::SelectionMethod;
     use crate::test_support::{
-        C64, Random, TestScalar, assert_within, samples_of_trial, unit_root, unit_root_difference,
+        C64, Random, TestScalar, assert_within, in_all_scalars, noise, samples_of_functions,
+        samples_of_trial, unit_root, unit_root_difference,
     };
+
+    const PENCIL_METHODS: [PencilMethod; 2] = [PencilMethod::Full, PencilMethod::Reduced];
 
     // The tolerances, in units of the machine epsilon, are about four times the
     // largest value measured on arm64 over the four scalars, with input moved
@@ -365,7 +529,8 @@ mod tests {
     /// The roots of the pencil, relative to their condition; measured 2.8.
     const PENCIL_TOLERANCE: f64 = 11.0;
     /// The roots of exact sums of few samples, relative to the condition of the
-    /// pencil for both variants; measured 3.5.
+    /// pencil for ESPIRA-I as well as for the full and the reduced pencil;
+    /// measured 3.5, by ESPIRA-I. Both pencils stay below 2.5.
     const FEW_SAMPLES_TOLERANCE: f64 = 14.0;
     /// The root of constant samples; measured 6.1.
     const CONSTANT_TOLERANCE: f64 = 24.0;
@@ -616,7 +781,7 @@ mod tests {
     {
         let mut random = Random(114);
         let mut kernel = EspiraRoots::<T>::new();
-        let mut worst = [0.0f64; 2];
+        let mut worst = [[0.0f64; 2]; 2];
         for trial in 0..800 {
             let n = [16, 17, 64, 101][trial % 4];
             let terms = 1 + trial / 4 % 5;
@@ -647,24 +812,32 @@ mod tests {
                     assert_eq!(support.points(), points);
 
                     // The solver never asks for as many roots as points.
-                    let found = kernel.pencil_roots(&support, terms).unwrap();
+                    let found = PENCIL_METHODS.map(|method| {
+                        let found = kernel.pencil_roots(&support, method, terms).unwrap();
+                        found.iter().map(|z| z.to_c64()).collect::<Vec<_>>()
+                    });
 
-                    let mut found: Vec<_> = found.iter().map(|z| z.to_c64()).collect();
-                    assert_eq!(found.len(), terms);
-                    if T::IS_REAL {
-                        assert_symmetric(&found, "pencil");
-                    }
-                    for (j, &z) in roots.iter().enumerate() {
-                        let error = (take_nearest(&mut found, z) - z).norm();
-                        let condition = condition_of_the_pencil(n, &points, &roots, &residues, j);
-                        let worst = &mut worst[(more_points > 0) as usize];
-                        *worst = worst.max(error / condition / T::EPSILON);
+                    for (mut found, worst) in found.into_iter().zip(&mut worst) {
+                        assert_eq!(found.len(), terms);
+                        if T::IS_REAL {
+                            assert_symmetric(&found, "pencil");
+                        }
+                        for (j, &z) in roots.iter().enumerate() {
+                            let error = (take_nearest(&mut found, z) - z).norm();
+                            let condition =
+                                condition_of_the_pencil(n, &points, &roots, &residues, j);
+                            let worst = &mut worst[(more_points > 0) as usize];
+                            *worst = worst.max(error / condition / T::EPSILON);
+                        }
                     }
                 }
             }
         }
-        assert_within::<T>("pencil, m = M", worst[0], PENCIL_TOLERANCE);
-        assert_within::<T>("pencil, m > M", worst[1], PENCIL_TOLERANCE);
+        for (method, worst) in PENCIL_METHODS.into_iter().zip(worst) {
+            let what = |points| format!("{method:?} pencil, {points}");
+            assert_within::<T>(&what("m = M"), worst[0], PENCIL_TOLERANCE);
+            assert_within::<T>(&what("m > M"), worst[1], PENCIL_TOLERANCE);
+        }
     }
 
     #[test]
@@ -741,9 +914,11 @@ mod tests {
     fn a_loewner_matrix_that_is_not_finite_is_an_error() {
         let samples: Vec<f32> = (0..64).map(|k| 3e36 * (k as f32).cos()).collect();
         let support = SupportPoints::with_points(&samples, 10, &[9, 11, 13]);
-        let mut kernel = EspiraRoots::new();
-        let result = kernel.roots_of_the_loewner_pencil(&support);
-        assert_eq!(result, Err(BREAKDOWN));
+        for method in PENCIL_METHODS {
+            let mut kernel = EspiraRoots::new();
+            let result = kernel.roots_of_the_loewner_pencil(&support, method);
+            assert_eq!(result, Err(BREAKDOWN), "{method:?}");
+        }
     }
 
     #[test]
@@ -767,43 +942,53 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
-        assert!(
-            kernel
-                .roots_of_the_loewner_pencil(&support)
-                .unwrap()
-                .is_empty()
-        );
+        for method in PENCIL_METHODS {
+            let roots = kernel.roots_of_the_loewner_pencil(&support, method);
+            assert!(roots.unwrap().is_empty());
+        }
     }
 
-    /// The roots of both variants after a selection.
-    fn roots_of_both_variants<T: TestScalar>(
+    /// The roots of ESPIRA-I and of ESPIRA-II, with the full pencil and the
+    /// reduced one, after a selection.
+    fn roots_of_all_methods<T: TestScalar>(
         kernel: &mut EspiraRoots<T>,
         support: &SupportPoints<T>,
-    ) -> [Vec<C64>; 2]
+    ) -> [Vec<C64>; 3]
     where
         ComplexOf<T>: TestScalar,
     {
         let wide = |roots: &[ComplexOf<T>]| roots.iter().map(|z| z.to_c64()).collect();
         [
             wide(kernel.poles_of_the_approximant(support).unwrap()),
-            wide(kernel.roots_of_the_loewner_pencil(support).unwrap()),
+            wide(
+                kernel
+                    .roots_of_the_loewner_pencil(support, PencilMethod::Full)
+                    .unwrap(),
+            ),
+            wide(
+                kernel
+                    .roots_of_the_loewner_pencil(support, PencilMethod::Reduced)
+                    .unwrap(),
+            ),
         ]
     }
 
-    /// The buffers of both decompositions are kept.
+    /// The buffers of both decompositions and of the reduction are kept.
     fn a_repeated_computation_of_the_pencil_allocates_nothing<T: TestScalar>() {
         let mut random = Random(1480);
         let samples: Vec<T> = (0..24).map(|_| random.scalar()).collect();
         let mut support = SupportPoints::<T>::new(24, 6, SelectionMethod::Plain);
         support.select(&samples, T::real_from_f64(1e-4)).unwrap();
-        let mut kernel = EspiraRoots::<T>::new();
-        let mut run = || {
-            let roots = kernel.roots_of_the_loewner_pencil(&support).unwrap();
-            assert_eq!(roots.len(), 6);
-        };
-        run();
+        for method in PENCIL_METHODS {
+            let mut kernel = EspiraRoots::<T>::new();
+            let mut run = || {
+                let roots = kernel.roots_of_the_loewner_pencil(&support, method);
+                assert_eq!(roots.unwrap().len(), 6);
+            };
+            run();
 
-        assert_eq!(crate::allocations::count(run), 0);
+            assert_eq!(allocations::count(run), 0, "{method:?}");
+        }
     }
 
     #[test]
@@ -812,6 +997,75 @@ mod tests {
         a_repeated_computation_of_the_pencil_allocates_nothing::<Complex<f32>>();
         a_repeated_computation_of_the_pencil_allocates_nothing::<f64>();
         a_repeated_computation_of_the_pencil_allocates_nothing::<C64>();
+    }
+
+    /// The estimate against the bytes held in the first computation, for noise,
+    /// which takes every support point there is room for: not below them, and not
+    /// far above.
+    fn the_storage_is_close_to_what_a_computation_allocates<T: TestScalar>(method: RootMethod) {
+        let mut random = Random(1661);
+        for (n, max_terms) in [
+            (1000, 10),
+            (1000, 47),
+            (1000, 100),
+            // Almost as many support points as the reduction serves for, and
+            // more than that.
+            (300, 98),
+            (300, 120),
+            (300, 149),
+            (4096, 1),
+            (4096, 30),
+        ] {
+            // The poles of so few support points take a few hundred bytes. The
+            // estimate leaves out the small work arrays of `poles` and most of
+            // the scratch memory of the eigenvalue solve, which has a least size
+            // of its own; both are small next to the matrices of more points.
+            if method == RootMethod::Poles && max_terms == 1 {
+                continue;
+            }
+            let samples: Vec<T> = noise(&mut random, n);
+            let mut support = SupportPoints::<T>::new(n, max_terms, SelectionMethod::Fast);
+            support.select(&samples, T::real_from_f64(1e-4)).unwrap();
+            let run = || {
+                let mut kernel = EspiraRoots::<T>::new();
+                match method {
+                    RootMethod::Poles => kernel.poles_of_the_approximant(&support),
+                    RootMethod::LoewnerPencil(method) => {
+                        kernel.roots_of_the_loewner_pencil(&support, method)
+                    }
+                }
+                .unwrap();
+            };
+            // The library of the matrix products keeps a buffer of the size of
+            // the cache for each thread, from the first large product on.
+            run();
+            let peak = allocations::peak_bytes(run);
+
+            let counted = EspiraRoots::<T>::storage(n, max_terms, method);
+
+            let ratio = counted.bytes().unwrap() as f64 / peak as f64;
+            eprintln!("{}, {method:?}, {n}, {max_terms}: {ratio:.2}", T::TAG);
+            // The buffers that grow count for up to three times what they need.
+            // With a single term there is room for more support points than the
+            // samples may take, which counts for much.
+            let bound = if max_terms == 1 { 6.0 } else { 4.0 };
+            assert!(
+                (1.0..bound).contains(&ratio),
+                "{}, {method:?}, {n}, {max_terms}: {ratio}",
+                T::TAG
+            );
+        }
+    }
+
+    #[test]
+    fn the_storage_is_close_to_what_a_computation_allocates_in_all_scalars() {
+        for method in [
+            RootMethod::Poles,
+            RootMethod::LoewnerPencil(PencilMethod::Full),
+            RootMethod::LoewnerPencil(PencilMethod::Reduced),
+        ] {
+            in_all_scalars!(the_storage_is_close_to_what_a_computation_allocates, method);
+        }
     }
 
     /// The selection of noise takes as many support points as it may, for real
@@ -835,15 +1089,17 @@ mod tests {
                     let points = support.points().len();
                     two_more += (points == max_terms + 2) as usize;
 
-                    let [first, second] = roots_of_both_variants(&mut kernel, &support);
+                    let [first, full, reduced] = roots_of_all_methods(&mut kernel, &support);
 
                     assert_eq!(first.len(), points - 1 - support.zero_sum() as usize);
-                    assert!(first.len() <= max_terms && second.len() <= max_terms);
+                    assert!(first.len() <= max_terms);
                     // Noise has the full rank.
-                    assert_eq!(second.len(), max_terms.min(points - 1));
+                    assert_eq!(full.len(), max_terms.min(points - 1));
+                    assert_eq!(reduced.len(), full.len());
                     if T::IS_REAL {
                         assert_symmetric(&first, "ESPIRA-I");
-                        assert_symmetric(&second, "ESPIRA-II");
+                        assert_symmetric(&full, "ESPIRA-II, full");
+                        assert_symmetric(&reduced, "ESPIRA-II, reduced");
                     }
                 }
             }
@@ -868,7 +1124,7 @@ mod tests {
     {
         let mut random = Random(1301);
         let mut kernel = EspiraRoots::<T>::new();
-        let mut worst = [0.0f64; 2];
+        let mut worst = [0.0f64; 3];
         let mut zero_sums = 0;
         for n in 4..=8 {
             for terms in 1..=(n - 2) / 2 {
@@ -884,7 +1140,7 @@ mod tests {
                         let selection = support.select(&samples, T::real_from_f64(0.0)).unwrap();
                         zero_sums += support.zero_sum() as usize;
 
-                        let found = roots_of_both_variants(&mut kernel, &support);
+                        let found = roots_of_all_methods(&mut kernel, &support);
 
                         for (mut found, worst) in found.into_iter().zip(&mut worst) {
                             assert_eq!(found.len(), terms, "{n}: {selection:?}, {roots:?}");
@@ -902,7 +1158,8 @@ mod tests {
         }
         assert_eq!(zero_sums > 0, T::IS_REAL);
         assert_within::<T>("few samples, ESPIRA-I", worst[0], FEW_SAMPLES_TOLERANCE);
-        assert_within::<T>("few samples, ESPIRA-II", worst[1], FEW_SAMPLES_TOLERANCE);
+        assert_within::<T>("few samples, full", worst[1], FEW_SAMPLES_TOLERANCE);
+        assert_within::<T>("few samples, reduced", worst[2], FEW_SAMPLES_TOLERANCE);
     }
 
     #[test]
@@ -921,7 +1178,7 @@ mod tests {
     {
         let mut random = Random(1302);
         let mut kernel = EspiraRoots::<T>::new();
-        let mut worst = [0.0f64; 2];
+        let mut worst = [0.0f64; 3];
         for (n, max_terms) in [(4, 1), (5, 1), (8, 3), (64, 1), (64, 10), (65, 10)] {
             let exact = vec![T::one_impl(); n];
             let mut support = SupportPoints::<T>::new(n, max_terms, SelectionMethod::Plain);
@@ -929,7 +1186,7 @@ mod tests {
                 let samples = samples_of_trial(trial, &exact, &mut random);
                 support.select(&samples, T::real_from_f64(1e-4)).unwrap();
 
-                let found = roots_of_both_variants(&mut kernel, &support);
+                let found = roots_of_all_methods(&mut kernel, &support);
 
                 assert_eq!(found[0].len(), 1);
                 for (mut found, worst) in found.into_iter().zip(&mut worst) {
@@ -939,7 +1196,8 @@ mod tests {
             }
         }
         assert_within::<T>("constant samples, ESPIRA-I", worst[0], CONSTANT_TOLERANCE);
-        assert_within::<T>("constant samples, ESPIRA-II", worst[1], CONSTANT_TOLERANCE);
+        assert_within::<T>("constant samples, full", worst[1], CONSTANT_TOLERANCE);
+        assert_within::<T>("constant samples, reduced", worst[2], CONSTANT_TOLERANCE);
     }
 
     #[test]
@@ -964,11 +1222,16 @@ mod tests {
         let points = support.points().len();
         assert!(!selection.capped && (2..=30).contains(&points));
         let mut kernel = EspiraRoots::<T>::new();
-        assert_eq!(kernel.pencil_roots(&support, points).unwrap().len(), points);
+        for method in PENCIL_METHODS {
+            let roots = kernel.pencil_roots(&support, method, points).unwrap();
+            assert_eq!(roots.len(), points);
 
-        let roots = kernel.roots_of_the_loewner_pencil(&support).unwrap();
+            let roots = kernel
+                .roots_of_the_loewner_pencil(&support, method)
+                .unwrap();
 
-        assert_eq!(roots.len(), points - 1);
+            assert_eq!(roots.len(), points - 1);
+        }
     }
 
     #[test]
@@ -977,6 +1240,97 @@ mod tests {
         the_pencil_has_less_roots_than_support_points::<Complex<f32>>();
         the_pencil_has_less_roots_than_support_points::<f64>();
         the_pencil_has_less_roots_than_support_points::<C64>();
+    }
+
+    /// The full and the reduced pencil for the same support points have the same
+    /// number of roots and the same singular values. The limit, 64 machine
+    /// epsilons of the largest singular value, is in issue #166 and not taken
+    /// from a measurement.
+    fn the_reduced_pencil_has_the_singular_values_of_the_full_one<T: TestScalar>()
+    where
+        ComplexOf<T>: TestScalar,
+    {
+        let mut random = Random(166);
+        let mut kernel = EspiraRoots::<T>::new();
+        let mut svd = SvdWorkspace::<T>::new();
+        let mut worst = 0.0f64;
+        for (name, max_terms, exact) in samples_of_functions::<T>() {
+            let n = exact.len();
+            // No more support points than the reduction serves for.
+            let most_reduced = PencilMethod::Reduced.most_reduced_points::<T>(n);
+            let max_terms = max_terms.min(most_reduced - 2);
+            let mut support = SupportPoints::<T>::new(n, max_terms, SelectionMethod::Fast);
+            let mut worst_of_function = 0.0f64;
+            for eps in [1e-2, 1e-4, 1e-8, 1e-12, 0.0] {
+                for trial in 0..4 {
+                    let samples = samples_of_trial(trial, &exact, &mut random);
+                    support.select(&samples, T::real_from_f64(eps)).unwrap();
+                    let points = support.points().len();
+                    assert!((2..=most_reduced).contains(&points));
+
+                    let [full, reduced] = PENCIL_METHODS.map(|method| {
+                        let roots = kernel.roots_of_the_loewner_pencil(&support, method);
+                        let roots = roots.unwrap().len();
+                        let pencil = MatRef::from_column_major_slice(
+                            &kernel.pencil,
+                            kernel.pencil.len() / (2 * points),
+                            2 * points,
+                        );
+                        // Not by `singular_values` of faer, which loses
+                        // directions of an elongated matrix.
+                        let svd = svd.compute(pencil, SingularVectors::Right, Stage::PronyRoots);
+                        let values = svd.unwrap().values.iter().map(|&x| T::real_to_f64(x));
+                        (roots, values.collect::<Vec<_>>())
+                    });
+
+                    // As many as rows, which shows the reduction.
+                    assert_eq!(full.1.len(), 2 * points);
+                    assert_eq!(reduced.1.len(), points + 1);
+                    assert_eq!(full.0, reduced.0, "{name}, {eps}");
+                    // The other singular values of the full pencil are zero.
+                    let others = reduced.1.into_iter().chain(std::iter::repeat(0.0));
+                    for (value, other) in full.1.iter().zip(others) {
+                        let difference = (value - other).abs() / full.1[0] / T::EPSILON;
+                        worst_of_function = worst_of_function.max(difference);
+                    }
+                }
+            }
+            eprintln!("{name}, {}: {worst_of_function:.2}", T::TAG);
+            worst = worst.max(worst_of_function);
+        }
+        assert_within::<T>("singular values of the pencil", worst, 64.0);
+    }
+
+    #[test]
+    fn the_reduced_pencil_has_the_singular_values_of_the_full_one_in_all_scalars() {
+        in_all_scalars!(the_reduced_pencil_has_the_singular_values_of_the_full_one);
+    }
+
+    /// With less than three samples for a support point the pencil is not
+    /// reduced.
+    fn the_pencil_of_few_samples_is_not_reduced<T: TestScalar>() {
+        let mut random = Random(1660);
+        for (n, rows) in [(15, 6), (14, 9)] {
+            let samples: Vec<T> = (0..n).map(|_| random.scalar()).collect();
+            // Five support points: 0 and two pairs for real samples.
+            let chosen: &[usize] = if T::IS_REAL {
+                &[0, 1, 2]
+            } else {
+                &[0, 1, 2, 3, 4]
+            };
+            let support = SupportPoints::with_points(&samples, 4, chosen);
+            assert_eq!(support.points().len(), 5);
+            let mut kernel = EspiraRoots::<T>::new();
+
+            kernel.form_pencil(&support, PencilMethod::Reduced);
+
+            assert_eq!(kernel.pencil.len(), rows * 10, "{n}");
+        }
+    }
+
+    #[test]
+    fn the_pencil_of_few_samples_is_not_reduced_in_all_scalars() {
+        in_all_scalars!(the_pencil_of_few_samples_is_not_reduced);
     }
 
     /// Weights whose sum is of the size of the smallest normal number, or

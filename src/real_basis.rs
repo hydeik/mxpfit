@@ -131,6 +131,64 @@ impl<T: Scalar> RealBasis<T> {
         matrix
     }
 
+    /// Appends the matrix $A D + v e^T$ to `out`, column-major, for the
+    /// [diagonal matrix](Self::diagonal) $D$ of `values` and the coefficients
+    /// $e$ of the [sum of the weights](Self::sum_of_the_weights) over `points`.
+    /// Nothing else is allocated.
+    ///
+    /// `matrix` is $A$, column-major with a column for each of `points`, and
+    /// `vector` is $v$. `values` gives the value of a DFT frequency; that of a
+    /// partner is not read.
+    pub(crate) fn append_shifted(
+        self,
+        points: &[usize],
+        values: impl Fn(usize) -> ComplexOf<T>,
+        matrix: &[T],
+        vector: &[T],
+        out: &mut Vec<T>,
+    ) {
+        let root = real_of::<T>(std::f64::consts::SQRT_2);
+        let rows = vector.len();
+        let column = |at: usize| &matrix[at * rows..][..rows];
+        for (at, k, partner) in self.pairs(points) {
+            let value = values(k);
+            let (re, im) = (value.real(), value.imag());
+            if partner.is_some() {
+                let pair = || column(at).iter().zip(column(at + 1));
+                out.extend(
+                    pair()
+                        .zip(vector)
+                        .map(|((&a, &b), &v)| a.mul_real(re) + b.mul_real(im) + v.mul_real(root)),
+                );
+                out.extend(pair().map(|(&a, &b)| b.mul_real(re) - a.mul_real(im)));
+            } else {
+                let value = T::from_re_im(re, im);
+                out.extend(column(at).iter().zip(vector).map(|(&a, &v)| a * value + v));
+            }
+        }
+    }
+
+    /// Appends the vector $U_r^{\ast} v$ to `out`, for the matrix $U_r$ of
+    /// [`append_matrix`](Self::append_matrix) and its `rows`. `entry` gives the
+    /// entry of $v$ for a DFT frequency; for real samples that for a partner has
+    /// to be the conjugate.
+    pub(crate) fn append_vector(
+        self,
+        rows: &[usize],
+        entry: impl Fn(usize) -> ComplexOf<T>,
+        out: &mut Vec<T>,
+    ) {
+        let root = real_of::<T>(std::f64::consts::SQRT_2);
+        for &l in rows {
+            let a = entry(l);
+            if self.partner(l).is_some() {
+                out.extend([a.real(), a.imag()].map(|x| T::from_real(root * x)));
+            } else {
+                out.push(T::from_re_im(a.real(), a.imag()));
+            }
+        }
+    }
+
     /// Appends the matrix $U_r^{\ast} A U_c$ to `out`, column-major, for the
     /// matrices $U_r$ and $U_c$ of the basis vectors of its rows and columns.
     ///
@@ -153,16 +211,7 @@ impl<T: Scalar> RealBasis<T> {
         for (_, k, partner) in self.pairs(points) {
             let entry = column(k);
             match partner {
-                None => {
-                    for &l in rows {
-                        let a = entry(l);
-                        if self.partner(l).is_some() {
-                            out.extend([real(root * a.real()), real(root * a.imag())]);
-                        } else {
-                            out.push(T::from_re_im(a.real(), a.imag()));
-                        }
-                    }
-                }
+                None => self.append_vector(rows, entry, out),
                 Some(partner) => {
                     let entry_of_partner = column(partner);
                     for &l in rows {
@@ -336,6 +385,85 @@ mod tests {
     #[test]
     fn a_diagonal_matrix_is_that_of_the_basis_vectors_in_all_scalars() {
         in_all_scalars!(a_diagonal_matrix_is_that_of_the_basis_vectors);
+    }
+
+    fn a_shifted_matrix_is_that_of_the_basis_vectors<T: TestScalar>() {
+        let mut random = Random(161);
+        for (n, points) in CASES {
+            let u = basis_vectors::<T>(n, points);
+            let values = values::<T>(n, &mut random);
+            let (rows, cols) = (3, points.len());
+            let a: Mat<T> = random.matrix(rows, cols);
+            let v: Vec<T> = (0..rows).map(|_| random.scalar()).collect();
+            let entries: Vec<T> = (0..cols)
+                .flat_map(|j| (0..rows).map(move |i| (i, j)))
+                .map(|(i, j)| a[(i, j)])
+                .collect();
+
+            // What is there stays.
+            let mut found = vec![T::from_parts(7.0, 0.0)];
+            RealBasis::<T>::new(n).append_shifted(
+                points,
+                |k| rounded::<T>(values[k]),
+                &entries,
+                &v,
+                &mut found,
+            );
+
+            assert_eq!(found[0].to_c64(), C64::from(7.0));
+            assert_eq!(found.len(), 1 + rows * cols);
+            // (A U^H D + v (1, ..., 1)) U, with D and the ones as they are for
+            // the DFT frequencies.
+            let a = Mat::from_fn(rows, cols, |i, j| a[(i, j)].to_c64()) * u.adjoint();
+            let expected = Mat::from_fn(rows, cols, |i, j| {
+                a[(i, j)] * values[points[j]] + v[i].to_c64()
+            }) * &u;
+            for (at, &entry) in found[1..].iter().enumerate() {
+                assert_close::<T>(entry.to_c64(), expected[(at % rows, at / rows)]);
+            }
+        }
+    }
+
+    #[test]
+    fn a_shifted_matrix_is_that_of_the_basis_vectors_in_all_scalars() {
+        in_all_scalars!(a_shifted_matrix_is_that_of_the_basis_vectors);
+    }
+
+    fn a_vector_is_that_of_the_basis_vectors<T: TestScalar>() {
+        let mut random = Random(162);
+        for (n, points) in CASES {
+            let v = values::<T>(n, &mut random);
+            // A row stands for its partner as well.
+            let rows: Vec<usize> = (points.iter().copied())
+                .filter(|&l| !T::IS_REAL || 2 * l <= n)
+                .collect();
+            let all_rows: Vec<usize> = rows
+                .iter()
+                .flat_map(|&l| match (n - l) % n {
+                    partner if T::IS_REAL && partner != l => vec![l, partner],
+                    _ => vec![l],
+                })
+                .collect();
+
+            // What is there stays.
+            let mut found = vec![T::from_parts(7.0, 0.0)];
+            RealBasis::<T>::new(n).append_vector(&rows, |l| rounded::<T>(v[l]), &mut found);
+
+            assert_eq!(found[0].to_c64(), C64::from(7.0));
+            assert_eq!(found.len(), 1 + all_rows.len());
+            let u = basis_vectors::<T>(n, &all_rows);
+            for (j, &entry) in found[1..].iter().enumerate() {
+                let expected = (0..all_rows.len())
+                    .map(|i| u[(i, j)].conj() * v[all_rows[i]])
+                    .sum();
+                assert_close::<T>(entry.to_c64(), expected);
+            }
+        }
+    }
+
+    #[test]
+    fn a_vector_is_that_of_the_basis_vectors_in_all_scalars() {
+        in_all_scalars!(a_vector_is_that_of_the_basis_vectors);
     }
 
     /// The matrix with the entries `p_l q_k`, for two numbers `p` and `q` for
