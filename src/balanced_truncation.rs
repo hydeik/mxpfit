@@ -45,14 +45,14 @@
 use faer::diag::DiagMut;
 use faer::dyn_stack::{MemBuffer, MemStack};
 use faer::linalg::evd::{self, ComputeEigenvectors, EvdError};
-use faer::linalg::matmul::matmul;
-use faer::{Accum, Mat, MatRef, Par};
+use faer::{Mat, MatRef, Par};
 use num_complex::Complex;
 use num_traits::{Float, One, Zero};
 
 use crate::coneigensolver::self_adjoint_coneigensolver;
 use crate::error::{Error, Parameter, Stage};
 use crate::exponential_sum::{ExponentialSum, ExponentialSumRef};
+use crate::matrix_product::assign_product;
 use crate::quasi_cauchy_rrd::self_adjoint_quasi_cauchy_rrd;
 use crate::scalar::{Field, Real, Scalar};
 use crate::storage::Storage;
@@ -288,7 +288,6 @@ fn truncate_sum<T: Scalar>(
     sqrt_weights: &mut Vec<T>,
 ) -> Result<(ExponentialSum<T>, TruncationInfo), Error> {
     let zero = T::from_real(Zero::zero());
-    let one = T::from_real(One::one());
     let exponents = sum.exponents();
     let n = exponents.len();
 
@@ -334,15 +333,7 @@ fn truncate_sum<T: Scalar>(
     //   A1 = U^H diag(a) conj(U),  b1 = U^H b.
     let scaled = Mat::<T>::from_fn(n, k, |i, j| exponents[i] * u[(i, j)].conj());
     let mut a1 = Mat::<T>::zeros(k, k);
-    matmul(
-        a1.as_mut(),
-        Accum::Replace,
-        u.adjoint(),
-        scaled.as_ref(),
-        one,
-        Par::Seq,
-    );
-    zero_upper();
+    assign_product(a1.as_mut(), u.adjoint(), scaled.as_ref());
     let b1: Vec<T> = (0..k)
         .map(|j| {
             let mut entry = zero;
