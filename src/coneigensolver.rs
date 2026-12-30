@@ -284,43 +284,13 @@ fn solve_upper_triangular_in_place<T: Scalar>(r: MatRef<'_, T>, mut b: MatMut<'_
 mod tests {
     use num_complex::Complex;
     use num_traits::ToPrimitive;
-    use serde_json::Value;
 
     use super::*;
     use crate::fixtures;
     use crate::test_support::TestScalar;
 
-    /// Machine epsilon of the real type of `T`.
-    fn epsilon<T: Scalar>() -> f64 {
-        <Real<T> as Float>::epsilon().to_f64().unwrap()
-    }
-
     fn to_f64<R: ToPrimitive>(x: R) -> f64 {
         x.to_f64().unwrap()
-    }
-
-    fn to_c64<T: Scalar>(z: T) -> Complex<f64> {
-        Complex::new(to_f64(z.real()), to_f64(z.imag()))
-    }
-
-    /// A matrix of a fixture.
-    fn parse_matrix<T: TestScalar>(value: &Value) -> Mat<T> {
-        let rows = value["rows"].as_u64().unwrap() as usize;
-        let cols = value["cols"].as_u64().unwrap() as usize;
-        let data = value["data"].as_array().unwrap();
-        assert_eq!(data.len(), rows * cols);
-        Mat::from_fn(rows, cols, |i, j| T::from_fixture(&data[i + j * rows]))
-    }
-
-    /// A vector of real numbers of a fixture, rounded to the real type of
-    /// `T`.
-    fn parse_reals<T: Scalar>(value: &Value) -> Vec<Real<T>> {
-        value
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|entry| NumCast::from(fixtures::real(entry).unwrap()).unwrap())
-            .collect()
     }
 
     /// The deviation of a decomposition from that of the oracle, in units of
@@ -341,10 +311,10 @@ mod tests {
     fn deviation_from_the_oracle<T: TestScalar>(variant: &str) -> Option<Deviation> {
         let name = format!("kernel/coneigensolver_{variant}_{}.json", T::TAG);
         let fixture = fixtures::load(&name)?;
-        let x: Mat<T> = parse_matrix(&fixture.input["X"]);
-        let d = parse_reals::<T>(&fixture.input["D"]);
-        let expected_values = parse_reals::<T>(&fixture.output["coneigenvalues"]);
-        let expected_vectors: Mat<T> = parse_matrix(&fixture.output["coneigenvectors"]);
+        let x: Mat<T> = fixtures::matrix(&fixture.input["X"]);
+        let d = fixtures::reals::<T>(&fixture.input["D"]);
+        let expected_values = fixtures::reals::<T>(&fixture.output["coneigenvalues"]);
+        let expected_vectors: Mat<T> = fixtures::matrix(&fixture.output["coneigenvectors"]);
 
         let got = self_adjoint_coneigensolver(x.as_ref(), &d);
 
@@ -363,10 +333,10 @@ mod tests {
             assert!(expected > 0.0, "{name}: the oracle has a zero");
             deviation.values = deviation
                 .values
-                .max((value - expected).abs() / expected / epsilon::<T>());
+                .max((value - expected).abs() / expected / T::EPSILON);
 
-            let column: Vec<_> = (0..m).map(|i| to_c64(got.vectors[(i, j)])).collect();
-            let expected: Vec<_> = (0..m).map(|i| to_c64(expected_vectors[(i, j)])).collect();
+            let column: Vec<_> = (0..m).map(|i| got.vectors[(i, j)].to_c64()).collect();
+            let expected: Vec<_> = (0..m).map(|i| expected_vectors[(i, j)].to_c64()).collect();
             let overlap: Complex<f64> = expected
                 .iter()
                 .zip(&column)
@@ -380,7 +350,7 @@ mod tests {
                 .sum::<f64>()
                 .sqrt();
             let norm = expected.iter().map(|e| e.norm_sqr()).sum::<f64>().sqrt();
-            deviation.vectors = deviation.vectors.max(error / norm / epsilon::<T>());
+            deviation.vectors = deviation.vectors.max(error / norm / T::EPSILON);
         }
         println!(
             "{name}: con-eigenvalues {:.3} eps, con-eigenvectors {:.3} eps",
@@ -472,7 +442,7 @@ mod tests {
     /// Nothing comes from the oracle, and `A` is never formed: its small
     /// con-eigenvalues are lost in its entries. The inner products `X^H u`
     /// are summed in twice the precision of `f64`.
-    fn the_coneigen_relation_holds_to_high_relative_accuracy<T: Scalar>() {
+    fn the_coneigen_relation_holds_to_high_relative_accuracy<T: TestScalar>() {
         let (m, n) = (9, 6);
         // Unit lower trapezoidal and well conditioned, like the factor of an
         // RRD.
@@ -502,7 +472,7 @@ mod tests {
 
         // The sweeps of the Jacobi SVD are reported; six columns allow 15.
         assert!((1..=15).contains(&got.sweeps.count));
-        let eps = epsilon::<T>();
+        let eps = T::EPSILON;
         let (values, vectors) = got.retained(n);
         let sigma: Vec<f64> = values.iter().map(|&value| to_f64(value)).collect();
         assert!(
@@ -515,7 +485,7 @@ mod tests {
                 (0..n)
                     .map(|k| {
                         let terms: Vec<_> = (0..m)
-                            .map(|i| (to_c64(x[(i, k)]).conj(), to_c64(vectors[(i, j)])))
+                            .map(|i| (x[(i, k)].to_c64().conj(), vectors[(i, j)].to_c64()))
                             .collect();
                         accurate_complex_dot(&terms) * to_f64(d[k])
                     })
@@ -525,7 +495,7 @@ mod tests {
         for j in 0..n {
             // u_j^T u_j = 1
             let terms: Vec<_> = (0..m)
-                .map(|i| (to_c64(vectors[(i, j)]), to_c64(vectors[(i, j)])))
+                .map(|i| (vectors[(i, j)].to_c64(), vectors[(i, j)].to_c64()))
                 .collect();
             let defect = (accurate_complex_dot(&terms) - 1.0).norm() / eps;
             assert!(

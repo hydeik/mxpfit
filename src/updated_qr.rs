@@ -382,7 +382,9 @@ mod tests {
 
     use super::*;
     use crate::allocations;
-    use crate::test_support::{C64, Random, TestScalar, assert_within, in_all_scalars};
+    use crate::test_support::{
+        C64, Random, TestScalar, assert_storage_is_close_to_peak, assert_within, in_all_scalars,
+    };
 
     // The tolerances, in units of the machine epsilon, are about four times the
     // largest value measured on arm64 over the four scalars. `cargo test
@@ -648,20 +650,9 @@ mod tests {
         ] {
             let a: Mat<T> = random.matrix(rows, cols);
             let run = || factorize(&mut UpdatedQr::new(), &a);
-            // The library of the matrix products keeps a buffer for each
-            // thread.
-            run();
-            let peak = allocations::peak_bytes(run);
-
-            let counted = UpdatedQr::<T>::storage(rows, cols).bytes().unwrap();
-
-            let ratio = counted as f64 / peak as f64;
-            eprintln!("{}, {rows}, {cols}: {ratio:.2}", T::TAG);
-            assert!(
-                (1.0..4.0).contains(&ratio),
-                "{}, {rows}, {cols}: {ratio}",
-                T::TAG
-            );
+            let counted = UpdatedQr::<T>::storage(rows, cols);
+            let label = format!("{}, {rows}, {cols}", T::TAG);
+            assert_storage_is_close_to_peak(&label, counted, 1.0..4.0, run);
         }
     }
 
