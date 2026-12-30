@@ -53,11 +53,12 @@ use num_traits::{Float, Zero};
 
 use crate::dense_decomposition::{EigenvalueWorkspace, SingularVectors, SvdWorkspace};
 use crate::error::{Error, Stage};
+use crate::loewner::{BREAKDOWN, LoewnerValues};
 use crate::prony::{ComplexOf, real_of};
 use crate::real_basis::RealBasis;
 use crate::reflector::Reflector;
 use crate::scalar::{Field, Real, Scalar};
-use crate::support_points::{BREAKDOWN, LoewnerValues, SupportPoints};
+use crate::support_points::SupportPoints;
 
 /// The computation of the Prony roots. The buffers of this type, those of the
 /// decompositions included, grow to the size needed and are kept; only the
