@@ -536,8 +536,8 @@ mod tests {
     use crate::allocations;
     use crate::approximant_weights::SelectionMethod;
     use crate::test_support::{
-        C64, Random, TestScalar, assert_within, in_all_scalars, noise, samples_of_functions,
-        samples_of_trial, unit_root, unit_root_difference,
+        C64, Random, TestScalar, assert_storage_is_close_to_peak, assert_within, in_all_scalars,
+        noise, samples_of_functions, samples_of_trial, unit_root, unit_root_difference,
     };
 
     const PENCIL_METHODS: [PencilMethod; 2] = [PencilMethod::Full, PencilMethod::Reduced];
@@ -1060,24 +1060,13 @@ mod tests {
                 let mut kernel = EspiraRoots::<T>::new(max_terms, method);
                 kernel.compute(&selection).unwrap();
             };
-            // The library of the matrix products keeps a buffer of the size of
-            // the cache for each thread, from the first large product on.
-            run();
-            let peak = allocations::peak_bytes(run);
-
             let counted = EspiraRoots::<T>::storage(n, max_terms, method);
-
-            let ratio = counted.bytes().unwrap() as f64 / peak as f64;
-            eprintln!("{}, {method:?}, {n}, {max_terms}: {ratio:.2}", T::TAG);
+            let label = format!("{}, {method:?}, {n}, {max_terms}", T::TAG);
             // The buffers that grow count for up to three times what they need.
             // With a single term there is room for more support points than the
             // samples may take, which counts for much.
             let bound = if max_terms == 1 { 6.0 } else { 4.0 };
-            assert!(
-                (1.0..bound).contains(&ratio),
-                "{}, {method:?}, {n}, {max_terms}: {ratio}",
-                T::TAG
-            );
+            assert_storage_is_close_to_peak(&label, counted, 1.0..bound, run);
         }
     }
 
