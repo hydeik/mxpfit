@@ -107,6 +107,32 @@ macro_rules! in_all_scalars {
 }
 pub(crate) use in_all_scalars;
 
+/// Makes a module of four named tests of each generic function `$test`, one
+/// for each scalar, so that the name of a test tells which scalar failed.
+macro_rules! tests_in_all_scalars {
+    ($($test:ident),* $(,)?) => {$(
+        mod $test {
+            #[test]
+            fn f32() {
+                super::$test::<f32>();
+            }
+            #[test]
+            fn c32() {
+                super::$test::<num_complex::Complex<f32>>();
+            }
+            #[test]
+            fn f64() {
+                super::$test::<f64>();
+            }
+            #[test]
+            fn c64() {
+                super::$test::<num_complex::Complex<f64>>();
+            }
+        }
+    )*};
+}
+pub(crate) use tests_in_all_scalars;
+
 /// The deviation of the squared norm of `x` from one, in units of the machine
 /// epsilon of the scalar. The sum is compensated (Neumaier), so that its own
 /// rounding errors do not count for a long vector in double precision.
@@ -309,7 +335,27 @@ pub(crate) fn assert_storage_is_close<R>(
     // cache for each thread, from the first large product on.
     drop(run());
     let held = allocations::held_bytes(run);
-    let ratio = counted.bytes().unwrap() as f64 / held as f64;
+    assert_ratio_is_within(label, counted, bounds, held);
+}
+
+/// Compares the estimate `counted` with the most bytes held at a time during
+/// `run`, a whole computation: their ratio lies in `bounds`.
+pub(crate) fn assert_storage_is_close_to_peak(
+    label: &str,
+    counted: Storage,
+    bounds: Range<f64>,
+    run: impl Fn(),
+) {
+    // The first run is not measured, as in `assert_storage_is_close`.
+    run();
+    let peak = allocations::peak_bytes(run);
+    assert_ratio_is_within(label, counted, bounds, peak);
+}
+
+/// Checks the ratio of the estimate `counted` to the `measured` bytes, and
+/// prints it.
+fn assert_ratio_is_within(label: &str, counted: Storage, bounds: Range<f64>, measured: usize) {
+    let ratio = counted.bytes().unwrap() as f64 / measured as f64;
     eprintln!("{label}: {ratio:.3}");
     assert!(bounds.contains(&ratio), "{label}: {ratio}");
 }

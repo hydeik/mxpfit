@@ -1,11 +1,12 @@
-//! The singular value decompositions and the eigenvalue solves of a fit, by
-//! faer.
+//! The singular value decompositions and the eigenvalue solves of a fit, and
+//! the eigenvalue decomposition of a truncation, by faer.
 //!
 //! [`SvdWorkspace`] and [`EigenvalueWorkspace`] take a matrix and the stage of
 //! the fit it belongs to, and lend the result. They own the buffers of the
 //! result and the scratch memory of faer, which grow to the largest size
-//! needed and are kept. What the callers do not have to know about faer stays
-//! here:
+//! needed and are kept. [`symmetric_eigen`] takes the same and returns a result
+//! of its own; it keeps no buffers. What the callers do not have to know about
+//! faer stays here:
 //!
 //! - its singular values can come out of order;
 //! - its QR factorization in front of the decomposition of an elongated matrix
@@ -18,16 +19,16 @@
 //! and the order in which faer returns them cannot be relied on.
 
 use faer::diag::DiagMut;
-use faer::dyn_stack::StackReq;
+use faer::dyn_stack::{MemBuffer, MemStack, StackReq};
 use faer::linalg::evd::{self, ComputeEigenvectors};
 use faer::linalg::svd::{self, ComputeSvdVectors, SvdParams};
 use faer::traits::ComplexField;
-use faer::{MatMut, MatRef, Par, Spec};
+use faer::{Mat, MatMut, MatRef, Par, Spec};
 use num_complex::Complex;
-use num_traits::{Float, Zero};
+use num_traits::{Float, One, Zero};
 
 use crate::error::{Error, Stage};
-use crate::scalar::{Real, Scalar};
+use crate::scalar::{Field, Real, Scalar, sqrt};
 use crate::scratch::{Scratch, refill};
 use crate::storage::Storage;
 use crate::vector_state::zero_upper;
@@ -329,9 +330,103 @@ macro_rules! impl_eigenvalue_solver {
 impl_eigenvalue_solver!(f32);
 impl_eigenvalue_solver!(f64);
 
+/// The eigenvalues and eigenvectors of the symmetric `matrix` $A$, which is not
+/// self-adjoint for a complex scalar: $A = V \\Lambda V^{T}$ with
+/// $V^{T} V = I$.
+///
+/// For a real scalar it is the self-adjoint eigenvalue decomposition, which
+/// reads the lower triangle of the matrix. For a complex scalar it is the
+/// general one, with each eigenvector $v$ scaled so that $v^{T} v = 1$.
+///
+/// # Errors
+///
+/// At the stage `stage`, [`Error::NumericalBreakdown`] when `matrix` or the
+/// result is not finite, and [`Error::NoConvergence`] when the decomposition
+/// fails. The result is not finite when an eigenvector of a complex matrix has
+/// $v^{T} v = 0$, as that of a defective matrix can.
+pub(crate) fn symmetric_eigen<T: Scalar>(
+    matrix: MatRef<'_, T>,
+    stage: Stage,
+) -> Result<(Vec<T>, Mat<T>), Error> {
+    check_finite_matrix(matrix, stage)?;
+    let n = matrix.nrows();
+    let par = Par::Seq;
+    let compute = ComputeEigenvectors::Yes;
+    let zero = T::zero_impl();
+    let mut values = vec![zero; n];
+    let mut vectors = Mat::<T>::zeros(n, n);
+
+    if T::IS_REAL {
+        let mut buffer = MemBuffer::new(evd::self_adjoint_evd_scratch::<T>(
+            n,
+            compute,
+            par,
+            Default::default(),
+        ));
+        let decomposition = evd::self_adjoint_evd(
+            matrix,
+            DiagMut::from_slice_mut(&mut values),
+            Some(vectors.as_mut()),
+            par,
+            MemStack::new(&mut buffer),
+            Default::default(),
+        );
+        zero_upper();
+        decomposition.map_err(|_| Error::NoConvergence { stage })?;
+    } else {
+        // The general eigenvalue decomposition of faer is written for
+        // `Complex<R>`, which is what `T` is here.
+        let complex_zero = Complex::new(Zero::zero(), Zero::zero());
+        let a = Mat::<Complex<Real<T>>>::from_fn(n, n, |i, j| {
+            Complex::new(matrix[(i, j)].real(), matrix[(i, j)].imag())
+        });
+        let mut complex_values = vec![complex_zero; n];
+        let mut complex_vectors = Mat::<Complex<Real<T>>>::zeros(n, n);
+        let mut buffer = MemBuffer::new(evd::evd_scratch::<Complex<Real<T>>>(
+            n,
+            ComputeEigenvectors::No,
+            compute,
+            par,
+            Default::default(),
+        ));
+        let decomposition = evd::evd_cplx(
+            a.as_ref(),
+            DiagMut::from_slice_mut(&mut complex_values),
+            None,
+            Some(complex_vectors.as_mut()),
+            par,
+            MemStack::new(&mut buffer),
+            Default::default(),
+        );
+        zero_upper();
+        decomposition.map_err(|_| Error::NoConvergence { stage })?;
+
+        for j in 0..n {
+            values[j] = T::from_re_im(complex_values[j].re, complex_values[j].im);
+            // Enforce v^T v = 1.
+            let mut t = zero;
+            for i in 0..n {
+                let entry = complex_vectors[(i, j)];
+                let entry = T::from_re_im(entry.re, entry.im);
+                vectors[(i, j)] = entry;
+                t += entry * entry;
+            }
+            let scale = Field::div(T::from_real(One::one()), sqrt(t));
+            for i in 0..n {
+                vectors[(i, j)] *= scale;
+            }
+        }
+    }
+    if !values.iter().all(|x| x.is_finite()) {
+        return Err(Error::NumericalBreakdown { stage });
+    }
+    check_finite_matrix(vectors.as_ref(), stage)?;
+    Ok((values, vectors))
+}
+
 /// Refuses a `matrix` that is not finite, with
 /// [`Error::NumericalBreakdown`] at the stage `stage`: faer reports it as a
-/// lack of convergence.
+/// lack of convergence, or not at all.
 fn check_finite_matrix<T: Scalar>(matrix: MatRef<'_, T>, stage: Stage) -> Result<(), Error> {
     let mut columns = (0..matrix.ncols()).map(|j| matrix.col(j));
     if columns.all(|column| column.iter().all(|x| x.is_finite())) {
@@ -392,8 +487,6 @@ fn sort_descending<T: Scalar>(values: &mut [T], vectors: &mut [(&mut Vec<T>, usi
 
 #[cfg(test)]
 mod tests {
-    use faer::Mat;
-
     use super::*;
     use crate::allocations;
     use crate::test_support::{C64, Random, TestScalar, in_all_scalars};
@@ -743,5 +836,88 @@ mod tests {
     #[test]
     fn the_storage_is_close_to_what_the_eigenvalue_solve_needs_in_all_scalars() {
         in_all_scalars!(the_storage_is_close_to_what_the_eigenvalue_solve_needs);
+    }
+
+    /// Checks that `a` is `V diag(lambda) V^T` with `V^T V = I`, without
+    /// conjugation, to `tolerance` machine epsilons.
+    fn assert_symmetric_eigen<T: TestScalar>(a: &Mat<T>, tolerance: f64) {
+        let n = a.nrows();
+        let (values, vectors) = symmetric_eigen(a.as_ref(), STAGE).unwrap();
+        assert_eq!((values.len(), vectors.shape()), (n, (n, n)));
+        let lambda: Vec<C64> = values.iter().map(|x| x.to_c64()).collect();
+        let v = |i: usize, j: usize| vectors[(i, j)].to_c64();
+        let largest = lambda.iter().map(|x| x.norm()).fold(0.0, f64::max);
+        let tolerance = tolerance * T::EPSILON;
+        for i in 0..n {
+            for j in 0..n {
+                let product: C64 = (0..n).map(|k| v(i, k) * lambda[k] * v(j, k)).sum();
+                let error = (product - a[(i, j)].to_c64()).norm();
+                assert!(
+                    error <= tolerance * largest,
+                    "A, {n}, ({i}, {j}): {error:e}"
+                );
+                let product: C64 = (0..n).map(|k| v(k, i) * v(k, j)).sum();
+                let error = (product - if i == j { 1.0 } else { 0.0 }).norm();
+                assert!(error <= tolerance, "I, {n}, ({i}, {j}): {error:e}");
+            }
+        }
+    }
+
+    fn a_symmetric_matrix_is_decomposed<T: TestScalar>() {
+        let mut random = Random(193);
+        for n in [1, 2, 5, 12, 40] {
+            let half = random.matrix::<T>(n, n);
+            let a = Mat::from_fn(n, n, |i, j| half[(i.max(j), i.min(j))]);
+
+            assert_symmetric_eigen(&a, 1000.0);
+        }
+    }
+
+    #[test]
+    fn a_symmetric_matrix_is_decomposed_in_all_scalars() {
+        in_all_scalars!(a_symmetric_matrix_is_decomposed);
+    }
+
+    /// faer returns NaN for such a matrix of order one, and reads one triangle
+    /// only for a real scalar.
+    fn the_symmetric_decomposition_of_a_matrix_that_is_not_finite_is_an_error<T: TestScalar>() {
+        for n in [1, 2, 6] {
+            for value in [f64::NAN, f64::INFINITY] {
+                for (i, j) in [(n - 1, 0), (0, n - 1), (n - 1, n - 1)] {
+                    let mut a = Mat::from_fn(n, n, |i, j| T::from_parts((i + j) as f64, 1.0));
+                    a[(i, j)] = T::from_parts(value, 0.0);
+                    for stage in [Stage::Truncation, Stage::Weights] {
+                        let result = symmetric_eigen(a.as_ref(), stage);
+
+                        assert_eq!(result.unwrap_err(), Error::NumericalBreakdown { stage });
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_symmetric_decomposition_of_a_matrix_that_is_not_finite_is_an_error_in_all_scalars() {
+        in_all_scalars!(the_symmetric_decomposition_of_a_matrix_that_is_not_finite_is_an_error);
+    }
+
+    /// `[[1, i], [i, -1]]` has the eigenvalue zero twice and one eigenvector,
+    /// `v = (1, i)` with `v^T v = 0`.
+    fn a_defective_symmetric_matrix_does_not_give_a_result_that_is_not_finite<T: TestScalar>() {
+        let entries = [[C64::ONE, C64::I], [C64::I, -C64::ONE]];
+        let a = Mat::from_fn(2, 2, |i, j| T::from_c64(entries[i][j]));
+
+        match symmetric_eigen(a.as_ref(), STAGE) {
+            Ok((values, vectors)) => {
+                assert!(values.iter().all(|x| x.is_finite()));
+                assert!((0..2).all(|j| vectors.col(j).iter().all(|x| x.is_finite())));
+            }
+            Err(error) => assert_eq!(error, Error::NumericalBreakdown { stage: STAGE }),
+        }
+    }
+
+    #[test]
+    fn a_defective_symmetric_matrix_does_not_give_a_result_that_is_not_finite_in_all_scalars() {
+        in_all_scalars!(a_defective_symmetric_matrix_does_not_give_a_result_that_is_not_finite);
     }
 }

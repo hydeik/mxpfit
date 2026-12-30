@@ -14,7 +14,8 @@ use num_traits::One;
 
 use crate::error::Error;
 use crate::exponential_sum::ExponentialSum;
-use crate::prony::{Dimensions, Grid, PronyRoots, check_finite, check_parameters};
+use crate::fit_input::{Dimensions, Grid, check_finite, check_parameters};
+use crate::prony::PronyRoots;
 use crate::root_fit::{RootFit, RootPolicy};
 use crate::scalar::{Real, Scalar};
 use crate::signal_subspace::SignalSubspace;

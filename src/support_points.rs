@@ -340,8 +340,8 @@ mod tests {
     use crate::error::Stage;
     use crate::loewner::{BREAKDOWN, LoewnerValues};
     use crate::test_support::{
-        C64, Random, TestScalar, all_values, assert_within, in_all_scalars, noise,
-        samples_of_trial, sinc, unit_root_difference,
+        C64, Random, TestScalar, all_values, assert_storage_is_close_to_peak, assert_within,
+        in_all_scalars, noise, samples_of_trial, sinc, unit_root_difference,
     };
 
     // The tolerances, in units of the machine epsilon, are about four times the
@@ -767,26 +767,13 @@ mod tests {
         ] {
             let samples: Vec<T> = noise(&mut random, n);
             let run = || select_for_noise(&mut SupportPoints::new(n, max_terms, method), &samples);
-            // The library of the matrix products keeps a buffer of the size of
-            // the cache for each thread, from the first large product on.
-            run();
-            let peak = allocations::peak_bytes(run);
-
-            let counted = SupportPoints::<T>::storage(n, max_terms, method)
-                .bytes()
-                .unwrap();
-
-            let ratio = counted as f64 / peak as f64;
-            eprintln!("{}, {method:?}, {n}, {max_terms}: {ratio:.2}", T::TAG);
+            let counted = SupportPoints::<T>::storage(n, max_terms, method);
+            let label = format!("{}, {method:?}, {n}, {max_terms}", T::TAG);
             // The buffers that grow count for up to three times what they need.
             // The FFT of 1000 samples counts as that of a length with a large prime
             // factor, which it has not, and for much with a single term.
             let bound = if max_terms == 1 { 6.0 } else { 4.0 };
-            assert!(
-                (1.0..bound).contains(&ratio),
-                "{}, {method:?}, {n}, {max_terms}: {ratio}",
-                T::TAG
-            );
+            assert_storage_is_close_to_peak(&label, counted, 1.0..bound, run);
         }
     }
 

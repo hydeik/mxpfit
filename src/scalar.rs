@@ -4,7 +4,7 @@
 use std::fmt::Debug;
 
 use num_complex::Complex;
-use num_traits::NumCast;
+use num_traits::{Float, NumCast, One, Zero};
 
 /// A scalar type of the crate: `f32`, `f64`, [`Complex<f32>`] or
 /// [`Complex<f64>`].
@@ -50,6 +50,46 @@ pub(crate) fn widen<T: Scalar>(value: T) -> Complex<f64> {
 pub(crate) fn narrow<T: Scalar>(value: Complex<f64>) -> T {
     let part = |x: f64| <Real<T> as NumCast>::from(x).expect("`f64` converts to a real scalar");
     T::from_re_im(part(value.re), part(value.im))
+}
+
+/// The square root of `z` as the oracle takes it of the weights
+/// (`Eigen::Array::sqrt`): for a real scalar that of the real number, NaN
+/// when it is negative; for a complex scalar the principal value by the
+/// formulas of Eigen's `psqrt_complex`, in its order of operations.
+///
+/// With $l = |z|$ and $\rho = \sqrt{(|x| + l) / 2}$ the root of $z = x + i y$
+/// is $\rho + i \, y / (2 \rho)$ for $x \ge 0$ and
+/// $|y| / (2 \rho) + i \operatorname{sign}(y) \, \rho$ for $x < 0$.
+pub(crate) fn sqrt<T: Scalar>(z: T) -> T {
+    let (x, y) = (z.real(), z.imag());
+    if T::IS_REAL {
+        return T::from_real(Float::sqrt(x));
+    }
+    let zero: Real<T> = Zero::zero();
+    let one: Real<T> = One::one();
+    let half = one / (one + one);
+
+    // The modulus, scaled by the larger component.
+    let (abs_x, abs_y) = (Float::abs(x), Float::abs(y));
+    let (larger, smaller) = (Float::max(abs_x, abs_y), Float::min(abs_x, abs_y));
+    let modulus = if smaller == zero {
+        larger
+    } else {
+        let ratio = smaller / larger;
+        larger * Float::sqrt(Float::mul_add(ratio, ratio, one))
+    };
+
+    let rho = Float::sqrt(half * (abs_x + modulus));
+    let eta = if larger == zero {
+        zero
+    } else {
+        half * (y / rho)
+    };
+    if x < zero {
+        T::from_re_im(Float::abs(eta), Float::copysign(rho, y))
+    } else {
+        T::from_re_im(rho, eta)
+    }
 }
 
 mod sealed {
@@ -378,6 +418,7 @@ impl_complex_scalar!(f64, divide_c64, libm::ilogb, libm::scalbn);
 mod tests {
     use super::*;
     use crate::fixtures;
+    use crate::test_support::tests_in_all_scalars;
 
     /// Compares `Field::div` with every quotient of a file written by
     /// `oracle/division_quotients.c`, bit for bit; NaN equals NaN, whatever
@@ -453,6 +494,23 @@ mod tests {
         assert_eq!(Field::powf(2.0f64, 10.0), 1024.0);
         assert_eq!(Field::powf(2.0f32, 10.0), 1024.0);
     }
+
+    fn the_square_root_is_the_principal_value<T: Scalar>() {
+        let of = |re: f64, im: f64| -> T {
+            T::from_re_im(NumCast::from(re).unwrap(), NumCast::from(im).unwrap())
+        };
+        assert_eq!(sqrt(of(0.0, 0.0)), of(0.0, 0.0));
+        assert_eq!(sqrt(of(4.0, 0.0)), of(2.0, 0.0));
+        if !T::IS_REAL {
+            // (3 + 4i) = (2 + i)^2, (-3 - 4i) = (1 - 2i)^2, -4 = (2i)^2
+            assert_eq!(sqrt(of(3.0, 4.0)), of(2.0, 1.0));
+            assert_eq!(sqrt(of(-3.0, -4.0)), of(1.0, -2.0));
+            assert_eq!(sqrt(of(-4.0, 0.0)), of(0.0, 2.0));
+            assert_eq!(sqrt(of(0.0, 2.0)), of(1.0, 1.0));
+        }
+    }
+
+    tests_in_all_scalars!(the_square_root_is_the_principal_value);
 
     #[test]
     fn real_division_is_the_plain_quotient() {

@@ -191,11 +191,7 @@ struct Input<T: FitScalar> {
 impl<T: FitScalar> Input<T> {
     fn of(fixture: &Fixture) -> Self {
         let input = &fixture.input;
-        let vector = |key: &str| -> Option<Vec<T>> {
-            input[key]
-                .as_array()
-                .map(|values| values.iter().map(T::from_fixture).collect())
-        };
+        let start_vector = &input["lanczos_start_vector"];
         let integer = |key: &str| input[key].as_u64().unwrap() as usize;
         let real = |key: &str| fixtures::real(&input[key]).unwrap();
         Self {
@@ -205,8 +201,8 @@ impl<T: FitScalar> Input<T> {
             x0: real("x0"),
             delta: real("delta"),
             eps: real("eps"),
-            samples: vector("samples").unwrap(),
-            start_vector: vector("lanczos_start_vector"),
+            samples: fixtures::vector(&input["samples"]),
+            start_vector: (!start_vector.is_null()).then(|| fixtures::vector(start_vector)),
         }
     }
 

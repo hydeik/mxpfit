@@ -47,14 +47,13 @@
 //! oracle draws it at random.
 
 use faer::dyn_stack::{MemStack, StackReq};
-use faer::linalg::matmul::matmul;
 use faer::matrix_free::BiLinOp;
-use faer::{Accum, ColMut, ColRef, MatRef, Par};
+use faer::{ColMut, ColRef, MatRef, Par};
 use num_traits::{Float, One, Zero};
 
+use crate::matrix_product::{assign_product, subtract_product};
 use crate::pairwise::norm;
 use crate::scalar::{Real, Scalar};
-use crate::vector_state::zero_upper;
 
 /// The partial Lanczos bidiagonalization of an operator, and the storage it
 /// is computed in.
@@ -372,25 +371,16 @@ fn orthogonalize<T: Scalar>(v: &mut [T], basis: MatRef<'_, T>, tmp: &mut [T]) ->
 /// `v <- v - B (B^H v)`: one pass of the classical Gram-Schmidt process
 /// against the columns of `basis`. `tmp` holds one entry per column.
 fn gram_schmidt_pass<T: Scalar>(v: &mut [T], basis: MatRef<'_, T>, tmp: &mut [T]) {
-    let one = T::from_real(Real::<T>::one());
-    matmul(
+    assign_product(
         ColMut::from_slice_mut(tmp).as_mat_mut(),
-        Accum::Replace,
         basis.adjoint(),
         ColRef::from_slice(v).as_mat(),
-        one,
-        Par::Seq,
     );
-    zero_upper();
-    matmul(
+    subtract_product(
         ColMut::from_slice_mut(v).as_mat_mut(),
-        Accum::Add,
         basis,
         ColRef::from_slice(tmp).as_mat(),
-        T::from_real(-Real::<T>::one()),
-        Par::Seq,
     );
-    zero_upper();
 }
 
 #[cfg(test)]
@@ -855,35 +845,6 @@ mod tests {
         long_lanczos_vectors_have_norm_one::<Complex<f64>>();
     }
 
-    /// A matrix of a fixture (`rows`, `cols`, column-major `data`).
-    fn matrix<T: TestScalar>(value: &Value) -> Mat<T> {
-        let nrows = value["rows"].as_u64().unwrap() as usize;
-        let ncols = value["cols"].as_u64().unwrap() as usize;
-        let data = value["data"].as_array().unwrap();
-        assert_eq!(data.len(), nrows * ncols);
-        Mat::from_fn(nrows, ncols, |i, j| T::from_fixture(&data[j * nrows + i]))
-    }
-
-    fn vector<T: TestScalar>(value: &Value) -> Vec<T> {
-        value
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(T::from_fixture)
-            .collect()
-    }
-
-    /// The reals of a fixture, rounded to the real type of `T` as the
-    /// oracle had them.
-    fn reals<T: TestScalar>(value: &Value) -> Vec<f64> {
-        value
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|x| T::real_to_f64(T::real_from_f64(fixtures::real(x).unwrap())))
-            .collect()
-    }
-
     /// Bound on the weighted deviation from the oracle, in units of the
     /// machine epsilon (the exception of ADR 0001 for this kernel).
     const ORACLE_BOUND: f64 = 150.0;
@@ -901,11 +862,13 @@ mod tests {
         lanczos: &PartialLanczosBidiagonalization<T>,
         expected: &Value,
     ) -> f64 {
-        let alpha = reals::<T>(&expected["alpha"]);
-        let beta = reals::<T>(&expected["beta"]);
-        let error = reals::<T>(&Value::Array(vec![expected["error"].clone()]))[0];
-        let p = Wide::of(matrix::<T>(&expected["P"]).as_ref());
-        let q = Wide::of(matrix::<T>(&expected["Q"]).as_ref());
+        let alpha = widen::<T>(&fixtures::reals::<T>(&expected["alpha"]));
+        let beta = widen::<T>(&fixtures::reals::<T>(&expected["beta"]));
+        let error = T::real_to_f64(T::real_from_f64(
+            fixtures::real(&expected["error"]).unwrap(),
+        ));
+        let p = Wide::of(fixtures::matrix::<T>(&expected["P"]).as_ref());
+        let q = Wide::of(fixtures::matrix::<T>(&expected["Q"]).as_ref());
         let got_p = Wide::of(lanczos.p());
         let got_q = Wide::of(lanczos.q());
         assert_eq!((got_p.nrows, got_p.ncols), (p.nrows, p.ncols));
@@ -945,10 +908,10 @@ mod tests {
         let Some(fixture) = fixtures::load(&name) else {
             return;
         };
-        let a = matrix::<T>(&fixture.input["A"]);
+        let a = fixtures::matrix::<T>(&fixture.input["A"]);
         let nsteps = fixture.input["nsteps"].as_u64().unwrap() as usize;
         let tolerance = fixtures::real(&fixture.input["tolerance"]).unwrap();
-        let start_vector = vector::<T>(&fixture.input["start_vector"]);
+        let start_vector = fixtures::vector::<T>(&fixture.input["start_vector"]);
         let rank = fixture.output["rank"].as_u64().unwrap() as usize;
 
         let lanczos = bidiagonalize(&a, nsteps, tolerance, &start_vector);

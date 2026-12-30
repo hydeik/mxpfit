@@ -142,7 +142,7 @@ The crate keeps the algorithms of the C++ library and, where the accuracy depend
 ```text
 cargo test                  # unit tests, oracle comparisons, doctests (this file included)
 cargo bench --bench fit     # Examples 1 and 3 of the paper, and Espira next to FastEsprit
-tools/compare/compare.sh    # the fits of the working tree and of `master`, bit for bit
+tools/compare/compare.sh    # the fits and truncations of the working tree and of `master`, bit for bit
 ```
 
 `scripts/check.sh` runs the checks of CI, except for that of the package: the format, clippy, the tests, the documentation, the benchmarks (compiled only) and the minimum supported Rust version, which is skipped if its toolchain is not installed. To run it before every push, enable the hook once per clone:
@@ -155,7 +155,7 @@ The hook checks the working tree, not the commits that are pushed. `git push --n
 
 The head of [`benches/fit.rs`](benches/fit.rs) tells how to run a part of the benchmarks, and the one case that does not run by default. The group `espira` has the four variants of `Espira`, next to `FastEsprit`.
 
-A refactoring must not change a result: `tools/compare/compare.sh [commit]` runs the three solvers of the working tree and of a commit (`master` by default) on the same inputs, and fails if a sum, a `last_fit` or an error differs in a single bit. The variants `FastI` and `FastII` of `Espira` are left out, with a message, for a commit that does not have them. The head of [`tools/compare/main.rs`](tools/compare/main.rs) tells what the inputs are.
+A refactoring must not change a result: `tools/compare/compare.sh [commit]` runs the three solvers and `BalancedTruncation` of the working tree and of a commit (`master` by default) on the same inputs, and fails if a sum, a `last_fit`, a `last_truncation` or an error differs in a single bit. The variants `FastI` and `FastII` of `Espira` are left out, with a message, for a commit that does not have them. The head of [`tools/compare/main.rs`](tools/compare/main.rs) tells what the inputs are.
 
 The crate is tested against the results of the C++ implementation, stored as fixtures under `tests/fixtures/` (see [`tests/fixtures/README.md`](tests/fixtures/README.md)). The fixtures are not part of the package on crates.io; the tests that need them are skipped there.
 

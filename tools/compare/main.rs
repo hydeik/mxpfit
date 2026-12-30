@@ -1,22 +1,29 @@
-//! Compares the fits of two versions of the crate bit for bit: `baseline`,
-//! the commit given to `compare.sh`, and `candidate`, the working tree.
-//! `compare.sh` writes the manifest and runs the program.
+//! Compares the fits and the truncations of two versions of the crate bit for
+//! bit: `baseline`, the commit given to `compare.sh`, and `candidate`, the
+//! working tree. `compare.sh` writes the manifest and runs the program.
 //!
 //! Both versions fit the same samples with `FastEsprit`, `Esprit` and the
 //! variants of `Espira`, by `fit` and by `fit_unchecked`. `FastI` and `FastII`
 //! are left out when one of the versions does not have them, and the output
-//! says so. Compared are the exponents and weights of the sum or the error,
-//! and what `last_fit` reports after the call. Numbers are equal when their
-//! bits are: `-0.0` is not `0.0`, and a NaN equals a NaN with the same bits.
+//! says so. Both truncate the same sums with `BalancedTruncation`, by
+//! `truncate` and by `truncate_unchecked`. Compared are the exponents and
+//! weights of the sum or the error, and what `last_fit` or `last_truncation`
+//! reports after the call. Numbers are equal when their bits are: `-0.0` is
+//! not `0.0`, and a NaN equals a NaN with the same bits.
 //!
-//! The inputs are all combinations of the lists below: the scalars
-//! ([`main`]), the shapes ([`SHAPES`]), the signals ([`Signal`]), their
+//! The inputs of the fits are all combinations of the lists below: the scalars
+//! (`push_in_all_scalars!`), the shapes ([`SHAPES`]), the signals ([`Signal`]), their
 //! magnitudes ([`Element::MAGNITUDES`]), the grids and accuracies
 //! ([`parameters`]) and, for `FastEsprit`, the starting vectors ([`Start`]).
+//! Those of the truncations are all combinations of the scalars, the kinds of
+//! sums ([`SumKind`]), their numbers of terms ([`SumKind::COUNTS`]), the sizes of
+//! the weights ([`Element::MAGNITUDES`]) and of the exponents
+//! ([`SumKind::RATES`]) and the accuracies ([`SumKind::ACCURACIES`]).
 //! They are the same in every run.
 //!
-//! A solver is used for all calls of one shape, as its storage is meant to be
-//! reused. A difference can therefore depend on the calls before it.
+//! A solver is used for all calls of one shape, and a truncation for all sums
+//! of one kind, as their storage is meant to be reused. A difference can
+//! therefore depend on the calls before it.
 
 use std::fmt;
 use std::num::NonZero;
@@ -77,21 +84,33 @@ const SHAPES: [Shape; 17] = [
 trait Element: Copy + 'static {
     const NAME: &'static str;
     const IS_REAL: bool;
-    /// The size of the samples: subnormal, small, two for which the accuracy
-    /// of `Esprit`, which is absolute, separates the singular values, and
-    /// close to the largest number of the scalar.
+    /// The size of the samples, and of the weights of a sum to truncate:
+    /// subnormal, small, two for which the accuracy of `Esprit`, which is
+    /// absolute, separates the singular values, and close to the largest number
+    /// of the scalar.
     const MAGNITUDES: [f64; 5];
     /// `z` rounded to the scalar; a real scalar drops the imaginary part.
     fn of(z: C64) -> Self;
+    /// The real and the imaginary part.
+    fn numbers(self) -> [Number; 2];
     /// The solver of the baseline, or the outcome of the failure to make it.
     fn baseline(method: Method, shape: Shape) -> Result<Box<dyn Solver<Self>>, Outcome>;
     /// The same for the candidate.
     fn candidate(method: Method, shape: Shape) -> Result<Box<dyn Solver<Self>>, Outcome>;
+    /// The truncation of the baseline.
+    fn baseline_truncation() -> Box<dyn Truncation<Self>>;
+    /// The same for the candidate.
+    fn candidate_truncation() -> Box<dyn Truncation<Self>>;
 }
 
 /// A solver of one of the two versions.
 trait Solver<T> {
     fn call(&mut self, samples: &[T], parameters: Parameters, checked: bool) -> Outcome;
+}
+
+/// `BalancedTruncation` of one of the two versions.
+trait Truncation<T> {
+    fn call(&mut self, exponents: &[T], weights: &[T], eps: f64, checked: bool) -> Outcome;
 }
 
 /// `f32` and `f64`.
@@ -137,7 +156,7 @@ macro_rules! impl_real_scalar {
 impl_real_scalar!(f32, f64);
 
 macro_rules! impl_element {
-    ($scalar:ty, $is_real:literal, $magnitudes:expr, $z:ident => $rounded:expr) => {
+    ($scalar:ty, $is_real:literal, $magnitudes:expr, $z:ident => $rounded:expr, $x:ident => $parts:expr) => {
         impl Element for $scalar {
             const NAME: &'static str = stringify!($scalar);
             const IS_REAL: bool = $is_real;
@@ -145,21 +164,31 @@ macro_rules! impl_element {
             fn of($z: C64) -> Self {
                 $rounded
             }
+            fn numbers(self) -> [Number; 2] {
+                let $x = self;
+                $parts.map(RealScalar::number)
+            }
             fn baseline(method: Method, shape: Shape) -> Result<Box<dyn Solver<Self>>, Outcome> {
                 versions::baseline::solver(method, shape)
             }
             fn candidate(method: Method, shape: Shape) -> Result<Box<dyn Solver<Self>>, Outcome> {
                 versions::candidate::solver(method, shape)
             }
+            fn baseline_truncation() -> Box<dyn Truncation<Self>> {
+                Box::new(baseline::BalancedTruncation::<$scalar>::new())
+            }
+            fn candidate_truncation() -> Box<dyn Truncation<Self>> {
+                Box::new(candidate::BalancedTruncation::<$scalar>::new())
+            }
         }
     };
 }
 const SINGLE: [f64; 5] = [1.0e-42, 1.0e-20, 1.0e-5, 1.0, 3.0e38];
 const DOUBLE: [f64; 5] = [1.0e-320, 1.0e-170, 1.0e-5, 1.0, 1.0e308];
-impl_element!(f32, true, SINGLE, z => z.re as f32);
-impl_element!(Complex<f32>, false, SINGLE, z => Complex::new(z.re as f32, z.im as f32));
-impl_element!(f64, true, DOUBLE, z => z.re);
-impl_element!(Complex<f64>, false, DOUBLE, z => z);
+impl_element!(f32, true, SINGLE, z => z.re as f32, x => [x, 0.0]);
+impl_element!(Complex<f32>, false, SINGLE, z => Complex::new(z.re as f32, z.im as f32), z => [z.re, z.im]);
+impl_element!(f64, true, DOUBLE, z => z.re, x => [x, 0.0]);
+impl_element!(Complex<f64>, false, DOUBLE, z => z, z => [z.re, z.im]);
 
 /// Numbers in `[-1, 1)` from a linear congruential generator.
 struct Random(u64);
@@ -387,17 +416,94 @@ fn parameters() -> Vec<Parameters> {
     all
 }
 
+/// The kind of a sum to truncate.
+#[derive(Clone, Copy, Debug)]
+enum SumKind {
+    /// Exponents over three decades, for a complex scalar with imaginary parts
+    /// of their size.
+    Spread,
+    /// Exponents close to each other, most of which a truncation discards.
+    Close,
+    /// Real exponents and weights, also for a complex scalar.
+    Real,
+    /// One exponent for all terms: the Gramian has rank one.
+    EqualExponents,
+    /// Random exponents and weights.
+    Random,
+    ZeroWeights,
+    /// `Spread` with a weight that is negative, an error for a real scalar.
+    NegativeWeight,
+    /// `Spread` with an exponent in the left half-plane, which is an error.
+    LeftHalfPlane,
+}
+
+impl SumKind {
+    const ALL: [Self; 8] = [
+        Self::Spread,
+        Self::Close,
+        Self::Real,
+        Self::EqualExponents,
+        Self::Random,
+        Self::ZeroWeights,
+        Self::NegativeWeight,
+        Self::LeftHalfPlane,
+    ];
+
+    const COUNTS: [usize; 8] = [0, 1, 2, 3, 7, 20, 33, 60];
+
+    /// The size of the exponents. The Gramian has the weights over it.
+    const RATES: [f64; 3] = [1.0e-10, 1.0, 1.0e10];
+
+    /// The first ones discard no term or few. The last two are errors.
+    const ACCURACIES: [f64; 8] = [1.0e-30, 1.0e-14, 1.0e-6, 1.0e-2, 1.0, 1.0e30, 0.0, f64::NAN];
+
+    /// The exponents and weights of `n` terms. No part of an exponent is much
+    /// larger than `rate`, and none of a weight larger than `magnitude`.
+    fn sum<T: Element>(self, n: usize, rate: f64, magnitude: f64) -> (Vec<T>, Vec<T>) {
+        let mut random = Random(n as u64);
+        (0..n)
+            .map(|j| {
+                let (exponent, weight) = self.term(j, n, &mut random);
+                (T::of(exponent * rate), T::of(weight * magnitude))
+            })
+            .unzip()
+    }
+
+    fn term(self, j: usize, n: usize, random: &mut Random) -> (C64, C64) {
+        let x = j as f64 / n as f64;
+        let real = |re| C64::new(re, 0.0);
+        let decade = 10.0f64.powf(-3.0 * x);
+        let exponent = C64::new(decade, decade * (7.0 * x).sin());
+        let weight = C64::new(1.0 - 0.5 * x, 0.3 * (5.0 * x).cos());
+        match self {
+            Self::Spread => (exponent, weight),
+            Self::Close => (C64::new(0.1 * (6.0 * x).exp(), 1.2 * x), real(1.0)),
+            Self::Real => (real(decade), real(weight.re)),
+            Self::EqualExponents => (C64::new(0.3, 0.7), weight),
+            Self::Random => {
+                let positive = |z: C64| C64::new(z.re.abs(), z.im);
+                let exponent = positive(random.complex());
+                (exponent, positive(random.complex()))
+            }
+            Self::ZeroWeights => (exponent, real(0.0)),
+            Self::NegativeWeight if j == n / 2 => (exponent, -weight),
+            Self::LeftHalfPlane if j == n / 2 => (-exponent, weight),
+            Self::NegativeWeight | Self::LeftHalfPlane => (exponent, weight),
+        }
+    }
+}
+
 /// What a call left behind.
 #[derive(Clone, Debug, PartialEq)]
 struct Outcome {
     /// The real and imaginary parts of the exponent and of the weight of
     /// every term, or the error as `Debug` writes it.
     sum: Result<Vec<[Number; 4]>, String>,
-    /// `last_fit` as `Debug` writes it, which includes fields that are added
-    /// later.
-    last_fit: String,
-    /// The floating-point numbers of `last_fit`, for the bits of a NaN.
-    last_fit_numbers: Vec<Number>,
+    /// `last_fit` or `last_truncation` as `Debug` writes it, which includes
+    /// fields that are added later.
+    diagnostics: String,
+    /// The floating-point numbers of the diagnostics, for the bits of a NaN.
+    diagnostics_numbers: Vec<Number>,
 }
 
 /// Implements [`Solver`] for a solver of the crate `$version`, for the four
@@ -437,9 +543,49 @@ macro_rules! impl_solver {
                         }
                         Err(error) => Err(format!("{error:?}")),
                     },
-                    last_fit: format!("{last_fit:?}"),
-                    last_fit_numbers: last_fit
+                    diagnostics: format!("{last_fit:?}"),
+                    diagnostics_numbers: last_fit
                         .map_or(Vec::new(), |$info| $numbers.map(RealScalar::number).into()),
+                }
+            }
+        }
+    )*};
+}
+
+/// Implements [`Truncation`] for `BalancedTruncation` of the crate `$version`,
+/// for the scalars.
+macro_rules! impl_truncation {
+    ($version:ident; $($scalar:ty),*) => {$(
+        impl Truncation<$scalar> for $version::BalancedTruncation<$scalar> {
+            fn call(
+                &mut self,
+                exponents: &[$scalar],
+                weights: &[$scalar],
+                eps: f64,
+                checked: bool,
+            ) -> Outcome {
+                let sum = $version::ExponentialSumRef::new(exponents, weights)
+                    .expect("the terms are finite");
+                let eps = RealScalar::round(eps);
+                let truncated = if checked {
+                    self.truncate(sum, eps)
+                } else {
+                    self.truncate_unchecked(sum, eps)
+                };
+                Outcome {
+                    sum: match truncated {
+                        Ok(sum) => Ok(sum
+                            .as_ref()
+                            .terms()
+                            .map(|(exponent, weight)| {
+                                let ([a, b], [c, d]) = (exponent.numbers(), weight.numbers());
+                                [a, b, c, d]
+                            })
+                            .collect()),
+                        Err(error) => Err(format!("{error:?}")),
+                    },
+                    diagnostics: format!("{:?}", self.last_truncation()),
+                    diagnostics_numbers: Vec::new(),
                 }
             }
         }
@@ -451,7 +597,7 @@ macro_rules! impl_solver {
 macro_rules! version {
     ($version:ident) => {
         pub mod $version {
-            use super::super::{Absent, Complex, Element, Method, Outcome, Parameters, RealScalar, Shape, Solver};
+            use super::super::{Absent, Complex, Element, Method, Outcome, Parameters, RealScalar, Shape, Solver, Truncation};
             use $version::{Error, Espira, EspiraVariant, Esprit, FastEsprit, Scalar};
 
             // What the names mean in `variant` unless the version has variants
@@ -525,14 +671,15 @@ macro_rules! version {
                 };
                 make().map_err(|error| Outcome {
                     sum: Err(format!("{error:?}")),
-                    last_fit: "no solver".into(),
-                    last_fit_numbers: Vec::new(),
+                    diagnostics: "no solver".into(),
+                    diagnostics_numbers: Vec::new(),
                 })
             }
 
             impl_solver!($version::FastEsprit, info => [info.residual]);
             impl_solver!($version::Esprit, info => [info.residual]);
             impl_solver!($version::Espira, info => [info.approximant_error, info.residual]);
+            impl_truncation!($version; f32, Complex<f32>, f64, Complex<f64>);
         }
     };
 }
@@ -606,8 +753,8 @@ fn describe(baseline: &Outcome, candidate: &Outcome) -> String {
             ("result".into(), show(a), show(b))
         }
         _ => {
-            let show = |x: &Outcome| format!("{} {:?}", x.last_fit, x.last_fit_numbers);
-            ("last_fit".into(), show(baseline), show(candidate))
+            let show = |x: &Outcome| format!("{} {:?}", x.diagnostics, x.diagnostics_numbers);
+            ("diagnostics".into(), show(baseline), show(candidate))
         }
     };
     format!("    {what}\n      baseline:  {baseline}\n      candidate: {candidate}")
@@ -636,8 +783,8 @@ fn compare<T: Element>(method: Method, shape: Shape) -> Tally {
                 let outcome = |failed: Option<Outcome>| {
                     failed.unwrap_or(Outcome {
                         sum: Ok(Vec::new()),
-                        last_fit: "a solver".into(),
-                        last_fit_numbers: Vec::new(),
+                        diagnostics: "a solver".into(),
+                        diagnostics_numbers: Vec::new(),
                     })
                 };
                 tally.add(&outcome(baseline.err()), &outcome(candidate.err()), solver);
@@ -670,6 +817,53 @@ fn compare<T: Element>(method: Method, shape: Shape) -> Tally {
     tally
 }
 
+/// All truncations of the sums of one kind.
+fn compare_truncations<T: Element>(kind: SumKind) -> Tally {
+    let mut tally = Tally::default();
+    let (mut baseline, mut candidate) = (T::baseline_truncation(), T::candidate_truncation());
+    for n in SumKind::COUNTS {
+        for rate in SumKind::RATES {
+            for magnitude in T::MAGNITUDES {
+                let (exponents, weights) = kind.sum::<T>(n, rate, magnitude);
+                for eps in SumKind::ACCURACIES {
+                    for checked in [true, false] {
+                        let input = || {
+                            format!(
+                                "BalancedTruncation in {}\n    {} of {n} terms, {kind:?}, \
+                                 rate = {rate:e}, magnitude = {magnitude:e}, eps = {eps:e}",
+                                T::NAME,
+                                if checked {
+                                    "truncate"
+                                } else {
+                                    "truncate_unchecked"
+                                },
+                            )
+                        };
+                        let _guard = NameOnPanic(input);
+                        tally.add(
+                            &baseline.call(&exponents, &weights, eps, checked),
+                            &candidate.call(&exponents, &weights, eps, checked),
+                            input,
+                        );
+                    }
+                }
+            }
+        }
+    }
+    tally
+}
+
+/// Adds the job `$compare` with the `$argument` to `$jobs` for each of the
+/// four scalars.
+macro_rules! push_in_all_scalars {
+    ($jobs:ident, $compare:ident($($argument:ident),*)) => {
+        $jobs.push(Box::new(move || $compare::<f32>($($argument),*)));
+        $jobs.push(Box::new(move || $compare::<Complex<f32>>($($argument),*)));
+        $jobs.push(Box::new(move || $compare::<f64>($($argument),*)));
+        $jobs.push(Box::new(move || $compare::<Complex<f64>>($($argument),*)));
+    };
+}
+
 fn main() -> ExitCode {
     let mut jobs: Vec<Box<dyn Fn() -> Tally + Sync>> = Vec::new();
     for method in Method::ALL {
@@ -688,11 +882,12 @@ fn main() -> ExitCode {
             continue;
         }
         for shape in SHAPES {
-            jobs.push(Box::new(move || compare::<f32>(method, shape)));
-            jobs.push(Box::new(move || compare::<Complex<f32>>(method, shape)));
-            jobs.push(Box::new(move || compare::<f64>(method, shape)));
-            jobs.push(Box::new(move || compare::<Complex<f64>>(method, shape)));
+            push_in_all_scalars!(jobs, compare(method, shape));
         }
+    }
+    let fits = jobs.len();
+    for kind in SumKind::ALL {
+        push_in_all_scalars!(jobs, compare_truncations(kind));
     }
 
     // The tallies are put together in the order of the jobs, so that the
@@ -710,23 +905,33 @@ fn main() -> ExitCode {
             });
         }
     });
-    let mut total = Tally::default();
-    for tally in tallies {
+    let mut totals = [
+        ("fits", Tally::default()),
+        ("truncations", Tally::default()),
+    ];
+    for (index, tally) in tallies.into_iter().enumerate() {
+        let (_, total) = &mut totals[usize::from(index >= fits)];
         total.append(tally.into_inner().unwrap());
     }
 
-    let calls = total.sums + total.empty_sums + total.errors;
-    println!("{calls:>9} calls, by the outcome of the baseline:");
-    println!("{:>9} sums", total.sums);
-    println!("{:>9} empty sums", total.empty_sums);
-    println!("{:>9} errors", total.errors);
-    println!("{:>9} differences", total.differences);
-    if total.differences == 0 {
+    for (what, total) in &totals {
+        let calls = total.sums + total.empty_sums + total.errors;
+        println!("{calls:>9} {what}, by the outcome of the baseline:");
+        println!("{:>9} sums", total.sums);
+        println!("{:>9} empty sums", total.empty_sums);
+        println!("{:>9} errors", total.errors);
+        println!("{:>9} differences", total.differences);
+    }
+    if totals.iter().all(|(_, total)| total.differences == 0) {
         return ExitCode::SUCCESS;
     }
-    println!("\nThe first differences:");
-    for difference in &total.shown {
-        println!("\n  {difference}");
+    for (what, total) in &totals {
+        if total.differences > 0 {
+            println!("\nThe first differences of the {what}:");
+        }
+        for difference in &total.shown {
+            println!("\n  {difference}");
+        }
     }
     ExitCode::FAILURE
 }

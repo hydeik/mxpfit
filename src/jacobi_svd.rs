@@ -457,30 +457,11 @@ mod tests {
     use faer::Mat;
     use num_complex::Complex;
     use num_traits::ToPrimitive;
-    use serde_json::Value;
 
     use super::*;
     use crate::fixtures;
     use crate::scalar::Field;
     use crate::test_support::{Random, TestScalar};
-
-    /// Machine epsilon of the real type of `T`.
-    fn epsilon<T: Scalar>() -> f64 {
-        <Real<T> as Float>::epsilon().to_f64().unwrap()
-    }
-
-    fn to_c64<T: Scalar>(z: T) -> Complex<f64> {
-        Complex::new(z.real().to_f64().unwrap(), z.imag().to_f64().unwrap())
-    }
-
-    /// A matrix of a fixture.
-    fn parse_matrix<T: TestScalar>(value: &Value) -> Mat<T> {
-        let rows = value["rows"].as_u64().unwrap() as usize;
-        let cols = value["cols"].as_u64().unwrap() as usize;
-        let data = value["data"].as_array().unwrap();
-        assert_eq!(data.len(), rows * cols);
-        Mat::from_fn(rows, cols, |i, j| T::from_fixture(&data[i + j * rows]))
-    }
 
     /// The matrix with the given rows, of real entries.
     fn matrix<T: Scalar, const N: usize>(rows: &[[f64; N]]) -> Mat<T> {
@@ -524,13 +505,18 @@ mod tests {
 
     /// Asserts that `got` agrees with `expected` to `factor · ε`
     /// componentwise; an expected zero must be reproduced exactly.
-    fn assert_values_agree<T: Scalar>(got: &[Real<T>], expected: &[f64], factor: f64, what: &str) {
+    fn assert_values_agree<T: TestScalar>(
+        got: &[Real<T>],
+        expected: &[f64],
+        factor: f64,
+        what: &str,
+    ) {
         assert_eq!(got.len(), expected.len(), "{what}: length");
         for (j, (got, expected)) in got.iter().zip(expected).enumerate() {
             let got = got.to_f64().unwrap();
             let error = (got - expected).abs();
             assert!(
-                error <= factor * epsilon::<T>() * expected.abs(),
+                error <= factor * T::EPSILON * expected.abs(),
                 "{what}[{j}]: got {got:e}, expected {expected:e}"
             );
         }
@@ -539,16 +525,21 @@ mod tests {
     /// Asserts that every column of `got` agrees with the column of
     /// `expected` to `factor · ε` relative to the norm of the column, after
     /// aligning the phase of the column (ADR 0001).
-    fn assert_columns_agree<T: Scalar>(got: &Mat<T>, expected: &Mat<T>, factor: f64, what: &str) {
+    fn assert_columns_agree<T: TestScalar>(
+        got: &Mat<T>,
+        expected: &Mat<T>,
+        factor: f64,
+        what: &str,
+    ) {
         assert_eq!(
             (got.nrows(), got.ncols()),
             (expected.nrows(), expected.ncols()),
             "{what}: shape"
         );
         for j in 0..expected.ncols() {
-            let got: Vec<_> = (0..got.nrows()).map(|i| to_c64(got[(i, j)])).collect();
+            let got: Vec<_> = (0..got.nrows()).map(|i| got[(i, j)].to_c64()).collect();
             let expected: Vec<_> = (0..expected.nrows())
-                .map(|i| to_c64(expected[(i, j)]))
+                .map(|i| expected[(i, j)].to_c64())
                 .collect();
             let overlap: Complex<f64> = expected.iter().zip(&got).map(|(e, g)| e.conj() * g).sum();
             assert!(overlap.norm() > 0.0, "{what}: column {j} has no overlap");
@@ -561,7 +552,7 @@ mod tests {
                 .sqrt();
             let norm = expected.iter().map(|e| e.norm_sqr()).sum::<f64>().sqrt();
             assert!(
-                error <= factor * epsilon::<T>() * norm,
+                error <= factor * T::EPSILON * norm,
                 "{what}: column {j} differs by {:.3e} relative to its norm",
                 error / norm
             );
@@ -573,17 +564,13 @@ mod tests {
         let Some(fixture) = fixtures::load(&name) else {
             return;
         };
-        let a: Mat<T> = parse_matrix(&fixture.input["A"]);
+        let a: Mat<T> = fixtures::matrix(&fixture.input["A"]);
         let tolerance = <Real<T> as num_traits::NumCast>::from(
             fixtures::real(&fixture.input["tolerance"]).unwrap(),
         )
         .unwrap();
-        let expected_values: Vec<f64> = fixture.output["singular_values"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|value| fixtures::real(value).unwrap())
-            .collect();
+        // Not rounded to the real type of `T`.
+        let expected_values = fixtures::reals::<f64>(&fixture.output["singular_values"]);
 
         let got = svd(&a, tolerance);
 
@@ -593,8 +580,8 @@ mod tests {
             100.0,
             "singular_values",
         );
-        assert_columns_agree(&got.u, &parse_matrix(&fixture.output["U"]), 100.0, "U");
-        assert_columns_agree(&got.v, &parse_matrix(&fixture.output["V"]), 100.0, "V");
+        assert_columns_agree(&got.u, &fixtures::matrix(&fixture.output["U"]), 100.0, "U");
+        assert_columns_agree(&got.v, &fixtures::matrix(&fixture.output["V"]), 100.0, "V");
     }
 
     fn sweeps_stop_below_the_limit_once_the_columns_are_orthogonal<T: TestScalar>() {
@@ -602,7 +589,7 @@ mod tests {
         let Some(fixture) = fixtures::load(&name) else {
             return;
         };
-        let a: Mat<T> = parse_matrix(&fixture.input["A"]);
+        let a: Mat<T> = fixtures::matrix(&fixture.input["A"]);
         let n = a.ncols();
 
         let got = svd(&a, default_tolerance::<T>(n));
@@ -615,7 +602,7 @@ mod tests {
         );
     }
 
-    fn a_diagonal_matrix_takes_one_sweep_and_is_sorted<T: Scalar>() {
+    fn a_diagonal_matrix_takes_one_sweep_and_is_sorted<T: TestScalar>() {
         let a: Mat<T> = matrix(&[[2.0, 0.0], [0.0, 3.0], [0.0, 0.0]]);
 
         let got = svd(&a, default_tolerance::<T>(2));
@@ -632,7 +619,7 @@ mod tests {
         assert_eq!(got.v, matrix(&[[0.0, 1.0], [1.0, 0.0]]));
     }
 
-    fn the_sweep_limit_is_reported_and_the_result_is_kept<T: Scalar>() {
+    fn the_sweep_limit_is_reported_and_the_result_is_kept<T: TestScalar>() {
         // Two columns allow a single sweep, whose one rotation makes them
         // orthogonal; the sweep that would observe it is not made.
         let a: Mat<T> = matrix(&[[1.0, 1.0], [0.0, 1.0]]);
@@ -661,7 +648,7 @@ mod tests {
         assert_columns_agree(&reconstructed, &a, 4.0, "U S V^H");
     }
 
-    fn a_single_column_needs_no_sweep<T: Scalar>() {
+    fn a_single_column_needs_no_sweep<T: TestScalar>() {
         let a: Mat<T> = matrix(&[[3.0], [4.0]]);
 
         let got = svd(&a, default_tolerance::<T>(1));
@@ -683,7 +670,7 @@ mod tests {
         let Some(fixture) = fixtures::load(&name) else {
             return;
         };
-        let a: Mat<T> = parse_matrix(&fixture.input["A"]);
+        let a: Mat<T> = fixtures::matrix(&fixture.input["A"]);
         let tolerance = default_tolerance::<T>(a.ncols());
         let with_v = svd(&a, tolerance);
 

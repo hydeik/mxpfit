@@ -209,20 +209,10 @@ fn factorize<T: Scalar>(a: &mut [T], x: &[T], mat_pl: &mut Mat<T>, vec_d: &mut [
 #[cfg(test)]
 mod tests {
     use num_complex::Complex;
-    use serde_json::Value;
 
     use super::*;
     use crate::fixtures;
     use crate::test_support::TestScalar;
-
-    fn vector<T: TestScalar>(value: &Value) -> Vec<T> {
-        value
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(T::from_fixture)
-            .collect()
-    }
 
     /// Euclidean norm of the entries, taken in double precision.
     fn norm(entries: impl Iterator<Item = Complex<f64>>) -> f64 {
@@ -245,8 +235,8 @@ mod tests {
         let Some(fixture) = fixtures::load(&name) else {
             return;
         };
-        let a: Vec<T> = vector(&fixture.input["a"]);
-        let x: Vec<T> = vector(&fixture.input["x"]);
+        let a: Vec<T> = fixtures::vector(&fixture.input["a"]);
+        let x: Vec<T> = fixtures::vector(&fixture.input["x"]);
         let threshold = T::real_from_f64(fixtures::real(&fixture.input["threshold"]).unwrap());
 
         let rrd = self_adjoint_quasi_cauchy_rrd(&a, &x, threshold);
@@ -256,13 +246,12 @@ mod tests {
         let rank = fixture.output["rank"].as_u64().unwrap() as usize;
         assert_eq!(rrd.rank(), rank, "{name}: rank");
 
-        let expected_d = fixture.output["D"].as_array().unwrap();
+        // Rounded to the scalar type: the fixture holds decimals.
+        let expected_d = fixtures::reals::<T>(&fixture.output["D"]);
         assert_eq!(expected_d.len(), rank);
-        for (j, (&got, expected)) in rrd.d.iter().zip(expected_d).enumerate() {
+        for (j, (&got, expected)) in rrd.d.iter().zip(&expected_d).enumerate() {
             let got = num_traits::ToPrimitive::to_f64(&got).unwrap();
-            // Rounded to the scalar type first: the fixture holds a decimal.
-            let expected = T::real_from_f64(fixtures::real(expected).unwrap());
-            let expected = num_traits::ToPrimitive::to_f64(&expected).unwrap();
+            let expected = num_traits::ToPrimitive::to_f64(expected).unwrap();
             assert!(
                 (got - expected).abs() <= tolerance * expected.abs(),
                 "{name}: D[{j}] = {got:e}, the oracle gives {expected:e}"
@@ -272,7 +261,7 @@ mod tests {
         let expected_x = &fixture.output["X"];
         assert_eq!(expected_x["rows"], n);
         assert_eq!(expected_x["cols"], rank);
-        let expected_x: Vec<T> = vector(&expected_x["data"]);
+        let expected_x: Vec<T> = fixtures::vector(&expected_x["data"]);
         assert_eq!((rrd.x.nrows(), rrd.x.ncols()), (n, rank));
         for j in 0..rank {
             let expected = &expected_x[j * n..(j + 1) * n];

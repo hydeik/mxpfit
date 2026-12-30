@@ -27,7 +27,8 @@ use num_traits::{Float, One, Zero};
 
 use crate::error::{Error, Stage};
 use crate::exponential_sum::ExponentialSum;
-use crate::prony::{Grid, is_below_normal};
+use crate::fit_input::Grid;
+use crate::prony::is_below_normal;
 use crate::scalar::{ComplexOf, Field, Real, Scalar, real_of, to_complex};
 use crate::signal_subspace::restart_accuracy;
 use crate::storage::Storage;
@@ -372,6 +373,10 @@ fn power_of_two_of_the_largest<T: Scalar>(samples: &[T]) -> Option<i32> {
 /// root is infinite. Whether such a root comes out as zero or as a
 /// rounding error is chance, and the term of the replacement leaves a
 /// rounding error of its weight in the second sample.
+///
+/// The rule holds for the roots of every solver. A zero root because the
+/// spectral matrix does not exist does not get here: that is an error of
+/// [`PronyRoots::compute`](crate::prony::PronyRoots::compute).
 ///
 /// The replacement is not `MIN_POSITIVE`: the weights are multiplied by
 /// $e^{x_0 a}$ with $a = -\ln |z| / \delta$, and would leave the range of

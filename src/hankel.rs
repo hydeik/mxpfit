@@ -281,21 +281,11 @@ impl<T: Scalar> BiLinOp<T> for HankelOperator<T> {
 #[cfg(test)]
 mod tests {
     use faer::Mat;
-    use serde_json::Value;
 
     use super::*;
     use crate::error::Error;
     use crate::fixtures;
     use crate::test_support::{Random, TestScalar, assert_storage_is_close, in_all_scalars};
-
-    fn vector<T: TestScalar>(value: &Value) -> Vec<T> {
-        value
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(T::from_fixture)
-            .collect()
-    }
 
     /// The four products of a `BiLinOp`.
     #[derive(Clone, Copy, Debug)]
@@ -365,9 +355,9 @@ mod tests {
         };
         let rows = fixture.input["rows"].as_u64().unwrap() as usize;
         let cols = fixture.input["cols"].as_u64().unwrap() as usize;
-        let coeffs: Vec<T> = vector(&fixture.input["coeffs"]);
-        let x: Vec<T> = vector(&fixture.input["x"]);
-        let y: Vec<T> = vector(&fixture.input["y"]);
+        let coeffs: Vec<T> = fixtures::vector(&fixture.input["coeffs"]);
+        let x: Vec<T> = fixtures::vector(&fixture.input["x"]);
+        let y: Vec<T> = fixtures::vector(&fixture.input["y"]);
         let x = Mat::from_fn(cols, 1, |i, _| x[i]);
         let y = Mat::from_fn(rows, 1, |i, _| y[i]);
 
@@ -380,7 +370,7 @@ mod tests {
             (Product::Adjoint, &y, "apply_adjoint"),
         ] {
             let got = column(&multiply(&operator, product, rhs), 0);
-            let expected: Vec<Complex<f64>> = vector::<T>(&fixture.output[key])
+            let expected: Vec<Complex<f64>> = fixtures::vector::<T>(&fixture.output[key])
                 .into_iter()
                 .map(T::to_c64)
                 .collect();
