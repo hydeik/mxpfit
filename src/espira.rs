@@ -759,7 +759,7 @@ mod tests {
 
             assert!(counted(EspiraVariant::I) >= selection);
             assert!(counted(EspiraVariant::II) >= selection + pencil);
-            if 3 * points > n_samples {
+            if points > SupportPoints::<T>::most_points_of_a_factorization(n_samples) {
                 assert!(counted(EspiraVariant::FastI) >= selection);
                 assert!(counted(EspiraVariant::FastII) >= selection + pencil);
             }

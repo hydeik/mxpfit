@@ -88,7 +88,7 @@ For the reduced pencil:
 ## Consequences
 
 - The support points can differ from those of `I` and `II` because of rounding errors.
-- The roots of `FastII` can differ from those of `II` by rounding errors for the same support points too. Where `eps` is close to the rounding errors the fit can change visibly: `FastII` reaches a residual of `1e-12` for three functions of the documentation of the solver for which `II` does not. It comes from the reduction: with 40 moves of the samples by one unit in the last place, on arm64, `FastII` reached it 40, 40 and 35 times, and with the full pencil 2, 0 and 0 times. Why was not examined.
+- The roots of `FastII` can differ from those of `II` by rounding errors for the same support points too. Where `eps` is close to the rounding errors the fit can change visibly: `FastII` reaches a residual of `1e-12` for three functions of the documentation of the solver for which `II` does not. It comes from the reduction: with 40 moves of the samples by one unit in the last place, on arm64 (branch `measure/166-acceptance`), `FastII` reached it 40, 40 and 35 times, and with the full pencil 2, 0 and 0 times. Why was not examined.
 - For `f32` samples a fit can in rare cases have a much larger residual: for sinc with ESPIRA-I and `eps = 1e-4`, 1000 trials on arm64, the residual / `eps` goes from 0.35 to 0.48 in the median and from 2.6 to 52 at the largest. The documentation advises to convert the samples to `f64` where the accuracy counts.
-- `Q` and the columns `1 / (x_l - x_k)` take storage of `N` times the number of support points each.
+- `Q` and the columns `1 / (x_l - x_k)` take storage of `N` times the number of support points each. `FastII` holds a second `Q` of `N` times `m + 1`, for the reduced pencil.
 - The numbers above are those of the prototypes, except where the finished implementation is named. The documentation of the solver takes its numbers from the finished implementation.

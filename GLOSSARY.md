@@ -88,6 +88,14 @@ _Avoid_: Residual
 A variant of ESPIRA that solves the same problems as the plain variant by faster computations: that for the weights of the approximant, and for ESPIRA-II that for the Prony roots. Its support points can differ from those of the plain variant because of rounding errors.
 _Avoid_: FastEspira, approximate variant
 
+**Pencil**:
+The two Loewner matrices `[L(0), L(1)]` of the DFT values for the support points, side by side, from which ESPIRA-II computes the Prony roots. It is called the full pencil where it is told apart from the reduced one.
+_Avoid_: Joint matrix, matrix pair
+
+**Reduced pencil**:
+The matrix of one row more than support points that has the singular values and the right singular vectors of the pencil, and takes its place in the fast variant of ESPIRA-II.
+_Avoid_: Compressed pencil, small pencil
+
 **Miss**:
 A fit whose residual against the samples exceeds the threshold of the solver although the fit is returned as an `Ok`.
 _Avoid_: Failure, wrong fit, inaccurate fit
