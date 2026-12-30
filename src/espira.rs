@@ -11,7 +11,7 @@ use crate::approximant_weights::SelectionMethod;
 use crate::error::Error;
 use crate::espira_roots::{EspiraRoots, PencilMethod, RootMethod};
 use crate::exponential_sum::ExponentialSum;
-use crate::prony::{Grid, check_finite, check_parameters};
+use crate::fit_input::{Grid, check_finite, check_parameters};
 use crate::root_fit::{RootFit, RootPolicy};
 use crate::scalar::{Real, Scalar};
 use crate::storage::Storage;

@@ -535,6 +535,7 @@ mod esprit;
 mod exponential_sum;
 mod fast_esprit;
 mod fft;
+mod fit_input;
 #[cfg(test)]
 mod fixtures;
 mod hankel;
@@ -566,6 +567,6 @@ pub use espira::{Espira, EspiraFitInfo, EspiraVariant};
 pub use esprit::{Esprit, EspritFitInfo};
 pub use exponential_sum::{ExponentialSum, ExponentialSumRef};
 pub use fast_esprit::{FastEsprit, FastEspritFitInfo, WeightsSolve, fast_esprit};
+pub use fit_input::Grid;
 pub use num_complex::Complex;
-pub use prony::Grid;
 pub use scalar::{Real, Scalar};
