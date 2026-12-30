@@ -11,8 +11,8 @@ use crate::error::Error;
 /// within the bound of [`check`](Self::check), so is each of them, and the
 /// product of the dimensions of a matrix does not overflow. Buffers of a lower
 /// order than those counted (the diagonals, the coefficients of the Householder
-/// reflectors) are left out, and so is the temporary memory that faer allocates
-/// in a decomposition, which depends on its version. The peak of a computation
+/// reflectors) are left out, and so are the temporary buffers of faer, in its
+/// decompositions and products of matrices, which depend on its version. The peak of a computation
 /// can therefore exceed the sum.
 ///
 /// A module that holds buffers gives the sum of its own, as `storage`, and a

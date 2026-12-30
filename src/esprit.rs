@@ -352,7 +352,7 @@ impl<T: Scalar> Esprit<T> {
 mod tests {
     use super::*;
     use crate::allocations;
-    use crate::test_support::{Random, TestScalar, in_all_scalars, noise};
+    use crate::test_support::{Random, TestScalar, assert_storage_is_close, in_all_scalars, noise};
 
     /// The estimate against the bytes held after a fit of noise, which takes
     /// the maximum number of terms, for square, tall and wide Hankel matrices:
@@ -377,20 +377,10 @@ mod tests {
                 solver.fit(&samples, grid, T::real_from_f64(1e-4)).unwrap();
                 solver
             };
-            // The library of the matrix products keeps a buffer of the size of
-            // the cache for each thread, from the first large product on.
-            drop(run());
-            let held = allocations::held_bytes(run);
-
             let dimensions = Dimensions::new(n_samples, rows, max_terms).unwrap();
-            let counted = Esprit::<T>::storage(&dimensions).bytes().unwrap();
-            let ratio = counted as f64 / held as f64;
-            eprintln!("{}, {rows} x {cols}, {max_terms}: {ratio:.3}", T::TAG);
-            assert!(
-                (0.95..1.6).contains(&ratio),
-                "{}, {rows} x {cols}, {max_terms}: {ratio}",
-                T::TAG
-            );
+            let counted = Esprit::<T>::storage(&dimensions);
+            let label = format!("{}, {rows} x {cols}, {max_terms}", T::TAG);
+            assert_storage_is_close(&label, counted, 0.95..1.6, run);
         }
     }
 

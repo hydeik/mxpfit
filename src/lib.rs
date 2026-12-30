@@ -166,16 +166,15 @@
 //! The constructors of the solvers and the truncation add up the bytes of
 //! their large buffers before they allocate any, and return
 //! [`Error::StorageTooLarge`] when the sum exceeds `isize::MAX`, the largest
-//! size of an allocation in Rust. The sum is an estimate and not the
-//! exact need: it is that of the largest fit the solver can be asked for, or
-//! of a truncation that discards no term, it counts buffers that are not all
-//! held at the same time, and it leaves out small ones and the temporary
-//! buffers of the library. A computation that
-//! would need less than the bound can therefore be refused. The sum is the
-//! same on every machine with the same width of `usize`. This is a
-//! bound on the address space and not on the memory: a computation within
-//! the bound whose memory does not exist ends in an abort of the process, as
-//! any failed allocation in Rust does.
+//! size of an allocation in Rust. The sum is an estimate and not the exact
+//! need: it is that of the largest fit the solver can be asked for, or of a
+//! truncation that discards no term, it counts buffers that are not all held
+//! at the same time, and it leaves out small ones and the temporary buffers of
+//! the library. A computation that would need less than the bound can
+//! therefore be refused. The sum is the same on every machine with the same
+//! width of `usize`. This is a bound on the address space and not on the
+//! memory: a computation within the bound whose memory does not exist ends in
+//! an abort of the process, as any failed allocation in Rust does.
 //!
 //! # Differences from the C++ version
 //!

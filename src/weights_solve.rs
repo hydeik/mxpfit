@@ -941,9 +941,10 @@ mod tests {
     use faer::dyn_stack::MemBuffer;
 
     use super::*;
-    use crate::allocations;
     use crate::fixtures;
-    use crate::test_support::{C64, Random, TestScalar, in_all_scalars, noise};
+    use crate::test_support::{
+        C64, Random, TestScalar, assert_storage_is_close, in_all_scalars, noise,
+    };
 
     impl GramianLdlt {
         /// Factorizes the Gramian of the matrix with `rows` rows in `roots`.
@@ -2000,19 +2001,9 @@ mod tests {
                 solved.largest_residual();
                 workspace
             };
-            // The library of the matrix products keeps a buffer of the size of
-            // the cache for each thread, from the first large product on.
-            drop(run());
-            let held = allocations::held_bytes(run);
-
             let counted = WeightsWorkspace::<T>::storage(rows, n_terms);
-            let ratio = counted.bytes().unwrap() as f64 / held as f64;
-            eprintln!("{}, {rows}, {n_terms}: {ratio:.3}", T::TAG);
-            assert!(
-                (0.9..1.1).contains(&ratio),
-                "{}, {rows}, {n_terms}: {ratio}",
-                T::TAG
-            );
+            let label = format!("{}, {rows}, {n_terms}", T::TAG);
+            assert_storage_is_close(&label, counted, 0.9..1.1, run);
         }
     }
 

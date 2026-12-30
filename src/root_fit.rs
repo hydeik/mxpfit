@@ -546,7 +546,9 @@ fn relative_residual<T: Scalar>(largest_residual: Option<Real<T>>, samples: &[T]
 mod tests {
     use super::*;
     use crate::allocations;
-    use crate::test_support::{C64, Random, TestScalar, in_all_scalars, noise};
+    use crate::test_support::{
+        C64, Random, TestScalar, assert_storage_is_close, in_all_scalars, noise,
+    };
 
     macro_rules! in_real_scalars {
         ($test:ident) => {
@@ -1108,19 +1110,9 @@ mod tests {
                 assert!(matches!(fitted.weights_path, WeightsPath::Dense { .. }));
                 root_fit
             };
-            // The library of the matrix products keeps a buffer of the size of
-            // the cache for each thread, from the first large product on.
-            drop(run());
-            let held = allocations::held_bytes(run);
-
-            let counted = RootFit::<T>::storage(n_samples, terms).bytes().unwrap();
-            let ratio = counted as f64 / held as f64;
-            eprintln!("{}, {n_samples}, {terms}: {ratio:.3}", T::TAG);
-            assert!(
-                (0.9..1.1).contains(&ratio),
-                "{}, {n_samples}, {terms}: {ratio}",
-                T::TAG
-            );
+            let counted = RootFit::<T>::storage(n_samples, terms);
+            let label = format!("{}, {n_samples}, {terms}", T::TAG);
+            assert_storage_is_close(&label, counted, 0.9..1.1, run);
         }
     }
 

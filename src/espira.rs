@@ -704,7 +704,7 @@ impl<T: Scalar> Espira<T> {
 mod tests {
     use super::*;
     use crate::allocations;
-    use crate::test_support::{Random, TestScalar, in_all_scalars, noise};
+    use crate::test_support::{Random, TestScalar, assert_storage_is_close, in_all_scalars, noise};
 
     /// All variants. A new one does not compile until it has its place here;
     /// it then belongs into `ESPIRA_VARIANTS` in `tests/common/mod.rs` and into
@@ -756,22 +756,9 @@ mod tests {
                 solver.fit(&samples, grid, T::real_from_f64(1e-4)).unwrap();
                 solver
             };
-            // The library of the matrix products keeps a buffer of the size of
-            // the cache for each thread, from the first large product on.
-            drop(run());
-            let held = allocations::held_bytes(run);
-
             let counted = Espira::<T>::storage(n_samples, max_terms, variant);
-            let ratio = counted.bytes().unwrap() as f64 / held as f64;
-            eprintln!(
-                "{}, {variant:?}, {n_samples}, {max_terms}: {ratio:.3}",
-                T::TAG
-            );
-            assert!(
-                (1.0..4.0).contains(&ratio),
-                "{}, {variant:?}, {n_samples}, {max_terms}: {ratio}",
-                T::TAG
-            );
+            let label = format!("{}, {variant:?}, {n_samples}, {max_terms}", T::TAG);
+            assert_storage_is_close(&label, counted, 1.0..4.0, run);
         }
     }
 

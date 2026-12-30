@@ -6,14 +6,18 @@
 //! The integration tests under `tests/`, which see the public API only,
 //! have a module of their own with the same purpose, `tests/common/`.
 
+use std::ops::Range;
+
 use faer::Mat;
 use num_complex::Complex;
 use serde_json::Value;
 
+use crate::allocations;
 use crate::fixtures;
 use crate::loewner::{LoewnerMatrices, LoewnerValues};
 use crate::prony::ComplexOf;
 use crate::scalar::{Real, Scalar};
+use crate::storage::Storage;
 
 pub(crate) type C64 = Complex<f64>;
 
@@ -292,4 +296,21 @@ pub(crate) fn samples_of_functions<T: TestScalar>() -> Vec<(&'static str, usize,
         // selection.
         ("noise", 45, noise(&mut Random(1796), 100)),
     ]
+}
+
+/// Compares the estimate `counted` with the bytes held for the value of `run`,
+/// a kernel or a solver after a computation: their ratio lies in `bounds`.
+pub(crate) fn assert_storage_is_close<R>(
+    label: &str,
+    counted: Storage,
+    bounds: Range<f64>,
+    run: impl Fn() -> R,
+) {
+    // The library of the matrix products keeps a buffer of the size of the
+    // cache for each thread, from the first large product on.
+    drop(run());
+    let held = allocations::held_bytes(run);
+    let ratio = counted.bytes().unwrap() as f64 / held as f64;
+    eprintln!("{label}: {ratio:.3}");
+    assert!(bounds.contains(&ratio), "{label}: {ratio}");
 }

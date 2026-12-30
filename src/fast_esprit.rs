@@ -563,7 +563,7 @@ pub fn fast_esprit<T: Scalar>(
 mod tests {
     use super::*;
     use crate::allocations;
-    use crate::test_support::{Random, TestScalar, in_all_scalars, noise};
+    use crate::test_support::{Random, TestScalar, assert_storage_is_close, in_all_scalars, noise};
 
     /// A fit of one term by six Lanczos steps holds less than 50 numbers for
     /// each sample; with that many, the storage would fill the largest
@@ -606,20 +606,10 @@ mod tests {
                 assert!(matches!(last_fit.weights_solve, WeightsSolve::Dense { .. }));
                 solver
             };
-            // The library of the matrix products keeps a buffer of the size of
-            // the cache for each thread, from the first large product on.
-            drop(run());
-            let held = allocations::held_bytes(run);
-
             let dimensions = Dimensions::new(n_samples, window_len, max_terms).unwrap();
-            let counted = FastEsprit::<T>::storage(&dimensions).bytes().unwrap();
-            let ratio = counted as f64 / held as f64;
-            eprintln!("{}, {n_samples}, {max_terms}: {ratio:.3}", T::TAG);
-            assert!(
-                (0.95..1.6).contains(&ratio),
-                "{}, {n_samples}, {max_terms}: {ratio}",
-                T::TAG
-            );
+            let counted = FastEsprit::<T>::storage(&dimensions);
+            let label = format!("{}, {n_samples}, {max_terms}", T::TAG);
+            assert_storage_is_close(&label, counted, 0.95..1.6, run);
         }
     }
 

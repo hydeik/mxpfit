@@ -276,8 +276,7 @@ mod tests {
     use faer::Mat;
 
     use super::*;
-    use crate::allocations;
-    use crate::test_support::{Random, TestScalar, in_all_scalars};
+    use crate::test_support::{Random, TestScalar, assert_storage_is_close, in_all_scalars};
 
     /// The estimate against the bytes held after a computation, for so many
     /// roots that the vectors are small next to the matrices.
@@ -291,15 +290,9 @@ mod tests {
                 kernel.compute(basis.as_ref()).unwrap();
                 kernel
             };
-            // The library of the matrix products keeps a buffer of the size of
-            // the cache for each thread, from the first large product on.
-            drop(run());
-            let held = allocations::held_bytes(run);
-
-            let counted = PronyRoots::<T>::storage(terms).bytes().unwrap();
-            let ratio = counted as f64 / held as f64;
-            eprintln!("{}, {terms}: {ratio:.3}", T::TAG);
-            assert!((0.9..1.1).contains(&ratio), "{}, {terms}: {ratio}", T::TAG);
+            let counted = PronyRoots::<T>::storage(terms);
+            let label = format!("{}, {terms}", T::TAG);
+            assert_storage_is_close(&label, counted, 0.9..1.1, run);
         }
     }
 
