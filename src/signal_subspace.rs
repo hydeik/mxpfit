@@ -394,6 +394,9 @@ impl<T: Scalar> SubspaceTruncation<T> {
         )?;
 
         self.v_dominant.clear();
+        // The iterator does not tell its length: without this the buffer would
+        // grow in steps, to up to twice the size needed.
+        self.v_dominant.reserve_exact(k * max_terms);
         self.v_dominant
             .extend((0..max_terms).flat_map(|j| svd.v.col(j).iter().map(|&x| T::from_real(x))));
         refill(&mut self.basis, q.nrows() * max_terms, T::zero_impl());
@@ -543,7 +546,9 @@ mod tests {
 
     use super::*;
     use crate::allocations;
-    use crate::test_support::{C64, Random, TestScalar, in_all_scalars, unit_norm_defect};
+    use crate::test_support::{
+        C64, Random, TestScalar, assert_storage_is_close, in_all_scalars, unit_norm_defect,
+    };
 
     /// The accuracy of the computations: below the smallest singular value of
     /// the Hankel matrices of [`four_terms`], and above the rounding errors. In
@@ -971,5 +976,56 @@ mod tests {
         assert_eq!(generator.next(), 0xe220_a839_7b1d_cdaf);
         assert_eq!(generator.next(), 0x6e78_9e6a_a1b9_65f4);
         assert_eq!(generator.next(), 0x06c4_5d18_8009_454f);
+    }
+
+    /// The estimate against the bytes held after a computation that truncates
+    /// the Lanczos subspace: not below them but for buffers of a lower order.
+    /// The FFTs count for more than they need, up to a factor of about two in
+    /// the sum when there are few terms.
+    fn the_storage_is_close_to_what_is_held<T: TestScalar>() {
+        for (n_samples, max_terms) in [(1000, 100), (1000, 300), (4096, 30), (10_000, 1)] {
+            let dimensions = Dimensions::new(n_samples, n_samples / 2, max_terms).unwrap();
+            let samples: Vec<T> = noise(n_samples);
+
+            let run = || {
+                let mut kernel = SignalSubspace::<T>::new(&dimensions);
+                let eps = T::real_from_f64(1e-4);
+                assert!(kernel.compute(&samples, eps).unwrap().capped);
+                kernel
+            };
+            let counted = SignalSubspace::<T>::storage(&dimensions);
+            let label = format!("{}, {n_samples}, {max_terms}", T::TAG);
+            assert_storage_is_close(&label, counted, 0.95..2.5, run);
+        }
+    }
+
+    #[test]
+    fn the_storage_is_close_to_what_is_held_in_all_scalars() {
+        in_all_scalars!(the_storage_is_close_to_what_is_held);
+    }
+
+    /// A truncation of a Lanczos subspace a little larger than that of the
+    /// computation before leaves its buffers with no more than they need.
+    fn the_buffers_of_the_truncation_grow_to_the_size_needed<T: TestScalar>() {
+        let (n_samples, max_terms) = (64, 3);
+        let dimensions = Dimensions::new(n_samples, n_samples / 2, max_terms).unwrap();
+        let mut kernel = SignalSubspace::<T>::new(&dimensions);
+        let eps = T::real_from_f64(accuracy::<T>());
+
+        let first = kernel.compute(&four_terms::<T>(n_samples), eps).unwrap();
+        assert!(first.capped);
+        let first = first.lanczos_rank;
+        let second = kernel.compute(&noise::<T>(n_samples), eps).unwrap();
+        let second = second.lanczos_rank;
+
+        assert!(first < second && second < 2 * first, "{first}, {second}");
+        let truncation = &kernel.truncation;
+        assert_eq!(truncation.v_dominant.capacity(), second * max_terms);
+        assert_eq!(truncation.bidiagonal.capacity(), second * second);
+    }
+
+    #[test]
+    fn the_buffers_of_the_truncation_grow_to_the_size_needed_in_all_scalars() {
+        in_all_scalars!(the_buffers_of_the_truncation_grow_to_the_size_needed);
     }
 }

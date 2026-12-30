@@ -44,6 +44,7 @@ use crate::dense_decomposition::{SingularVectors, SvdWorkspace};
 use crate::error::{Error, Stage};
 use crate::scalar::{Field, Real, Scalar};
 use crate::scratch::{Scratch, refill};
+use crate::storage::Storage;
 use crate::vector_state::zero_upper;
 
 /// The real number `value` in the real type of the scalar `T`.
@@ -505,6 +506,22 @@ struct DenseWork<T: Scalar> {
 }
 
 impl<T: Scalar> WeightsWorkspace<T> {
+    /// The large buffers of a solve for `n_terms` weights from `rows` samples
+    /// that ends in the dense solve. Nothing is allocated.
+    pub(crate) fn storage(rows: usize, n_terms: usize) -> Storage {
+        // Of the dense solve, the singular value decomposition of the
+        // triangular factor.
+        SvdWorkspace::<T>::storage(n_terms, n_terms, SingularVectors::ThinBoth)
+            // The Vandermonde matrix and the triangular factor.
+            .matrices::<T>(1, rows, n_terms)
+            .matrices::<T>(1, n_terms, n_terms)
+            // Its right-hand side, and the two vectors of that length of the
+            // conjugate gradient iteration.
+            .vectors::<T>(3, rows)
+            // The factorization of the Gramian, in double precision.
+            .matrices::<Complex<f64>>(1, n_terms, n_terms)
+    }
+
     /// An empty workspace; nothing is allocated.
     pub(crate) fn new() -> Self {
         Self {
@@ -925,7 +942,9 @@ mod tests {
 
     use super::*;
     use crate::fixtures;
-    use crate::test_support::{C64, Random, TestScalar, in_all_scalars};
+    use crate::test_support::{
+        C64, Random, TestScalar, assert_storage_is_close, in_all_scalars, noise,
+    };
 
     impl GramianLdlt {
         /// Factorizes the Gramian of the matrix with `rows` rows in `roots`.
@@ -1959,5 +1978,38 @@ mod tests {
     #[test]
     fn the_comparison_of_the_iteration_does_not_depend_on_the_last_bit_of_the_right_hand_side() {
         compare_with_every_fixture(40);
+    }
+
+    /// The estimate against the bytes held after a solve whose iteration does
+    /// not converge: with many terms, so that the vectors of their number are
+    /// small, and with one, for which the vectors of the number of samples count.
+    fn the_storage_is_close_to_what_is_held<T: TestScalar>() {
+        for (rows, n_terms) in [(1000, 100), (1000, 300), (100_000, 1)] {
+            let roots: Vec<T> = (0..n_terms)
+                .map(|k| {
+                    let turn = (k as f64 + 0.3) / n_terms as f64;
+                    T::from_c64(C64::from_polar(0.999, std::f64::consts::TAU * turn))
+                })
+                .collect();
+            let rhs: Vec<T> = noise(&mut Random(1620), rows);
+
+            let run = || {
+                let mut workspace = WeightsWorkspace::<T>::new();
+                let eps = T::real_from_f64(1e-30);
+                let mut solved = workspace.solve(&roots, &rhs, eps, 2).unwrap();
+                assert!(matches!(solved.path(), WeightsPath::Dense { .. }));
+                solved.largest_residual();
+                workspace
+            };
+            let counted = WeightsWorkspace::<T>::storage(rows, n_terms);
+            let label = format!("{}, {rows}, {n_terms}", T::TAG);
+            assert_storage_is_close(&label, counted, 0.9..1.1, run);
+        }
+    }
+
+    #[test]
+    fn the_storage_is_close_to_what_is_held_for_complex_scalars() {
+        the_storage_is_close_to_what_is_held::<Complex<f32>>();
+        the_storage_is_close_to_what_is_held::<C64>();
     }
 }

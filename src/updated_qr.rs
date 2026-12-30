@@ -221,6 +221,8 @@ impl<T: Scalar> UpdatedQr<T> {
     fn gram_is_well_conditioned(&mut self) -> bool {
         let one = Real::<T>::one();
         let mut excess = one;
+        // For the longest vector, not to grow by one entry at a time.
+        refill(&mut self.work, self.cols, T::zero_impl());
         for j in 0..self.cols {
             refill(&mut self.work, j + 1, T::zero_impl());
             self.work[j] = T::from_real(one);

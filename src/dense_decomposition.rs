@@ -140,7 +140,7 @@ impl<T: Scalar> SvdWorkspace<T> {
     /// The number of bytes of the scratch memory, for the tests of the storage
     /// estimates.
     #[cfg(test)]
-    pub(crate) fn scratch_bytes(rows: usize, cols: usize, vectors: SingularVectors) -> usize {
+    fn scratch_bytes(rows: usize, cols: usize, vectors: SingularVectors) -> usize {
         Self::scratch_req(rows, cols, vectors).size_bytes()
     }
 

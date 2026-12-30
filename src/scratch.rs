@@ -47,9 +47,12 @@ impl fmt::Debug for Scratch {
 }
 
 /// Sets `values` to `len` copies of `value`, keeping its storage: nothing is
-/// allocated unless `len` exceeds the capacity.
+/// allocated unless `len` exceeds the capacity, which then becomes `len`. The
+/// storage estimates count on that: a `Vec` that grows by itself takes up to
+/// twice the size needed.
 pub(crate) fn refill<T: Copy>(values: &mut Vec<T>, len: usize, value: T) {
     values.clear();
+    values.reserve_exact(len);
     values.resize(len, value);
 }
 
@@ -85,5 +88,16 @@ mod tests {
 
         assert_eq!(allocations, 0);
         assert_eq!(values, vec![2.0; 60]);
+    }
+
+    #[test]
+    fn refilling_beyond_the_capacity_holds_no_more_than_the_new_length() {
+        let held = allocations::held_bytes(|| {
+            let mut values = vec![1.0; 100];
+            refill(&mut values, 110, 2.0);
+            values
+        });
+
+        assert_eq!(held, 110 * size_of::<f64>());
     }
 }

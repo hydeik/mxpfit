@@ -16,6 +16,7 @@ use crate::error::{Error, Parameter, Stage};
 use crate::pairwise::inner_product;
 use crate::scalar::{Field, Real, Scalar};
 use crate::scratch::refill;
+use crate::storage::Storage;
 
 /// The complex scalar over the real type of `T`, as a scalar of the crate:
 /// `Complex<Real<T>>`.
@@ -147,6 +148,12 @@ impl<T: Scalar> PronyRoots<T> {
         }
     }
 
+    /// The large buffers for at most `max_terms` roots: the spectral matrix and
+    /// those of its eigenvalue solve. Nothing is allocated.
+    pub(crate) fn storage(max_terms: usize) -> Storage {
+        EigenvalueWorkspace::<T>::storage(max_terms).matrices::<T>(1, max_terms, max_terms)
+    }
+
     /// Computes the Prony roots that belong to the signal subspace spanned
     /// by the orthonormal columns of `basis`: a basis of the dominant right
     /// singular subspace of the Hankel matrix. There are as many roots as
@@ -262,4 +269,35 @@ pub(crate) fn is_below_normal<T: Scalar>(z: ComplexOf<T>) -> bool {
 /// The number `value` in the real type of the scalar `T`.
 pub(crate) fn real_of<T: Scalar>(value: f64) -> Real<T> {
     <Real<T> as num_traits::NumCast>::from(value).expect("a finite number converts")
+}
+
+#[cfg(test)]
+mod tests {
+    use faer::Mat;
+
+    use super::*;
+    use crate::test_support::{Random, TestScalar, assert_storage_is_close, in_all_scalars};
+
+    /// The estimate against the bytes held after a computation, for so many
+    /// roots that the vectors are small next to the matrices.
+    fn the_storage_is_close_to_what_is_held<T: TestScalar>() {
+        for terms in [150, 300] {
+            let basis: Mat<T> = Random(162).matrix(terms + 100, terms);
+            let basis = basis.qr().compute_thin_Q();
+
+            let run = || {
+                let mut kernel = PronyRoots::<T>::new();
+                kernel.compute(basis.as_ref()).unwrap();
+                kernel
+            };
+            let counted = PronyRoots::<T>::storage(terms);
+            let label = format!("{}, {terms}", T::TAG);
+            assert_storage_is_close(&label, counted, 0.9..1.1, run);
+        }
+    }
+
+    #[test]
+    fn the_storage_is_close_to_what_is_held_in_all_scalars() {
+        in_all_scalars!(the_storage_is_close_to_what_is_held);
+    }
 }

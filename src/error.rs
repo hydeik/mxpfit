@@ -27,7 +27,7 @@ pub enum Error {
         max_terms: usize,
     },
     /// The storage of a solver, or of a truncation, has more bytes than an
-    /// allocation can have: an upper estimate of it, for the largest fit of
+    /// allocation can have: an estimate of it, for the largest fit of
     /// the solver or for a truncation that discards no term, exceeds
     /// `isize::MAX`.
     ///

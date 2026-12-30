@@ -12,7 +12,7 @@ use crate::error::Error;
 use crate::espira_roots::{EspiraRoots, PencilMethod, RootMethod};
 use crate::exponential_sum::ExponentialSum;
 use crate::prony::{Grid, check_finite, check_parameters};
-use crate::root_fit::{self, RootFit, RootPolicy};
+use crate::root_fit::{RootFit, RootPolicy};
 use crate::scalar::{Real, Scalar};
 use crate::storage::Storage;
 use crate::support_points::SupportPoints;
@@ -530,7 +530,7 @@ impl<T: Scalar> Espira<T> {
     ///
     /// - [`Error::InvalidMaxTerms`] unless `1 <= max_terms` and
     ///   `2 max_terms + 2 <= n_samples`;
-    /// - [`Error::StorageTooLarge`] when an upper estimate of the storage of
+    /// - [`Error::StorageTooLarge`] when an estimate of the storage of
     ///   the solver, for the largest fit of `max_terms` terms, exceeds
     ///   `isize::MAX` bytes. The bound is on the address space: without the
     ///   memory for a storage within it, this function or a fit aborts the
@@ -557,7 +557,7 @@ impl<T: Scalar> Espira<T> {
     /// The large buffers of a solver in a fit with the most support points,
     /// unless `max_terms` violates the condition of [`new`](Self::new).
     fn storage(n_samples: usize, max_terms: usize, variant: EspiraVariant) -> Storage {
-        root_fit::fit_storage::<T>(n_samples, max_terms)
+        RootFit::<T>::storage(n_samples, max_terms)
             .and(SupportPoints::<T>::storage(
                 n_samples,
                 max_terms,
@@ -704,8 +704,7 @@ impl<T: Scalar> Espira<T> {
 mod tests {
     use super::*;
     use crate::allocations;
-    use crate::dense_decomposition::{SingularVectors, SvdWorkspace};
-    use crate::loewner::LoewnerMatrices;
+    use crate::test_support::{Random, TestScalar, assert_storage_is_close, in_all_scalars, noise};
 
     /// All variants. A new one does not compile until it has its place here;
     /// it then belongs into `ESPIRA_VARIANTS` in `tests/common/mod.rs` and into
@@ -742,39 +741,31 @@ mod tests {
         dimensions_below_the_bound_are_accepted::<Complex<f64>>();
     }
 
-    /// The buffers counted are not below the largest Loewner matrix, its
-    /// right singular vectors and the scratch space faer asks for, for the
-    /// selection and, with twice the columns, for ESPIRA-II. The fast variants
-    /// decompose these matrices only with few samples for a support point.
-    fn the_storage_is_not_below_what_the_decompositions_need<T: Scalar>() {
-        for (n_samples, max_terms) in [(1000, 1), (1000, 100), (1000, 499), (100_000, 50)] {
-            let points = SupportPoints::<T>::most_points(max_terms);
-            let rows = n_samples - points;
-            let needed = |cols: usize, vectors| {
-                let scratch = SvdWorkspace::<T>::scratch_bytes(rows, cols, vectors);
-                (rows * cols + cols * cols) * size_of::<T>() + scratch
+    /// The estimate against the bytes held after a fit of noise, which takes
+    /// every support point there is room for: not below them. The buffers that
+    /// grow count for up to three times what they need.
+    fn the_storage_is_close_to_what_is_held<T: TestScalar>(variant: EspiraVariant) {
+        for (n_samples, max_terms) in [(1000, 30), (1000, 100), (300, 120), (4096, 20)] {
+            let samples: Vec<T> = noise(&mut Random(1625), n_samples);
+            let grid = Grid {
+                x0: T::real_from_f64(0.0),
+                delta: T::real_from_f64(1.0),
             };
-            let selection = needed(points, SingularVectors::FullRight);
-            let pencil = needed(2 * points, SingularVectors::Right);
-            let counted = |variant| {
-                let storage = Espira::<T>::storage(n_samples, max_terms, variant);
-                storage.bytes().unwrap()
+            let run = || {
+                let mut solver = Espira::<T>::new(n_samples, max_terms, variant).unwrap();
+                solver.fit(&samples, grid, T::real_from_f64(1e-4)).unwrap();
+                solver
             };
-
-            assert!(counted(EspiraVariant::I) >= selection);
-            assert!(counted(EspiraVariant::II) >= selection + pencil);
-            if points > LoewnerMatrices::<T>::most_points_of_a_factorization(n_samples) {
-                assert!(counted(EspiraVariant::FastI) >= selection);
-                assert!(counted(EspiraVariant::FastII) >= selection + pencil);
-            }
+            let counted = Espira::<T>::storage(n_samples, max_terms, variant);
+            let label = format!("{}, {variant:?}, {n_samples}, {max_terms}", T::TAG);
+            assert_storage_is_close(&label, counted, 1.0..4.0, run);
         }
     }
 
     #[test]
-    fn the_storage_is_not_below_what_the_decompositions_need_in_all_scalars() {
-        the_storage_is_not_below_what_the_decompositions_need::<f32>();
-        the_storage_is_not_below_what_the_decompositions_need::<Complex<f32>>();
-        the_storage_is_not_below_what_the_decompositions_need::<f64>();
-        the_storage_is_not_below_what_the_decompositions_need::<Complex<f64>>();
+    fn the_storage_is_close_to_what_is_held_in_all_scalars() {
+        for variant in variants() {
+            in_all_scalars!(the_storage_is_close_to_what_is_held, variant);
+        }
     }
 }
