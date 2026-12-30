@@ -537,8 +537,8 @@ mod tests {
             let mut weights = ApproximantWeights::new(n, SelectionMethod::Fast);
             for trial in 0..2 {
                 let samples = samples_of_trial(trial, &exact, &mut random);
-                kernel.select(&samples, Real::<T>::zero()).unwrap();
-                let points = kernel.points().to_vec();
+                let selection = kernel.select(&samples, Real::<T>::zero()).unwrap();
+                let points = selection.loewner.points();
 
                 // The steps of the selection, to look at each.
                 matrices.start(&samples).unwrap();

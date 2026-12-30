@@ -25,9 +25,8 @@ use num_traits::{Float, One, Zero};
 
 use crate::approximant_weights::{ApproximantWeights, Constraint, SelectionMethod};
 use crate::error::Error;
-use crate::loewner::{LoewnerMatrices, LoewnerValues};
+use crate::loewner::LoewnerMatrices;
 use crate::prony::{ComplexOf, real_of};
-use crate::real_basis::RealBasis;
 use crate::scalar::{Field, Real, Scalar};
 use crate::scratch::refill;
 use crate::storage::Storage;
@@ -49,14 +48,26 @@ struct Approximant<T: Scalar> {
     differences: Vec<Real<T>>,
 }
 
-/// How a greedy selection ended.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Selection<R> {
+/// The result of a greedy selection: the approximant and how the selection
+/// ended.
+///
+/// It borrows the [`SupportPoints`], whose next selection replaces the samples
+/// and the support points.
+pub(crate) struct Selection<'a, T: Scalar> {
+    /// The DFT of the samples with the support points selected.
+    pub(crate) loewner: &'a LoewnerMatrices<T>,
+    /// The coordinates of the approximant weights, one number for each support
+    /// point: the $w_k$ themselves for complex samples, and those in the [real
+    /// basis](crate::real_basis) for real samples.
+    pub(crate) coordinates: Vec<T>,
+    /// Whether the approximant is the one with $\sum_k w_k = 0$, which has one
+    /// pole less.
+    pub(crate) zero_sum: bool,
     /// The approximant error: the largest modulus of the difference between
     /// $g$ and the approximant, relative to the largest modulus of $g$. It is
     /// infinite when the approximant has a pole at a DFT frequency that is no
     /// support point.
-    pub(crate) approximant_error: R,
+    pub(crate) approximant_error: Real<T>,
     /// Whether the selection ended without reaching `eps`.
     pub(crate) capped: bool,
 }
@@ -67,10 +78,6 @@ pub(crate) struct SupportPoints<T: Scalar> {
     max_terms: usize,
     loewner: LoewnerMatrices<T>,
     weights: ApproximantWeights<T>,
-    /// The constraint and the coordinates of the weights of the approximant
-    /// taken.
-    constraint: Constraint,
-    coordinates: Vec<T>,
     /// The Cauchy columns $1 / (x_l - x_k)$ of the support points $k$,
     /// column-major, with a row for every DFT frequency $l$ stored; the entry
     /// for $l = k$ is zero. They do not depend on the weights, and are kept
@@ -125,29 +132,10 @@ impl<T: Scalar> SupportPoints<T> {
             max_terms,
             loewner: LoewnerMatrices::new(n_samples),
             weights: ApproximantWeights::new(n_samples, method),
-            constraint: Constraint::Norm,
-            coordinates: Vec::new(),
             cauchy: Vec::new(),
             denominators: Vec::new(),
             numerators: Vec::new(),
         }
-    }
-
-    /// The DFT of `samples` with the support points `chosen` and their
-    /// partners, in place of a selection; without weights.
-    #[cfg(test)]
-    pub(crate) fn with_points(samples: &[T], max_terms: usize, chosen: &[usize]) -> Self {
-        let mut support = Self::new(samples.len(), max_terms, SelectionMethod::Plain);
-        support.start(samples).expect("finite samples");
-        for &k in chosen {
-            support.add(k);
-        }
-        support
-    }
-
-    /// The maximum number of terms.
-    pub(crate) fn max_terms(&self) -> usize {
-        self.max_terms
     }
 
     /// Selects support points for `samples` until the approximant error is at
@@ -180,29 +168,29 @@ impl<T: Scalar> SupportPoints<T> {
         &mut self,
         samples: &[T],
         eps: Real<T>,
-    ) -> Result<Selection<Real<T>>, Error> {
+    ) -> Result<Selection<'_, T>, Error> {
         self.start(samples)?;
         let eps = Float::max(
             eps,
             real_of::<T>(LOWEST_EPS_FACTOR) * <Real<T> as Float>::epsilon(),
         );
         let mut differences: Vec<_> = self.loewner.g().iter().map(|g| g.abs()).collect();
-        let mut selection = Selection {
-            approximant_error: if self.loewner.size() > Real::<T>::zero() {
-                Real::<T>::one()
-            } else {
-                Real::<T>::zero()
-            },
-            capped: false,
+        let mut approximant_error = if self.loewner.size() > Real::<T>::zero() {
+            Real::<T>::one()
+        } else {
+            Real::<T>::zero()
         };
-        while selection.approximant_error > eps {
-            if self.points().len() > self.max_terms {
-                selection.capped = true;
+        let mut coordinates = Vec::new();
+        let mut zero_sum = false;
+        let mut capped = false;
+        while approximant_error > eps {
+            if self.loewner.points().len() > self.max_terms {
+                capped = true;
                 break;
             }
             self.add(self.loewner.others()[position_of_the_largest(&differences)]);
 
-            let count = self.points().len();
+            let count = self.loewner.points().len();
             let mut candidate = None;
             if count <= self.max_terms + 1 {
                 candidate = Some(self.approximant(Constraint::Norm)?);
@@ -218,67 +206,22 @@ impl<T: Scalar> SupportPoints<T> {
                 }
             }
             let taken = candidate.expect("an approximant is computed for every number of points");
-            selection.approximant_error = taken.error;
-            self.constraint = taken.constraint;
-            self.coordinates = taken.coordinates;
+            approximant_error = taken.error;
+            zero_sum = taken.constraint == Constraint::ZeroSum;
+            coordinates = taken.coordinates;
             differences = taken.differences;
         }
-        Ok(selection)
-    }
-
-    /// The number of samples.
-    pub(crate) fn n_samples(&self) -> usize {
-        self.loewner.n_samples()
-    }
-
-    /// The support points of the last selection, in the order of their
-    /// selection. For real samples they are closed under $k \to N - k$, and
-    /// $0 < k < N / 2$ is followed by $N - k$.
-    pub(crate) fn points(&self) -> &[usize] {
-        self.loewner.points()
-    }
-
-    /// The coordinates of the weights of the last selection, one number for
-    /// each support point: the $w_k$ themselves for complex samples, and those
-    /// in the [real basis](crate::real_basis) for real samples.
-    pub(crate) fn coordinates(&self) -> &[T] {
-        &self.coordinates
-    }
-
-    /// Whether the approximant of the last selection is the one with
-    /// $\sum_k w_k = 0$, which has one pole less.
-    pub(crate) fn zero_sum(&self) -> bool {
-        self.constraint == Constraint::ZeroSum
-    }
-
-    /// The [real basis](crate::real_basis) for the number of samples.
-    pub(crate) fn basis(&self) -> RealBasis<T> {
-        self.loewner.basis()
-    }
-
-    /// The root of unity $x_k = e^{2 \pi i k / N}$ of the DFT frequency `k`.
-    pub(crate) fn unit_root(&self, k: usize) -> ComplexOf<T> {
-        self.loewner.unit_root(k)
-    }
-
-    /// Appends the Loewner matrix of `values` for the support points of the
-    /// last selection to `out`, column-major: a column for each support point
-    /// and a row for each other DFT frequency. For real samples it is a real
-    /// matrix, in the [real basis](crate::real_basis).
-    pub(crate) fn append_loewner(&self, values: LoewnerValues, out: &mut Vec<T>) {
-        self.loewner.append(values, out);
-    }
-
-    /// Appends the vector $g$ to `out`, in the rows of
-    /// [`append_loewner`](Self::append_loewner).
-    pub(crate) fn append_g(&self, out: &mut Vec<T>) {
-        self.loewner.append_g(out);
+        Ok(Selection {
+            loewner: &self.loewner,
+            coordinates,
+            zero_sum,
+            approximant_error,
+            capped,
+        })
     }
 
     /// Replaces the samples and drops the support points.
     fn start(&mut self, samples: &[T]) -> Result<(), Error> {
-        self.constraint = Constraint::Norm;
-        self.coordinates.clear();
         self.loewner.start(samples)?;
         self.cauchy.clear();
         self.weights.start();
@@ -289,7 +232,7 @@ impl<T: Scalar> SupportPoints<T> {
     /// support point, with its partner: their Cauchy columns are appended and
     /// their weights taken up.
     fn add(&mut self, k: usize) {
-        let before = self.points().len();
+        let before = self.loewner.points().len();
         self.loewner.add(k);
         for &k in &self.loewner.points()[before..] {
             append_cauchy_column(&self.loewner, k, &mut self.cauchy);
@@ -396,7 +339,7 @@ mod tests {
     use super::*;
     use crate::allocations;
     use crate::error::Stage;
-    use crate::loewner::BREAKDOWN;
+    use crate::loewner::{BREAKDOWN, LoewnerValues};
     use crate::test_support::{
         C64, Random, TestScalar, all_values, assert_within, in_all_scalars, noise,
         samples_of_trial, sinc, unit_root_difference,
@@ -419,37 +362,37 @@ mod tests {
     /// the definition of the approximant, in double precision, and gives the
     /// deviation of the error in the units of [`ERROR_TOLERANCE`].
     fn check_selection<T: TestScalar>(
-        kernel: &SupportPoints<T>,
-        selection: Selection<Real<T>>,
+        selection: &Selection<'_, T>,
+        max_terms: usize,
         eps: f64,
     ) -> f64
     where
         ComplexOf<T>: TestScalar,
     {
-        let n = kernel.loewner.n_samples();
-        let points = kernel.points();
+        let n = selection.loewner.n_samples();
+        let points = selection.loewner.points();
         let mut sorted = points.to_vec();
         sorted.sort_unstable();
         sorted.dedup();
         assert_eq!(sorted.len(), points.len(), "{points:?}");
         if T::IS_REAL {
             assert!(points.iter().all(|&k| points.contains(&((n - k) % n))));
-            assert!(points.len() <= kernel.max_terms + 2);
+            assert!(points.len() <= max_terms + 2);
         } else {
-            assert!(points.len() <= kernel.max_terms + 1);
-            assert!(!kernel.zero_sum());
+            assert!(points.len() <= max_terms + 1);
+            assert!(!selection.zero_sum);
         }
-        if points.len() == kernel.max_terms + 2 {
-            assert!(kernel.zero_sum());
+        if points.len() == max_terms + 2 {
+            assert!(selection.zero_sum);
         }
         if selection.capped {
-            assert!(points.len() > kernel.max_terms);
+            assert!(points.len() > max_terms);
         }
         let error = T::real_to_f64(selection.approximant_error);
         assert_eq!(selection.capped, error > eps.max(100.0 * T::EPSILON));
 
-        let weights = kernel.basis().weights(points, kernel.coordinates());
-        let g = all_values(&kernel.loewner, LoewnerValues::G);
+        let weights = (selection.loewner.basis()).weights(points, &selection.coordinates);
+        let g = all_values(selection.loewner, LoewnerValues::G);
         let mut cancellation = 1.0f64;
         let differences: Vec<f64> = (0..n)
             .filter(|l| !points.contains(l))
@@ -482,9 +425,9 @@ mod tests {
             let mut last = 0;
             for eps in [1e-1, 1e-2, 1e-3, 1e-4] {
                 let selection = kernel.select(&samples, T::real_from_f64(eps)).unwrap();
-                worst = worst.max(check_selection(&kernel, selection, eps));
+                worst = worst.max(check_selection(&selection, 30, eps));
                 assert!(!selection.capped);
-                let count = kernel.points().len();
+                let count = selection.loewner.points().len();
                 // For the fast variants in `f32` two values of `eps` can end at the
                 // same number.
                 let least = match method {
@@ -497,7 +440,7 @@ mod tests {
                 // capped, and with fewer it is.
                 let mut capped = SupportPoints::<T>::new(1024, count - 3, method);
                 let selection = capped.select(&samples, T::real_from_f64(eps)).unwrap();
-                worst = worst.max(check_selection(&capped, selection, eps));
+                worst = worst.max(check_selection(&selection, count - 3, eps));
                 assert!(selection.capped, "{} terms for {eps}", count - 3);
             }
         }
@@ -537,13 +480,15 @@ mod tests {
 
                     let selection = kernel.select(&samples, T::real_from_f64(1e-4)).unwrap();
 
-                    worst = worst.max(check_selection(&kernel, selection, 1e-4));
+                    worst = worst.max(check_selection(&selection, max_terms, 1e-4));
                     assert!(selection.capped);
-                    one_more += (kernel.points().len() == max_terms + 2) as usize;
+                    let count = selection.loewner.points().len();
+                    one_more += (count == max_terms + 2) as usize;
+                    let zero_sum = selection.zero_sum;
 
                     // The approximant with the smaller error was taken.
                     let mut approximants = vec![];
-                    if kernel.points().len() <= max_terms + 1 {
+                    if count <= max_terms + 1 {
                         approximants.push(kernel.approximant(Constraint::Norm).unwrap());
                     }
                     if T::IS_REAL {
@@ -554,7 +499,7 @@ mod tests {
                         .iter()
                         .min_by(|a, b| error(a).total_cmp(&error(b)))
                         .unwrap();
-                    assert_eq!(kernel.zero_sum(), best.constraint == Constraint::ZeroSum);
+                    assert_eq!(zero_sum, best.constraint == Constraint::ZeroSum);
                 }
             }
         }
@@ -601,13 +546,14 @@ mod tests {
 
                 let selection = kernel.select(&samples, T::real_from_f64(1e-4)).unwrap();
 
-                let points = kernel.points();
-                let what = format!("{root}, {n}, {max_terms}, {trial}: {points:?} {selection:?}");
+                let points = selection.loewner.points();
+                let error = selection.approximant_error;
+                let what = format!("{root}, {n}, {max_terms}, {trial}: {points:?} {error:?}");
                 assert!(!selection.capped, "{what}");
-                assert_eq!(points.len() - 1 - kernel.zero_sum() as usize, 1, "{what}");
+                assert_eq!(points.len() - 1 - selection.zero_sum as usize, 1, "{what}");
                 // Otherwise rounding errors can choose the second point.
                 if trial == 0 && root == 1.0 {
-                    assert!(kernel.zero_sum(), "{what}");
+                    assert!(selection.zero_sum, "{what}");
                 }
             }
         }
@@ -633,9 +579,10 @@ mod tests {
                 let eps = 10f64.powi(-exponent);
                 let selection = kernel.select(&samples, eps).unwrap();
                 assert!(!selection.capped);
+                let zero_sum = selection.zero_sum;
                 let errors = [Constraint::Norm, Constraint::ZeroSum]
                     .map(|constraint| kernel.approximant(constraint).unwrap().error);
-                assert_eq!(kernel.zero_sum(), errors[1] <= eps, "{eps:e}: {errors:?}");
+                assert_eq!(zero_sum, errors[1] <= eps, "{eps:e}: {errors:?}");
                 larger += (errors[1] <= eps && errors[0] < errors[1]) as usize;
             }
             assert!(larger > 0);
@@ -649,8 +596,8 @@ mod tests {
     {
         let mut kernel = SupportPoints::<T>::new(1024, 48, method);
         let selection = kernel.select(&sinc(1024), T::real_from_f64(1e-30)).unwrap();
-        check_selection(&kernel, selection, 1e-30);
-        assert!(!selection.capped, "{selection:?}");
+        check_selection(&selection, 48, 1e-30);
+        assert!(!selection.capped, "{:?}", selection.approximant_error);
     }
 
     #[test]
@@ -673,12 +620,10 @@ mod tests {
 
                 let selection = kernel.select(&samples, eps).unwrap();
 
-                let expected = Selection {
-                    approximant_error,
-                    capped: false,
-                };
-                assert_eq!(selection, expected);
-                assert!(kernel.points().is_empty() && kernel.coordinates().is_empty());
+                assert_eq!(selection.approximant_error, approximant_error);
+                assert!(!selection.capped && !selection.zero_sum);
+                assert!(selection.loewner.points().is_empty());
+                assert!(selection.coordinates.is_empty());
             }
         }
     }
@@ -688,10 +633,10 @@ mod tests {
         for method in METHODS {
             let mut kernel = SupportPoints::<f32>::new(8, 2, method);
             for value in [f32::NAN, f32::INFINITY, f32::MAX] {
-                let result = kernel.select(&[value; 8], 1e-3);
+                let error = kernel.select(&[value; 8], 1e-3).err();
 
                 let stage = Stage::PronyRoots;
-                assert_eq!(result, Err(Error::NumericalBreakdown { stage }), "{value}");
+                assert_eq!(error, Some(Error::NumericalBreakdown { stage }), "{value}");
             }
             assert!(kernel.select(&[1.0; 8], 1e-3).is_ok());
         }
@@ -709,7 +654,7 @@ mod tests {
 
         let result = kernel.select(&samples, T::real_from_f64(1e-3));
 
-        assert_eq!(result.unwrap_err(), BREAKDOWN);
+        assert_eq!(result.err(), Some(BREAKDOWN));
         // The buffers serve again.
         let samples = vec![T::one_impl(); 64];
         assert!(kernel.select(&samples, T::real_from_f64(1e-3)).is_ok());
@@ -773,7 +718,8 @@ mod tests {
                     let samples = samples_of_trial(trial, &exact, &mut random);
                     let eps = EXACT_SUM_TOLERANCE * T::EPSILON;
                     let selection = kernel.select(&samples, T::real_from_f64(eps)).unwrap();
-                    assert!(!selection.capped, "{max_terms}: {selection:?}");
+                    let error = selection.approximant_error;
+                    assert!(!selection.capped, "{max_terms}: {error:?}");
 
                     // As far as the selection gets.
                     let selection = kernel.select(&samples, T::real_from_f64(0.0)).unwrap();
