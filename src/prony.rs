@@ -262,7 +262,95 @@ mod tests {
     use faer::Mat;
 
     use super::*;
-    use crate::test_support::{Random, TestScalar, assert_storage_is_close, in_all_scalars};
+    use crate::scalar::widen;
+    use crate::test_support::{C64, Random, TestScalar, assert_storage_is_close, in_all_scalars};
+
+    /// The Hankel matrix of the samples $\sum_j w_j z_j^k$ has the rows
+    /// $\sum_j w_j z_j^i \, (1, z_j, z_j^2, \dots)$, so its right singular
+    /// subspace is spanned by the conjugated powers of the roots. The basis has
+    /// few rows, so that its last row is not small.
+    fn the_roots_are_those_the_basis_is_built_from<T: TestScalar>() {
+        const ROWS: usize = 6;
+        let pair = C64::new(0.5, 0.7);
+        // The powers that span the subspace: for a real scalar the real and the
+        // imaginary part of those of a pair of conjugated roots.
+        let (expected, powers): (_, Mat<T>) = if T::IS_REAL {
+            let powers = Mat::from_fn(ROWS, 3, |k, j| {
+                let power = pair.powi(k as i32);
+                let x = [0.9f64.powi(k as i32), power.re, power.im][j];
+                T::from_parts(x, 0.0)
+            });
+            ([C64::new(0.9, 0.0), pair, pair.conj()], powers)
+        } else {
+            // No root is the conjugate of another one.
+            let roots = [C64::new(0.9, 0.2), pair, C64::new(-0.3, -0.8)];
+            let powers = Mat::from_fn(ROWS, 3, |k, j| T::from_c64(roots[j].powi(k as i32).conj()));
+            (roots, powers)
+        };
+        let basis = powers.qr().compute_thin_Q();
+        let mut kernel = PronyRoots::<T>::new();
+
+        let found = kernel.compute(basis.as_ref()).unwrap();
+
+        let found: Vec<C64> = found.iter().map(|&z| widen(z)).collect();
+        assert_eq!(found.len(), expected.len(), "{}", T::TAG);
+        for root in expected {
+            let nearest = found
+                .iter()
+                .map(|z| (z - root).norm())
+                .fold(f64::INFINITY, f64::min);
+            assert!(
+                nearest <= 100.0 * T::EPSILON,
+                "{}, {root}: {found:?}",
+                T::TAG
+            );
+        }
+    }
+
+    #[test]
+    fn the_roots_are_those_the_basis_is_built_from_in_all_scalars() {
+        in_all_scalars!(the_roots_are_those_the_basis_is_built_from);
+    }
+
+    /// A last row of norm one leaves nothing for the others. Its norm is one
+    /// exactly, or one up to a rounding error, for which the spectral matrix
+    /// is finite and its root zero.
+    fn a_last_row_of_norm_one_with_a_zero_root_is_a_breakdown<T: TestScalar>() {
+        for last in [1.0, 1.0 - T::EPSILON] {
+            let basis = Mat::<T>::from_fn(4, 1, |i, _| {
+                T::from_parts(if i == 3 { last } else { 0.0 }, 0.0)
+            });
+            let mut kernel = PronyRoots::<T>::new();
+
+            let error = kernel.compute(basis.as_ref()).unwrap_err();
+
+            let expected = Error::NumericalBreakdown {
+                stage: Stage::PronyRoots,
+            };
+            assert_eq!(error, expected, "{}, {last}", T::TAG);
+        }
+    }
+
+    #[test]
+    fn a_last_row_of_norm_one_with_a_zero_root_is_a_breakdown_in_all_scalars() {
+        in_all_scalars!(a_last_row_of_norm_one_with_a_zero_root_is_a_breakdown);
+    }
+
+    /// After a computation that had roots, which must not remain.
+    fn a_basis_without_columns_has_no_roots<T: TestScalar>() {
+        let mut kernel = PronyRoots::<T>::new();
+        let basis = Mat::<T>::from_fn(4, 1, |_, _| T::from_parts(0.5, 0.0));
+        assert_eq!(kernel.compute(basis.as_ref()).unwrap().len(), 1);
+
+        let found = kernel.compute(basis.as_ref().subcols(0, 0)).unwrap();
+
+        assert!(found.is_empty(), "{}: {found:?}", T::TAG);
+    }
+
+    #[test]
+    fn a_basis_without_columns_has_no_roots_in_all_scalars() {
+        in_all_scalars!(a_basis_without_columns_has_no_roots);
+    }
 
     /// The estimate against the bytes held after a computation, for so many
     /// roots that the vectors are small next to the matrices.
