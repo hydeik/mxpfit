@@ -328,8 +328,8 @@ impl<T: Scalar> EspiraRoots<T> {
     }
 
     /// The Prony roots of ESPIRA-II: the eigenvalues of the matrix pencil of
-    /// the matrices `loewner` for their support points, whose singular value
-    /// decomposition is computed by `method`.
+    /// the Loewner matrices `loewner`. The singular value decomposition of the
+    /// pencil is computed by `method`.
     ///
     /// There are as many as singular values of $[L(0), L(1)]$ of at least
     /// $2 m u$ times the largest, for $m$ support points and the machine
@@ -1159,7 +1159,7 @@ mod tests {
                         let found = roots_of_all_methods(&mut kernel, &selection, terms);
 
                         for (mut found, worst) in found.into_iter().zip(&mut worst) {
-                            let reached = selection.approximant_error;
+                            let reached = (selection.approximant_error, selection.capped);
                             assert_eq!(found.len(), terms, "{n}: {reached:?}, {roots:?}");
                             for (j, &z) in roots.iter().enumerate() {
                                 let error = (take_nearest(&mut found, z) - z).norm();
