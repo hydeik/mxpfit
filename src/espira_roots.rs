@@ -1,6 +1,6 @@
 //! The second half of the ESPIRA methods: the Prony roots from the support
 //! points of the [greedy selection](crate::support_points), for ESPIRA-I and
-//! for ESPIRA-II (ADRs 0011 and 0012).
+//! for ESPIRA-II (ADRs 0011, 0012 and 0013).
 //!
 //! # ESPIRA-I
 //!
@@ -68,10 +68,13 @@
 //! singular values and right singular vectors. For real samples $D$, $e$ and
 //! $g$ are those in the real basis.
 //!
-//! [`PencilMethod::Reduced`] decomposes this matrix. The factorization is an
-//! [`UpdatedQr`] whose columns are appended and which loses no rows. For
-//! $N < 3 m$, where the selection of the fast variants does without a
-//! factorization as well (ADR 0013), it decomposes the full pencil.
+//! [`PencilMethod::Reduced`], the method of the variant `FastII`, decomposes
+//! this matrix. The factorization is an [`UpdatedQr`] whose columns are appended
+//! and which loses no rows. It is not that of the selection, whose factor $R$
+//! gave wrong singular values in a prototype. For $N < 3 m$, where the selection
+//! of the fast variants does without a factorization as well, the full pencil is
+//! decomposed. ADR 0013 has the measurements and the rejected options.
+//! [`PencilMethod::Full`], the method of `II`, always decomposes the full pencil.
 
 use faer::MatRef;
 use num_traits::{Float, Zero};
@@ -110,6 +113,17 @@ pub(crate) enum PencilMethod {
     Reduced,
 }
 
+impl PencilMethod {
+    /// The largest number of support points whose pencil is reduced; none for
+    /// [`Full`](Self::Full).
+    fn most_reduced_points<T: Scalar>(self, n_samples: usize) -> usize {
+        match self {
+            Self::Full => 0,
+            Self::Reduced => SupportPoints::<T>::most_points_of_a_factorization(n_samples),
+        }
+    }
+}
+
 /// The computation of the Prony roots. The buffers of this type, those of the
 /// decompositions included, grow to the size needed and are kept; only the
 /// smaller work arrays of ESPIRA-I are allocated in every computation.
@@ -120,7 +134,7 @@ pub(crate) enum PencilMethod {
 pub(crate) struct EspiraRoots<T: Scalar> {
     /// $[L(0), L(1)]$ or what it is reduced to, column-major. Before the
     /// reduction it is $[L(0), g]$.
-    loewner: Vec<T>,
+    pencil: Vec<T>,
     /// The factorization of $[L(0), g]$ and its factor $[R, r]$, column-major.
     qr: UpdatedQr<T>,
     factor: Vec<T>,
@@ -139,7 +153,7 @@ impl<T: Scalar> EspiraRoots<T> {
     /// Empty storage; nothing is allocated.
     pub(crate) fn new() -> Self {
         Self {
-            loewner: Vec::new(),
+            pencil: Vec::new(),
             qr: UpdatedQr::new(),
             factor: Vec::new(),
             joint_svd: SvdWorkspace::new(),
@@ -160,49 +174,45 @@ impl<T: Scalar> EspiraRoots<T> {
         let eigenvalues = EigenvalueWorkspace::<T>::storage(points)
             .growing_matrix::<T>(points, points)
             .vectors::<ComplexOf<T>>(4, points);
-        let method = match method {
+        match method {
             // The unit roots and their matrix.
-            RootMethod::Poles => {
-                return eigenvalues
-                    .vectors::<ComplexOf<T>>(1, points)
-                    .matrices::<T>(1, points, points);
+            RootMethod::Poles => eigenvalues
+                .vectors::<ComplexOf<T>>(1, points)
+                .matrices::<T>(1, points, points),
+            RootMethod::LoewnerPencil(method) => {
+                eigenvalues.and(Self::pencil_storage(n_samples, points, method))
             }
-            RootMethod::LoewnerPencil(method) => method,
-        };
-        let storage = eigenvalues.and(SvdWorkspace::<T>::storage(
-            points,
-            points,
-            SingularVectors::ThinBoth,
-        ));
-        // The most support points whose pencil is reduced.
-        let reduced = match method {
-            PencilMethod::Full => 0,
-            PencilMethod::Reduced => points.min(
-                SupportPoints::<T>::most_points_of_a_factorization(n_samples),
-            ),
-        };
+        }
+    }
+
+    /// The part of [`storage`](Self::storage) for the pencil, its reduction and
+    /// the singular value decompositions, for at most `points` support points.
+    fn pencil_storage(n_samples: usize, points: usize, method: PencilMethod) -> Storage {
+        let cols = points.saturating_mul(2);
+        let upper_svd = SvdWorkspace::<T>::storage(points, points, SingularVectors::ThinBoth);
+        let reduced = points.min(method.most_reduced_points::<T>(n_samples));
         let size = reduced + 1;
-        let storage = match method {
-            PencilMethod::Full => storage,
-            PencilMethod::Reduced => storage
+        let storage = if reduced == 0 {
+            upper_svd
+        } else {
+            upper_svd
                 .and(UpdatedQr::<T>::storage(n_samples, size))
-                .growing_matrix::<T>(size, size),
+                .growing_matrix::<T>(size, size)
         };
         // The pencil and its decomposition; the largest is a full one if there
         // is any.
-        let (rows, cols) = (n_samples, points.saturating_mul(2));
         if reduced < points {
             storage
-                .growing_matrix::<T>(rows, cols)
+                .growing_matrix::<T>(n_samples, cols)
                 .and(SvdWorkspace::<T>::storage(
-                    rows,
+                    n_samples,
                     cols,
                     SingularVectors::Right,
                 ))
         } else {
             // With the vector g; the reduced pencil is not larger.
             storage
-                .growing_matrix::<T>(rows, size)
+                .growing_matrix::<T>(n_samples, size)
                 .and(SvdWorkspace::<T>::storage(
                     size,
                     cols,
@@ -356,8 +366,8 @@ impl<T: Scalar> EspiraRoots<T> {
         let points = support.points().len();
         self.form_pencil(support, method);
         let cols = 2 * points;
-        let rows = self.loewner.len() / cols;
-        let joint = MatRef::from_column_major_slice(&self.loewner, rows, cols);
+        let rows = self.pencil.len() / cols;
+        let joint = MatRef::from_column_major_slice(&self.pencil, rows, cols);
         let joint_svd = self
             .joint_svd
             .compute(joint, SingularVectors::Right, Stage::PronyRoots)?;
@@ -403,36 +413,35 @@ impl<T: Scalar> EspiraRoots<T> {
         Ok(&self.roots)
     }
 
-    /// Makes `loewner` the pencil $[L(0), L(1)]$ for the support points of
+    /// Makes `pencil` the pencil $[L(0), L(1)]$ for the support points of
     /// `support`, of which there is at least one, or the
     /// [reduced](self#the-reduced-pencil) one.
     fn form_pencil(&mut self, support: &SupportPoints<T>, method: PencilMethod) {
         let points = support.points().len();
-        self.loewner.clear();
-        support.append_loewner(LoewnerValues::G, &mut self.loewner);
-        let most_reduced = SupportPoints::<T>::most_points_of_a_factorization(support.n_samples());
-        if method == PencilMethod::Full || points > most_reduced {
-            support.append_loewner(LoewnerValues::Dft, &mut self.loewner);
+        self.pencil.clear();
+        support.append_loewner(LoewnerValues::G, &mut self.pencil);
+        if points > method.most_reduced_points::<T>(support.n_samples()) {
+            support.append_loewner(LoewnerValues::Dft, &mut self.pencil);
             return;
         }
 
-        support.append_g(&mut self.loewner);
+        support.append_g(&mut self.pencil);
         let size = points + 1;
-        let rows = self.loewner.len() / size;
+        let rows = self.pencil.len() / size;
         self.qr.start(rows);
-        for column in self.loewner.chunks_exact(rows) {
+        for column in self.pencil.chunks_exact(rows) {
             self.qr.append(column.iter().copied().enumerate());
         }
         self.qr.write_r(&mut self.factor);
         let (r, last) = self.factor.split_at(points * size);
-        self.loewner.clear();
-        self.loewner.extend_from_slice(r);
+        self.pencil.clear();
+        self.pencil.extend_from_slice(r);
         support.basis().append_shifted(
             support.points(),
             |k| support.unit_root(k),
             r,
             last,
-            &mut self.loewner,
+            &mut self.pencil,
         );
     }
 
@@ -520,7 +529,8 @@ mod tests {
     /// The roots of the pencil, relative to their condition; measured 2.8.
     const PENCIL_TOLERANCE: f64 = 11.0;
     /// The roots of exact sums of few samples, relative to the condition of the
-    /// pencil for both variants; measured 3.5.
+    /// pencil for ESPIRA-I as well as for the full and the reduced pencil;
+    /// measured 3.5, by ESPIRA-I. Both pencils stay below 2.5.
     const FEW_SAMPLES_TOLERANCE: f64 = 14.0;
     /// The root of constant samples; measured 6.1.
     const CONSTANT_TOLERANCE: f64 = 24.0;
@@ -1006,8 +1016,10 @@ mod tests {
             (4096, 1),
             (4096, 30),
         ] {
-            // The poles of so few support points take a few hundred bytes, most
-            // of them in vectors, which the estimate does not count.
+            // The poles of so few support points take a few hundred bytes. The
+            // estimate leaves out the small work arrays of `poles` and most of
+            // the scratch memory of the eigenvalue solve, which has a least size
+            // of its own; both are small next to the matrices of more points.
             if method == RootMethod::Poles && max_terms == 1 {
                 continue;
             }
@@ -1245,7 +1257,8 @@ mod tests {
         for (name, max_terms, exact) in samples_of_functions::<T>() {
             let n = exact.len();
             // No more support points than the reduction serves for.
-            let max_terms = max_terms.min(n / 3 - 2);
+            let most_reduced = PencilMethod::Reduced.most_reduced_points::<T>(n);
+            let max_terms = max_terms.min(most_reduced - 2);
             let mut support = SupportPoints::<T>::new(n, max_terms, SelectionMethod::Fast);
             let mut worst_of_function = 0.0f64;
             for eps in [1e-2, 1e-4, 1e-8, 1e-12, 0.0] {
@@ -1253,14 +1266,14 @@ mod tests {
                     let samples = samples_of_trial(trial, &exact, &mut random);
                     support.select(&samples, T::real_from_f64(eps)).unwrap();
                     let points = support.points().len();
-                    assert!(2 <= points && 3 * points <= n);
+                    assert!((2..=most_reduced).contains(&points));
 
                     let [full, reduced] = PENCIL_METHODS.map(|method| {
                         let roots = kernel.roots_of_the_loewner_pencil(&support, method);
                         let roots = roots.unwrap().len();
                         let pencil = MatRef::from_column_major_slice(
-                            &kernel.loewner,
-                            kernel.loewner.len() / (2 * points),
+                            &kernel.pencil,
+                            kernel.pencil.len() / (2 * points),
                             2 * points,
                         );
                         // Not by `singular_values` of faer, which loses
@@ -1311,7 +1324,7 @@ mod tests {
 
             kernel.form_pencil(&support, PencilMethod::Reduced);
 
-            assert_eq!(kernel.loewner.len(), rows * 10, "{n}");
+            assert_eq!(kernel.pencil.len(), rows * 10, "{n}");
         }
     }
 
