@@ -42,21 +42,17 @@
 //!    for optimal rational approximations", SIAM J. Matrix Anal. Appl. **33**
 //!    (2012) 1101-1125.
 
-use faer::diag::DiagMut;
-use faer::dyn_stack::{MemBuffer, MemStack};
-use faer::linalg::evd::{self, ComputeEigenvectors, EvdError};
-use faer::{Mat, MatRef, Par};
-use num_complex::Complex;
-use num_traits::{Float, One, Zero};
+use faer::Mat;
+use num_traits::{Float, Zero};
 
 use crate::coneigensolver::self_adjoint_coneigensolver;
+use crate::dense_decomposition::symmetric_eigen;
 use crate::error::{Error, Parameter, Stage};
 use crate::exponential_sum::{ExponentialSum, ExponentialSumRef};
 use crate::matrix_product::assign_product;
 use crate::quasi_cauchy_rrd::self_adjoint_quasi_cauchy_rrd;
-use crate::scalar::{Field, Real, Scalar};
+use crate::scalar::{Real, Scalar, sqrt};
 use crate::storage::Storage;
-use crate::vector_state::zero_upper;
 
 /// What the last truncation of a [`BalancedTruncation`] did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -343,16 +339,11 @@ fn truncate_sum<T: Scalar>(
             entry
         })
         .collect();
-    if !(0..k).all(|j| (0..k).all(|i| a1[(i, j)].is_finite())) {
-        return Err(BREAKDOWN);
-    }
 
     // A1 is symmetric: A1 = V diag(lambda) V^T with V^T V = I. The
     // transformation by V gives the truncated sum: the exponents lambda and
     // the weights square(V^T b1).
-    let (eigenvalues, v) = symmetric_eigen(a1.as_ref()).map_err(|_| Error::NoConvergence {
-        stage: Stage::Truncation,
-    })?;
+    let (eigenvalues, v) = symmetric_eigen(a1.as_ref(), Stage::Truncation)?;
     let weights: Vec<T> = (0..k)
         .map(|j| {
             let mut entry = zero;
@@ -405,128 +396,9 @@ fn retained_terms<R: Float>(sigma: &[R], eps: R) -> Result<usize, Error> {
     Ok(k)
 }
 
-/// The eigenvalues and eigenvectors of the symmetric matrix `a`, not
-/// conjugated for a complex scalar: `a = V diag(lambda) V^T` with
-/// `V^T V = I`.
-///
-/// For a real scalar it is the self-adjoint eigenvalue decomposition, which
-/// reads the lower triangle of `a`. For a complex scalar it is the general
-/// one, with each eigenvector `v` scaled so that `v^T v = 1`.
-fn symmetric_eigen<T: Scalar>(a: MatRef<'_, T>) -> Result<(Vec<T>, Mat<T>), EvdError> {
-    let n = a.nrows();
-    let par = Par::Seq;
-    let compute = ComputeEigenvectors::Yes;
-    let zero = T::from_real(Zero::zero());
-    let mut values = vec![zero; n];
-    let mut vectors = Mat::<T>::zeros(n, n);
-
-    if T::IS_REAL {
-        let mut buffer = MemBuffer::new(evd::self_adjoint_evd_scratch::<T>(
-            n,
-            compute,
-            par,
-            Default::default(),
-        ));
-        let decomposition = evd::self_adjoint_evd(
-            a,
-            DiagMut::from_slice_mut(&mut values),
-            Some(vectors.as_mut()),
-            par,
-            MemStack::new(&mut buffer),
-            Default::default(),
-        );
-        zero_upper();
-        decomposition?;
-        return Ok((values, vectors));
-    }
-
-    // The general eigenvalue decomposition of faer is written for
-    // `Complex<R>`, which is what `T` is here.
-    let complex_zero = Complex::new(Zero::zero(), Zero::zero());
-    let a = Mat::<Complex<Real<T>>>::from_fn(n, n, |i, j| {
-        Complex::new(a[(i, j)].real(), a[(i, j)].imag())
-    });
-    let mut complex_values = vec![complex_zero; n];
-    let mut complex_vectors = Mat::<Complex<Real<T>>>::zeros(n, n);
-    let mut buffer = MemBuffer::new(evd::evd_scratch::<Complex<Real<T>>>(
-        n,
-        ComputeEigenvectors::No,
-        compute,
-        par,
-        Default::default(),
-    ));
-    let decomposition = evd::evd_cplx(
-        a.as_ref(),
-        DiagMut::from_slice_mut(&mut complex_values),
-        None,
-        Some(complex_vectors.as_mut()),
-        par,
-        MemStack::new(&mut buffer),
-        Default::default(),
-    );
-    zero_upper();
-    decomposition?;
-
-    for j in 0..n {
-        values[j] = T::from_re_im(complex_values[j].re, complex_values[j].im);
-        // Enforce v^T v = 1.
-        let mut t = zero;
-        for i in 0..n {
-            let entry = complex_vectors[(i, j)];
-            let entry = T::from_re_im(entry.re, entry.im);
-            vectors[(i, j)] = entry;
-            t += entry * entry;
-        }
-        let scale = Field::div(T::from_real(One::one()), sqrt(t));
-        for i in 0..n {
-            vectors[(i, j)] *= scale;
-        }
-    }
-    Ok((values, vectors))
-}
-
-/// The square root of `z` as the oracle takes it of the weights
-/// (`Eigen::Array::sqrt`): for a real scalar that of the real number, NaN
-/// when it is negative; for a complex scalar the principal value by the
-/// formulas of Eigen's `psqrt_complex`, in its order of operations.
-///
-/// With $l = |z|$ and $\rho = \sqrt{(|x| + l) / 2}$ the root of $z = x + i y$
-/// is $\rho + i \, y / (2 \rho)$ for $x \ge 0$ and
-/// $|y| / (2 \rho) + i \operatorname{sign}(y) \, \rho$ for $x < 0$.
-fn sqrt<T: Scalar>(z: T) -> T {
-    let (x, y) = (z.real(), z.imag());
-    if T::IS_REAL {
-        return T::from_real(Float::sqrt(x));
-    }
-    let zero: Real<T> = Zero::zero();
-    let one: Real<T> = One::one();
-    let half = one / (one + one);
-
-    // The modulus, scaled by the larger component.
-    let (abs_x, abs_y) = (Float::abs(x), Float::abs(y));
-    let (larger, smaller) = (Float::max(abs_x, abs_y), Float::min(abs_x, abs_y));
-    let modulus = if smaller == zero {
-        larger
-    } else {
-        let ratio = smaller / larger;
-        larger * Float::sqrt(Float::mul_add(ratio, ratio, one))
-    };
-
-    let rho = Float::sqrt(half * (abs_x + modulus));
-    let eta = if larger == zero {
-        zero
-    } else {
-        half * (y / rho)
-    };
-    if x < zero {
-        T::from_re_im(Float::abs(eta), Float::copysign(rho, y))
-    } else {
-        T::from_re_im(rho, eta)
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use num_complex::Complex;
     use num_traits::{NumCast, ToPrimitive};
     use serde_json::Value;
 
@@ -861,21 +733,6 @@ mod tests {
         assert_eq!(roots, expected);
     }
 
-    fn the_square_root_is_the_principal_value<T: Scalar>() {
-        let of = |re: f64, im: f64| -> T {
-            T::from_re_im(NumCast::from(re).unwrap(), NumCast::from(im).unwrap())
-        };
-        assert_eq!(sqrt(of(0.0, 0.0)), of(0.0, 0.0));
-        assert_eq!(sqrt(of(4.0, 0.0)), of(2.0, 0.0));
-        if !T::IS_REAL {
-            // (3 + 4i) = (2 + i)^2, (-3 - 4i) = (1 - 2i)^2, -4 = (2i)^2
-            assert_eq!(sqrt(of(3.0, 4.0)), of(2.0, 1.0));
-            assert_eq!(sqrt(of(-3.0, -4.0)), of(1.0, -2.0));
-            assert_eq!(sqrt(of(-4.0, 0.0)), of(0.0, 2.0));
-            assert_eq!(sqrt(of(0.0, 2.0)), of(1.0, 1.0));
-        }
-    }
-
     macro_rules! tests_in_all_scalars {
         ($($test:ident),* $(,)?) => {$(
             mod $test {
@@ -904,6 +761,5 @@ mod tests {
     tests_in_all_scalars!(
         agrees_with_the_oracle,
         the_square_roots_of_the_weights_are_those_of_the_oracle,
-        the_square_root_is_the_principal_value,
     );
 }
