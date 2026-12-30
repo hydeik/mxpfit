@@ -12,13 +12,13 @@
 //! not `0.0`, and a NaN equals a NaN with the same bits.
 //!
 //! The inputs of the fits are all combinations of the lists below: the scalars
-//! ([`main`]), the shapes ([`SHAPES`]), the signals ([`Signal`]), their
+//! (`push_in_all_scalars!`), the shapes ([`SHAPES`]), the signals ([`Signal`]), their
 //! magnitudes ([`Element::MAGNITUDES`]), the grids and accuracies
 //! ([`parameters`]) and, for `FastEsprit`, the starting vectors ([`Start`]).
 //! Those of the truncations are all combinations of the scalars, the kinds of
-//! sums ([`Terms`]), their numbers of terms ([`Terms::COUNTS`]), the sizes of
+//! sums ([`SumKind`]), their numbers of terms ([`SumKind::COUNTS`]), the sizes of
 //! the weights ([`Element::MAGNITUDES`]) and of the exponents
-//! ([`Terms::RATES`]) and the accuracies ([`Terms::ACCURACIES`]).
+//! ([`SumKind::RATES`]) and the accuracies ([`SumKind::ACCURACIES`]).
 //! They are the same in every run.
 //!
 //! A solver is used for all calls of one shape, and a truncation for all sums
@@ -418,7 +418,7 @@ fn parameters() -> Vec<Parameters> {
 
 /// The kind of a sum to truncate.
 #[derive(Clone, Copy, Debug)]
-enum Terms {
+enum SumKind {
     /// Exponents over three decades, for a complex scalar with imaginary parts
     /// of their size.
     Spread,
@@ -437,7 +437,7 @@ enum Terms {
     LeftHalfPlane,
 }
 
-impl Terms {
+impl SumKind {
     const ALL: [Self; 8] = [
         Self::Spread,
         Self::Close,
@@ -818,18 +818,18 @@ fn compare<T: Element>(method: Method, shape: Shape) -> Tally {
 }
 
 /// All truncations of the sums of one kind.
-fn compare_truncations<T: Element>(terms: Terms) -> Tally {
+fn compare_truncations<T: Element>(kind: SumKind) -> Tally {
     let mut tally = Tally::default();
     let (mut baseline, mut candidate) = (T::baseline_truncation(), T::candidate_truncation());
-    for n in Terms::COUNTS {
-        for rate in Terms::RATES {
+    for n in SumKind::COUNTS {
+        for rate in SumKind::RATES {
             for magnitude in T::MAGNITUDES {
-                let (exponents, weights) = terms.sum::<T>(n, rate, magnitude);
-                for eps in Terms::ACCURACIES {
+                let (exponents, weights) = kind.sum::<T>(n, rate, magnitude);
+                for eps in SumKind::ACCURACIES {
                     for checked in [true, false] {
                         let input = || {
                             format!(
-                                "BalancedTruncation in {}\n    {} of {n} terms, {terms:?}, \
+                                "BalancedTruncation in {}\n    {} of {n} terms, {kind:?}, \
                                  rate = {rate:e}, magnitude = {magnitude:e}, eps = {eps:e}",
                                 T::NAME,
                                 if checked {
@@ -853,6 +853,17 @@ fn compare_truncations<T: Element>(terms: Terms) -> Tally {
     tally
 }
 
+/// Adds the job `$compare` with the `$argument` to `$jobs` for each of the
+/// four scalars.
+macro_rules! push_in_all_scalars {
+    ($jobs:ident, $compare:ident($($argument:ident),*)) => {
+        $jobs.push(Box::new(move || $compare::<f32>($($argument),*)));
+        $jobs.push(Box::new(move || $compare::<Complex<f32>>($($argument),*)));
+        $jobs.push(Box::new(move || $compare::<f64>($($argument),*)));
+        $jobs.push(Box::new(move || $compare::<Complex<f64>>($($argument),*)));
+    };
+}
+
 fn main() -> ExitCode {
     let mut jobs: Vec<Box<dyn Fn() -> Tally + Sync>> = Vec::new();
     for method in Method::ALL {
@@ -871,18 +882,12 @@ fn main() -> ExitCode {
             continue;
         }
         for shape in SHAPES {
-            jobs.push(Box::new(move || compare::<f32>(method, shape)));
-            jobs.push(Box::new(move || compare::<Complex<f32>>(method, shape)));
-            jobs.push(Box::new(move || compare::<f64>(method, shape)));
-            jobs.push(Box::new(move || compare::<Complex<f64>>(method, shape)));
+            push_in_all_scalars!(jobs, compare(method, shape));
         }
     }
     let fits = jobs.len();
-    for terms in Terms::ALL {
-        jobs.push(Box::new(move || compare_truncations::<f32>(terms)));
-        jobs.push(Box::new(move || compare_truncations::<Complex<f32>>(terms)));
-        jobs.push(Box::new(move || compare_truncations::<f64>(terms)));
-        jobs.push(Box::new(move || compare_truncations::<Complex<f64>>(terms)));
+    for kind in SumKind::ALL {
+        push_in_all_scalars!(jobs, compare_truncations(kind));
     }
 
     // The tallies are put together in the order of the jobs, so that the
