@@ -1,0 +1,62 @@
+# MEASUREMENT ONLY (issue #166), not to be merged. Runs on a push to its own
+# branch only. A job fails if a judged cell is beyond the limits of the
+# acceptance of issue #166; the jobs in single precision are for information.
+name: Acceptance of the reduced pencil on x86_64
+
+on:
+  push:
+    branches: [measure/166-acceptance]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+
+defaults:
+  run:
+    # With `pipefail`, so that `tee` does not hide a failure.
+    shell: bash
+
+jobs:
+  accuracy:
+    name: ${{ matrix.what }} ${{ matrix.type }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # `cells`: the number of judged cells there must be.
+          - { what: fits, type: f64, trials: 100, cells: 1029 }
+          - { what: fits, type: c64, trials: 100, cells: 1032 }
+          - { what: fits, type: f32, trials: 100, cells: 0 }
+          - { what: fits, type: c32, trials: 100, cells: 0 }
+          # Critical cells with more trials.
+          - { what: tail, type: f64, trials: 1000, cells: 24, cases: '"Dirichlet kernel" "seed 69" "H0(1+x)" "sinc" "complex Gaussian" "Dirichlet kernel N=150" "Dirichlet kernel N=168" "seed 110"' }
+          - { what: tail, type: c64, trials: 1000, cells: 18, cases: '"Dirichlet kernel" "x^2 exp(-x^2/2) N=50" "Dirichlet kernel N=150" "Dirichlet kernel N=168" "seed 171" "seed 4"' }
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # run.sh takes the baseline from the history.
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - name: The library is that of 83746d2
+        run: git diff --exit-code 83746d2 -- src Cargo.toml Cargo.lock .cargo
+      - run: |
+          mkdir out
+          { git log --oneline -1; rustc -vV; lscpu | grep -E 'Model name|^CPU\(s\)|Flags' | cut -c 1-2000; } | tee out/machine-${{ matrix.what }}-${{ matrix.type }}.txt
+      - run: tools/acceptance_166/run.sh build
+      - name: Measure
+        run: |
+          tools/acceptance_166/run.sh fits ${{ matrix.type }} ${{ matrix.trials }} ${{ matrix.cases }} > out/${{ matrix.what }}-${{ matrix.type }}.tsv
+      - name: Judge
+        run: |
+          python3 tools/acceptance_166/judge.py fits out/${{ matrix.what }}-${{ matrix.type }}.tsv --cells ${{ matrix.cells }} | tee out/${{ matrix.what }}-${{ matrix.type }}.md
+      - if: always()
+        run: cat out/*.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.what }}-${{ matrix.type }}
+          path: out
