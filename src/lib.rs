@@ -524,6 +524,7 @@ struct ReadmeDoctests;
 
 #[cfg(test)]
 mod allocations;
+mod approximant_weights;
 mod balanced_truncation;
 mod coneigensolver;
 mod dense_decomposition;

@@ -7,6 +7,7 @@ use std::fmt;
 use num_complex::Complex;
 use num_traits::NumCast;
 
+use crate::approximant_weights::SelectionMethod;
 use crate::dense_decomposition::{SingularVectors, SvdWorkspace};
 use crate::error::Error;
 use crate::espira_roots::EspiraRoots;
@@ -15,7 +16,7 @@ use crate::prony::{Grid, check_finite, check_parameters};
 use crate::root_fit::{self, RootFit, RootPolicy};
 use crate::scalar::{Real, Scalar};
 use crate::storage::Storage;
-use crate::support_points::{SelectionMethod, SupportPoints};
+use crate::support_points::SupportPoints;
 
 /// How an [`Espira`] selects the support points, and how it obtains the Prony
 /// roots from them.

@@ -349,7 +349,7 @@ mod tests {
     use num_complex::Complex;
 
     use super::*;
-    use crate::support_points::SelectionMethod;
+    use crate::approximant_weights::SelectionMethod;
     use crate::test_support::{
         C64, Random, TestScalar, assert_within, samples_of_trial, unit_root, unit_root_difference,
     };
