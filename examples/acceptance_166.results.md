@@ -22,7 +22,7 @@ The cells with 1000 trials are named in `.github/workflows/acceptance-166.yml`.
 | condition | result | |
 |---|---|---|
 | Accuracy, arm64, double precision | 0 of 2061 judged cells beyond the limits; with 1000 trials 0 of 42 | met |
-| Accuracy, x86-64, double precision | not measured yet: the workflow runs when this branch is pushed | open |
+| Accuracy, x86-64, double precision | 0 of 2061 judged cells beyond the limits; with 1000 trials 0 of 42 | met |
 | Speed, arm64, `N >= 1000`, at least 1.25 in the median on the set `174` | 1.351, from 1.347 to 1.358 in single runs | met |
 | Speed, arm64, `N = 120`, not slower | gains of 1.178 (`f64`) and 1.259 (`c64`) | met |
 
@@ -315,5 +315,365 @@ The five with the largest ratio of a quantile to that of master, residual / `eps
 | c32 | seed 153 | 297 | 1e-4 | 0.0224 / 0.0353 / 0.047 | 0.0384 / 0.0523 / 0.06 | 0.0239 / 0.0391 / 0.0458 | 3 % | 1.71 | 3 -> 3 | 2 -> 2 |
 
 Median of the ratios of all quantiles: 1.000.
+
+Single precision: for information, nothing is judged.
+
+## Accuracy on x86-64
+
+Measured by the [workflow](https://github.com/hydeik/mxpfit/actions/runs/52690177566) at bc47369, with the library of 2fda9ea. The jobs ran on different processors, which the artifacts of the run name.
+
+### `fits-f64`
+
+Cells beyond the limits. `master-again` is master with other moves of the samples.
+
+| type | cells | number | beyond, new | beyond, master-again | failed fits, master | failed fits, new | fits with another number of points | fits with `3 m <= N < 4 m` |
+|---|---|---|---|---|---|---|---|---|
+| f64 | cases of the prototype | 669 | 0 | 0 | 0 | 0 | 0 of 36900 | 1050 |
+| f64 | group `few samples` | 360 | 0 | 0 | 0 | 0 | 0 of 21000 | 16349 |
+| f64 | both, `3 m <= N < 4 m` in at least half of the fits | 321 | 0 | 0 | 0 | 0 | 0 of 17750 | 17399 |
+| f64 | both, `3 m <= N < 4 m` in some fit | 321 | 0 | 0 | 0 | 0 | 0 of 17750 | 17399 |
+| f64 | both, not reduced in any fit | 40 | 0 | 0 | 0 | 0 | 0 of 2050 | 0 |
+| f64 | `eps` raised to `100 u`, not judged | 343 | 0 | 3 | 0 | 0 | 0 of 19300 | 6099 |
+
+Cells beyond the limits, residual / `eps` as median / 90th percentile / largest:
+
+None.
+
+The same with `eps` raised to `100 u`, not judged, residual / `eps` as median / 90th percentile / largest:
+
+None.
+
+The ten cells nearest to the limits, residual / `eps` as median / 90th percentile / largest:
+
+| type | case | N | eps | master | new | master-again | share of the limit | ratio | points | terms |
+|---|---|---|---|---|---|---|---|---|---|---|
+| f64 | Dirichlet kernel N=150 | 150 | 1e-12 | 3.55 / 5.7 / 54.4 | 5.15 / 5.35 / 35.7 | 3.74 / 5.25 / 35.3 | 29 % | 1.45 | 42 -> 42 | 41 -> 41 |
+| f64 | seed 38 | 921 | 1e-12 | 0.416 / 0.572 / 0.956 | 0.449 / 0.679 / 1.04 | 0.397 / 0.591 / 0.844 | 24 % | 1.19 | 20 -> 20 | 18 -> 18 |
+| f64 | x^2 exp(-x^2/2) N=60 | 60 | 1e-12 | 4.82 / 8.97 / 13.2 | 5.62 / 9.78 / 19.6 | 5.57 / 10.8 / 15 | 23 % | 1.17 | 14 -> 14 | 13 -> 13 |
+| f64 | seed 112 | 637 | 1e-12 | 0.414 / 0.541 / 0.756 | 0.379 / 0.601 / 0.744 | 0.418 / 0.624 / 0.854 | 22 % | 1.11 | 30 -> 30 | 28 -> 28 |
+| f64 | seed 39 | 720 | 1e-12 | 0.334 / 0.561 / 0.77 | 0.374 / 0.617 / 0.78 | 0.336 / 0.515 / 0.744 | 22 % | 1.12 | 15 -> 15 | 14 -> 14 |
+| f64 | off a frequency by 0e0 | 1000 | 1e-12 | 0.236 / 0.49 / 0.888 | 0.229 / 0.532 / 0.884 | 0.247 / 0.409 / 0.806 | 22 % | 1.09 | 11 -> 11 | 10 -> 10 |
+| f64 | off a frequency by 1e-10 | 1000 | 1e-12 | 0.258 / 0.461 / 0.707 | 0.25 / 0.5 / 0.77 | 0.246 / 0.524 / 0.79 | 22 % | 1.08 | 11 -> 11 | 10 -> 10 |
+| f64 | seed 61 | 920 | 1e-12 | 0.327 / 0.44 / 0.604 | 0.355 / 0.472 / 0.793 | 0.308 / 0.456 / 0.616 | 21 % | 1.08 | 26 -> 26 | 24 -> 24 |
+| f64 | seed 109 | 959 | 1e-12 | 0.382 / 0.609 / 0.896 | 0.395 / 0.647 / 0.911 | 0.355 / 0.597 / 0.752 | 21 % | 1.06 | 24 -> 24 | 22 -> 22 |
+| f64 | x^2 exp(-x^2/2) | 256 | 1e-12 | 0.741 / 0.93 / 1.19 | 0.758 / 0.985 / 1.24 | 0.704 / 0.937 / 1.26 | 21 % | 1.06 | 16 -> 16 | 15 -> 15 |
+
+The five nearest to the limits with `3 m <= N < 4 m`, residual / `eps` as median / 90th percentile / largest:
+
+| type | case | N | eps | master | new | master-again | share of the limit | ratio | points | terms |
+|---|---|---|---|---|---|---|---|---|---|---|
+| f64 | Dirichlet kernel N=150 | 150 | 1e-12 | 3.55 / 5.7 / 54.4 | 5.15 / 5.35 / 35.7 | 3.74 / 5.25 / 35.3 | 29 % | 1.45 | 42 -> 42 | 41 -> 41 |
+| f64 | seed 158 | 106 | 1e-4 | 1.37 / 1.37 / 1.37 | 1.37 / 1.37 / 1.37 | 1.37 / 1.37 / 1.37 | 20 % | 1.00 | 27 -> 27 | 27 -> 27 |
+| f64 | sinc N=60 | 60 | 1e-8 | 1.03 / 1.03 / 1.03 | 1.03 / 1.03 / 1.03 | 1.03 / 1.03 / 1.03 | 20 % | 1.00 | 16 -> 16 | 15 -> 15 |
+| f64 | noise M=8 N/m=3.1 | 31 | 1e-8 | 1.35e+07 / 2.02e+07 / 2.93e+07 | 1.35e+07 / 2.02e+07 / 2.93e+07 | 1.46e+07 / 2.05e+07 / 3.02e+07 | 20 % | 1.00 | 9 -> 9 | 8 -> 8 |
+| f64 | noise M=8 N/m=3.1 | 31 | 1e-12 | 1.35e+11 / 2.02e+11 / 2.93e+11 | 1.35e+11 / 2.02e+11 / 2.93e+11 | 1.46e+11 / 2.05e+11 / 3.02e+11 | 20 % | 1.00 | 9 -> 9 | 8 -> 8 |
+
+The five with the largest ratio of a quantile to that of master, residual / `eps` as median / 90th percentile / largest:
+
+| type | case | N | eps | master | new | master-again | share of the limit | ratio | points | terms |
+|---|---|---|---|---|---|---|---|---|---|---|
+| f64 | seed 9 | 312 | 1e-12 | 0.00714 / 0.0172 / 0.0265 | 0.0132 / 0.0242 / 0.0316 | 0.00737 / 0.0185 / 0.0284 | 1 % | 1.85 | 5 -> 5 | 4 -> 4 |
+| f64 | seed 9 | 312 | 1e-8 | 7.14e-07 / 1.72e-06 / 2.65e-06 | 1.32e-06 / 2.42e-06 / 3.16e-06 | 7.37e-07 / 1.85e-06 / 2.84e-06 | 0 % | 1.85 | 5 -> 5 | 4 -> 4 |
+| f64 | seed 9 | 312 | 1e-4 | 7.14e-11 / 1.72e-10 / 2.65e-10 | 1.32e-10 / 2.42e-10 / 3.16e-10 | 7.37e-11 / 1.85e-10 / 2.84e-10 | 0 % | 1.85 | 5 -> 5 | 4 -> 4 |
+| f64 | seed 183 | 212 | 1e-12 | 0.0242 / 0.0473 / 0.102 | 0.0378 / 0.0632 / 0.0823 | 0.0279 / 0.0437 / 0.0614 | 3 % | 1.56 | 8 -> 8 | 6 -> 6 |
+| f64 | seed 183 | 212 | 1e-4 | 2.42e-10 / 4.73e-10 / 1.02e-09 | 3.78e-10 / 6.32e-10 / 8.23e-10 | 2.79e-10 / 4.37e-10 / 6.14e-10 | 0 % | 1.56 | 8 -> 8 | 6 -> 6 |
+
+Median of the ratios of all quantiles: 0.989.
+
+Accuracy: 0 of 1029 judged cells beyond the limits. MET
+
+### `fits-c64`
+
+Cells beyond the limits. `master-again` is master with other moves of the samples.
+
+| type | cells | number | beyond, new | beyond, master-again | failed fits, master | failed fits, new | fits with another number of points | fits with `3 m <= N < 4 m` |
+|---|---|---|---|---|---|---|---|---|
+| c64 | cases of the prototype | 672 | 0 | 0 | 0 | 0 | 0 of 37200 | 0 |
+| c64 | group `few samples` | 360 | 0 | 0 | 0 | 0 | 0 of 21000 | 14841 |
+| c64 | both, `3 m <= N < 4 m` in at least half of the fits | 266 | 0 | 0 | 0 | 0 | 0 of 14850 | 14827 |
+| c64 | both, `3 m <= N < 4 m` in some fit | 267 | 0 | 0 | 0 | 0 | 0 of 14900 | 14841 |
+| c64 | both, not reduced in any fit | 1 | 0 | 0 | 0 | 0 | 0 of 100 | 0 |
+| c64 | `eps` raised to `100 u`, not judged | 344 | 0 | 2 | 0 | 0 | 0 of 19400 | 5692 |
+
+Cells beyond the limits, residual / `eps` as median / 90th percentile / largest:
+
+None.
+
+The same with `eps` raised to `100 u`, not judged, residual / `eps` as median / 90th percentile / largest:
+
+None.
+
+The ten cells nearest to the limits, residual / `eps` as median / 90th percentile / largest:
+
+| type | case | N | eps | master | new | master-again | share of the limit | ratio | points | terms |
+|---|---|---|---|---|---|---|---|---|---|---|
+| c64 | off a frequency by 1e-3 | 1000 | 1e-12 | 0.218 / 0.447 / 0.77 | 0.246 / 0.577 / 0.745 | 0.23 / 0.359 / 0.703 | 26 % | 1.29 | 6 -> 6 | 5 -> 5 |
+| c64 | seed 68 | 710 | 1e-12 | 0.222 / 0.372 / 0.46 | 0.279 / 0.493 / 0.624 | 0.243 / 0.453 / 0.662 | 25 % | 1.33 | 6 -> 6 | 5 -> 5 |
+| c64 | seed 157 | 531 | 1e-12 | 0.228 / 0.406 / 0.548 | 0.221 / 0.452 / 0.645 | 0.275 / 0.453 / 0.526 | 22 % | 1.11 | 11 -> 11 | 10 -> 10 |
+| c64 | seed 109 | 959 | 1e-12 | 0.34 / 0.503 / 0.639 | 0.364 / 0.532 / 0.691 | 0.355 / 0.552 / 0.665 | 21 % | 1.07 | 12 -> 12 | 11 -> 11 |
+| c64 | seed 112 | 637 | 1e-12 | 0.372 / 0.529 / 0.669 | 0.363 / 0.556 / 0.638 | 0.426 / 0.569 / 0.761 | 21 % | 1.05 | 15 -> 15 | 14 -> 14 |
+| c64 | seed 38 | 921 | 1e-12 | 0.338 / 0.762 / 0.996 | 0.419 / 0.684 / 1.15 | 0.376 / 0.686 / 0.873 | 21 % | 1.24 | 10 -> 10 | 9 -> 9 |
+| c64 | Dirichlet kernel N=150 | 150 | 1e-12 | 626 / 803 / 1.39e+03 | 645 / 838 / 1.39e+03 | 627 / 823 / 970 | 21 % | 1.04 | 43 -> 43 | 39 -> 39 |
+| c64 | seed 5 | 846 | 1e-12 | 0.253 / 0.378 / 0.519 | 0.281 / 0.415 / 0.723 | 0.237 / 0.479 / 0.719 | 21 % | 1.11 | 6 -> 6 | 5 -> 5 |
+| c64 | seed 89 | 704 | 1e-12 | 0.319 / 0.448 / 0.566 | 0.289 / 0.463 / 0.56 | 0.312 / 0.429 / 0.583 | 21 % | 1.03 | 14 -> 14 | 13 -> 13 |
+| c64 | seed 171 | 657 | 1e-12 | 0.242 / 0.365 / 0.486 | 0.244 / 0.412 / 0.564 | 0.262 / 0.358 / 0.561 | 21 % | 1.13 | 11 -> 11 | 10 -> 10 |
+
+The five nearest to the limits with `3 m <= N < 4 m`, residual / `eps` as median / 90th percentile / largest:
+
+| type | case | N | eps | master | new | master-again | share of the limit | ratio | points | terms |
+|---|---|---|---|---|---|---|---|---|---|---|
+| c64 | Dirichlet kernel N=150 | 150 | 1e-12 | 626 / 803 / 1.39e+03 | 645 / 838 / 1.39e+03 | 627 / 823 / 970 | 21 % | 1.04 | 43 -> 43 | 39 -> 39 |
+| c64 | Dirichlet kernel N=168 | 168 | 1e-12 | 46.6 / 62.6 / 1.43e+03 | 48 / 53.6 / 1.38e+03 | 42.9 / 57.9 / 1.43e+03 | 21 % | 1.03 | 45 -> 45 | 43 -> 43 |
+| c64 | few, seed 23 | 45 | 1e-8 | 8.42 / 8.42 / 8.42 | 8.42 / 8.42 / 8.42 | 8.42 / 8.42 / 8.42 | 20 % | 1.00 | 13 -> 13 | 12 -> 12 |
+| c64 | few, seed 60 | 40 | 1e-8 | 1.74 / 1.74 / 1.74 | 1.74 / 1.74 / 1.74 | 1.74 / 1.74 / 1.74 | 20 % | 1.00 | 11 -> 11 | 10 -> 10 |
+| c64 | noise M=8 N/m=3.1 | 28 | 1e-4 | 1.46e+03 / 1.99e+03 / 2.84e+03 | 1.46e+03 / 1.99e+03 / 2.84e+03 | 1.51e+03 / 1.91e+03 / 2.26e+03 | 20 % | 1.00 | 9 -> 9 | 8 -> 8 |
+
+The five with the largest ratio of a quantile to that of master, residual / `eps` as median / 90th percentile / largest:
+
+| type | case | N | eps | master | new | master-again | share of the limit | ratio | points | terms |
+|---|---|---|---|---|---|---|---|---|---|---|
+| c64 | seed 196 | 389 | 1e-12 | 0.0225 / 0.046 / 0.104 | 0.0356 / 0.0882 / 0.116 | 0.0238 / 0.0566 / 0.0893 | 4 % | 1.92 | 6 -> 6 | 5 -> 5 |
+| c64 | seed 196 | 389 | 1e-8 | 2.25e-06 / 4.6e-06 / 1.04e-05 | 3.56e-06 / 8.82e-06 / 1.16e-05 | 2.38e-06 / 5.66e-06 / 8.93e-06 | 0 % | 1.92 | 6 -> 6 | 5 -> 5 |
+| c64 | seed 196 | 389 | 1e-4 | 2.25e-10 / 4.6e-10 / 1.04e-09 | 3.56e-10 / 8.82e-10 / 1.16e-09 | 2.38e-10 / 5.66e-10 / 8.93e-10 | 0 % | 1.92 | 6 -> 6 | 5 -> 5 |
+| c64 | seed 70 | 76 | 1e-12 | 0.0251 / 0.0344 / 0.0742 | 0.0269 / 0.0521 / 0.0686 | 0.0252 / 0.0574 / 0.0739 | 3 % | 1.51 | 9 -> 9 | 8 -> 8 |
+| c64 | seed 70 | 76 | 1e-8 | 2.51e-06 / 3.44e-06 / 7.42e-06 | 2.69e-06 / 5.21e-06 / 6.86e-06 | 2.52e-06 / 5.74e-06 / 7.39e-06 | 0 % | 1.51 | 9 -> 9 | 8 -> 8 |
+
+Median of the ratios of all quantiles: 0.947.
+
+Accuracy: 0 of 1032 judged cells beyond the limits. MET
+
+### `tail-f64`
+
+Cells beyond the limits. `master-again` is master with other moves of the samples.
+
+| type | cells | number | beyond, new | beyond, master-again | failed fits, master | failed fits, new | fits with another number of points | fits with `3 m <= N < 4 m` |
+|---|---|---|---|---|---|---|---|---|
+| f64 | cases of the prototype | 18 | 0 | 0 | 0 | 0 | 0 of 18000 | 0 |
+| f64 | group `few samples` | 6 | 0 | 0 | 0 | 0 | 0 of 6000 | 3000 |
+| f64 | both, `3 m <= N < 4 m` in at least half of the fits | 3 | 0 | 0 | 0 | 0 | 0 of 3000 | 3000 |
+| f64 | both, `3 m <= N < 4 m` in some fit | 3 | 0 | 0 | 0 | 0 | 0 of 3000 | 3000 |
+| f64 | both, not reduced in any fit | 0 | 0 | 0 | 0 | 0 | 0 of 0 | 0 |
+| f64 | `eps` raised to `100 u`, not judged | 8 | 0 | 0 | 0 | 0 | 0 of 8000 | 1973 |
+
+Cells beyond the limits, residual / `eps` as median / 90th percentile / largest:
+
+None.
+
+The same with `eps` raised to `100 u`, not judged, residual / `eps` as median / 90th percentile / largest:
+
+None.
+
+The ten cells nearest to the limits, residual / `eps` as median / 90th percentile / largest:
+
+| type | case | N | eps | master | new | master-again | share of the limit | ratio | points | terms |
+|---|---|---|---|---|---|---|---|---|---|---|
+| f64 | Dirichlet kernel N=150 | 150 | 1e-12 | 3.7 / 5.62 / 4.75e+03 | 5.18 / 5.33 / 4.85e+03 | 3.56 / 5.42 / 4.49e+03 | 28 % | 1.40 | 42 -> 42 | 41 -> 41 |
+| f64 | Dirichlet kernel | 2000 | 1e-8 | 1.54 / 3.9 / 14.4 | 1.69 / 3.42 / 13.9 | 1.63 / 4.1 / 14.7 | 22 % | 1.10 | 48 -> 48 | 47 -> 47 |
+| f64 | Dirichlet kernel N=168 | 168 | 1e-8 | 2.49e+03 / 2.59e+03 / 2.78e+03 | 2.49e+03 / 2.6e+03 / 2.77e+03 | 2.49e+03 / 2.61e+03 / 2.86e+03 | 20 % | 1.00 | 34 -> 34 | 33 -> 33 |
+| f64 | sinc | 1024 | 1e-4 | 0.45 / 0.45 / 0.45 | 0.45 / 0.45 / 0.45 | 0.45 / 0.45 / 0.45 | 20 % | 1.00 | 12 -> 12 | 11 -> 11 |
+| f64 | seed 69 | 329 | 1e-4 | 2.93 / 2.93 / 2.93 | 2.93 / 2.93 / 2.93 | 2.93 / 2.93 / 2.93 | 20 % | 1.00 | 20 -> 20 | 19 -> 19 |
+| f64 | complex Gaussian | 256 | 1e-4 | 0.726 / 0.726 / 0.726 | 0.726 / 0.726 / 0.726 | 0.726 / 0.726 / 0.726 | 20 % | 1.00 | 14 -> 14 | 13 -> 13 |
+| f64 | Dirichlet kernel N=150 | 150 | 1e-4 | 2.89e+03 / 2.89e+03 / 2.89e+03 | 2.89e+03 / 2.89e+03 / 2.89e+03 | 2.89e+03 / 2.89e+03 / 2.89e+03 | 20 % | 1.00 | 24 -> 24 | 26 -> 26 |
+| f64 | seed 69 | 329 | 1e-12 | 0.18 / 0.349 / 0.661 | 0.196 / 0.371 / 0.789 | 0.177 / 0.339 / 0.608 | 19 % | 1.09 | 24 -> 24 | 22 -> 22 |
+| f64 | Dirichlet kernel N=168 | 168 | 1e-12 | 1.18e+03 / 1.41e+03 / 2.01e+03 | 1.08e+03 / 1.27e+03 / 1.72e+03 | 1.18e+03 / 1.41e+03 / 1.83e+03 | 18 % | 0.91 | 48 -> 48 | 44 -> 44 |
+| f64 | complex Gaussian | 256 | 1e-12 | 4.42 / 6.84 / 10.4 | 3.04 / 3.18 / 3.34 | 4.52 / 7.02 / 11.2 | 14 % | 0.69 | 24 -> 24 | 23 -> 23 |
+
+The five nearest to the limits with `3 m <= N < 4 m`, residual / `eps` as median / 90th percentile / largest:
+
+| type | case | N | eps | master | new | master-again | share of the limit | ratio | points | terms |
+|---|---|---|---|---|---|---|---|---|---|---|
+| f64 | Dirichlet kernel N=150 | 150 | 1e-12 | 3.7 / 5.62 / 4.75e+03 | 5.18 / 5.33 / 4.85e+03 | 3.56 / 5.42 / 4.49e+03 | 28 % | 1.40 | 42 -> 42 | 41 -> 41 |
+| f64 | Dirichlet kernel N=168 | 168 | 1e-12 | 1.18e+03 / 1.41e+03 / 2.01e+03 | 1.08e+03 / 1.27e+03 / 1.72e+03 | 1.18e+03 / 1.41e+03 / 1.83e+03 | 18 % | 0.91 | 48 -> 48 | 44 -> 44 |
+| f64 | Dirichlet kernel N=150 | 150 | 1e-8 | 0.0362 / 0.0382 / 0.0435 | 0.0363 / 0.0381 / 0.0426 | 0.0363 / 0.0382 / 0.042 | 2 % | 1.00 | 38 -> 38 | 40 -> 40 |
+
+The five with the largest ratio of a quantile to that of master, residual / `eps` as median / 90th percentile / largest:
+
+| type | case | N | eps | master | new | master-again | share of the limit | ratio | points | terms |
+|---|---|---|---|---|---|---|---|---|---|---|
+| f64 | Dirichlet kernel N=150 | 150 | 1e-12 | 3.7 / 5.62 / 4.75e+03 | 5.18 / 5.33 / 4.85e+03 | 3.56 / 5.42 / 4.49e+03 | 28 % | 1.40 | 42 -> 42 | 41 -> 41 |
+| f64 | Dirichlet kernel | 2000 | 1e-8 | 1.54 / 3.9 / 14.4 | 1.69 / 3.42 / 13.9 | 1.63 / 4.1 / 14.7 | 22 % | 1.10 | 48 -> 48 | 47 -> 47 |
+| f64 | seed 69 | 329 | 1e-8 | 1.8e-05 / 3.48e-05 / 6.61e-05 | 1.97e-05 / 3.74e-05 / 7.89e-05 | 1.77e-05 / 3.39e-05 / 6.08e-05 | 0 % | 1.09 | 24 -> 24 | 22 -> 22 |
+| f64 | seed 69 | 329 | 1e-12 | 0.18 / 0.349 / 0.661 | 0.196 / 0.371 / 0.789 | 0.177 / 0.339 / 0.608 | 19 % | 1.09 | 24 -> 24 | 22 -> 22 |
+| f64 | seed 110 | 215 | 1e-12 | 0.0407 / 0.0726 / 0.137 | 0.0418 / 0.075 / 0.137 | 0.0408 / 0.078 / 0.147 | 4 % | 1.03 | 16 -> 16 | 14 -> 14 |
+
+Median of the ratios of all quantiles: 1.000.
+
+Accuracy: 0 of 24 judged cells beyond the limits. MET
+
+### `tail-c64`
+
+Cells beyond the limits. `master-again` is master with other moves of the samples.
+
+| type | cells | number | beyond, new | beyond, master-again | failed fits, master | failed fits, new | fits with another number of points | fits with `3 m <= N < 4 m` |
+|---|---|---|---|---|---|---|---|---|
+| c64 | cases of the prototype | 9 | 0 | 0 | 0 | 0 | 0 of 9000 | 0 |
+| c64 | group `few samples` | 9 | 0 | 0 | 0 | 0 | 0 of 9000 | 3000 |
+| c64 | both, `3 m <= N < 4 m` in at least half of the fits | 3 | 0 | 0 | 0 | 0 | 0 of 3000 | 3000 |
+| c64 | both, `3 m <= N < 4 m` in some fit | 3 | 0 | 0 | 0 | 0 | 0 of 3000 | 3000 |
+| c64 | both, not reduced in any fit | 0 | 0 | 0 | 0 | 0 | 0 of 0 | 0 |
+| c64 | `eps` raised to `100 u`, not judged | 6 | 0 | 0 | 0 | 0 | 0 of 6000 | 3000 |
+
+Cells beyond the limits, residual / `eps` as median / 90th percentile / largest:
+
+None.
+
+The same with `eps` raised to `100 u`, not judged, residual / `eps` as median / 90th percentile / largest:
+
+None.
+
+The ten cells nearest to the limits, residual / `eps` as median / 90th percentile / largest:
+
+| type | case | N | eps | master | new | master-again | share of the limit | ratio | points | terms |
+|---|---|---|---|---|---|---|---|---|---|---|
+| c64 | Dirichlet kernel | 2000 | 1e-12 | 1.78e+03 / 2.64e+03 / 1.36e+04 | 1.79e+03 / 3.66e+03 / 1.88e+04 | 1.83e+03 / 2.62e+03 / 2.22e+04 | 28 % | 1.38 | 54 -> 54 | 50 -> 50 |
+| c64 | Dirichlet kernel N=168 | 168 | 1e-12 | 44.3 / 59 / 1.47e+03 | 47.8 / 52.6 / 1.38e+03 | 42.8 / 56.8 / 1.48e+03 | 22 % | 1.08 | 45 -> 45 | 43 -> 43 |
+| c64 | Dirichlet kernel N=150 | 150 | 1e-12 | 624 / 817 / 2.97e+03 | 660 / 847 / 2.99e+03 | 627 / 829 / 1.56e+03 | 21 % | 1.06 | 43 -> 43 | 39 -> 39 |
+| c64 | seed 171 | 657 | 1e-12 | 0.236 / 0.373 / 0.69 | 0.244 / 0.412 / 0.658 | 0.236 / 0.373 / 0.683 | 21 % | 1.10 | 11 -> 11 | 10 -> 10 |
+| c64 | x^2 exp(-x^2/2) N=50 | 50 | 1e-12 | 5.5 / 12 / 22.7 | 5.51 / 11.9 / 20 | 5.74 / 12.4 / 26.8 | 20 % | 1.00 | 12 -> 12 | 11 -> 11 |
+| c64 | seed 171 | 657 | 1e-4 | 4.19 / 4.19 / 4.19 | 4.19 / 4.19 / 4.19 | 4.19 / 4.19 / 4.19 | 20 % | 1.00 | 9 -> 9 | 8 -> 8 |
+| c64 | Dirichlet kernel N=150 | 150 | 1e-4 | 0.601 / 0.601 / 0.601 | 0.601 / 0.601 / 0.601 | 0.601 / 0.601 / 0.601 | 20 % | 1.00 | 21 -> 21 | 20 -> 20 |
+| c64 | Dirichlet kernel | 2000 | 1e-8 | 0.0473 / 0.602 / 8.26 | 0.0461 / 0.555 / 4.25 | 0.0423 / 0.532 / 7.98 | 18 % | 0.97 | 48 -> 48 | 47 -> 47 |
+| c64 | Dirichlet kernel N=150 | 150 | 1e-8 | 0.216 / 0.246 / 0.468 | 0.223 / 0.256 / 0.475 | 0.216 / 0.243 / 0.292 | 13 % | 1.04 | 38 -> 38 | 37 -> 37 |
+| c64 | seed 4 | 563 | 1e-12 | 0.0647 / 0.151 / 0.331 | 0.0833 / 0.175 / 0.331 | 0.0667 / 0.14 / 0.335 | 9 % | 1.29 | 6 -> 6 | 5 -> 5 |
+
+The five nearest to the limits with `3 m <= N < 4 m`, residual / `eps` as median / 90th percentile / largest:
+
+| type | case | N | eps | master | new | master-again | share of the limit | ratio | points | terms |
+|---|---|---|---|---|---|---|---|---|---|---|
+| c64 | Dirichlet kernel N=168 | 168 | 1e-12 | 44.3 / 59 / 1.47e+03 | 47.8 / 52.6 / 1.38e+03 | 42.8 / 56.8 / 1.48e+03 | 22 % | 1.08 | 45 -> 45 | 43 -> 43 |
+| c64 | Dirichlet kernel N=150 | 150 | 1e-12 | 624 / 817 / 2.97e+03 | 660 / 847 / 2.99e+03 | 627 / 829 / 1.56e+03 | 21 % | 1.06 | 43 -> 43 | 39 -> 39 |
+| c64 | Dirichlet kernel N=150 | 150 | 1e-8 | 0.216 / 0.246 / 0.468 | 0.223 / 0.256 / 0.475 | 0.216 / 0.243 / 0.292 | 13 % | 1.04 | 38 -> 38 | 37 -> 37 |
+
+The five with the largest ratio of a quantile to that of master, residual / `eps` as median / 90th percentile / largest:
+
+| type | case | N | eps | master | new | master-again | share of the limit | ratio | points | terms |
+|---|---|---|---|---|---|---|---|---|---|---|
+| c64 | Dirichlet kernel | 2000 | 1e-12 | 1.78e+03 / 2.64e+03 / 1.36e+04 | 1.79e+03 / 3.66e+03 / 1.88e+04 | 1.83e+03 / 2.62e+03 / 2.22e+04 | 28 % | 1.38 | 54 -> 54 | 50 -> 50 |
+| c64 | seed 4 | 563 | 1e-12 | 0.0647 / 0.151 / 0.331 | 0.0833 / 0.175 / 0.331 | 0.0667 / 0.14 / 0.335 | 9 % | 1.29 | 6 -> 6 | 5 -> 5 |
+| c64 | seed 4 | 563 | 1e-8 | 6.47e-06 / 1.51e-05 / 3.31e-05 | 8.33e-06 / 1.75e-05 / 3.31e-05 | 6.67e-06 / 1.4e-05 / 3.35e-05 | 0 % | 1.29 | 6 -> 6 | 5 -> 5 |
+| c64 | seed 4 | 563 | 1e-4 | 6.47e-10 / 1.51e-09 / 3.31e-09 | 8.33e-10 / 1.75e-09 / 3.31e-09 | 6.67e-10 / 1.4e-09 / 3.35e-09 | 0 % | 1.29 | 6 -> 6 | 5 -> 5 |
+| c64 | seed 171 | 657 | 1e-12 | 0.236 / 0.373 / 0.69 | 0.244 / 0.412 / 0.658 | 0.236 / 0.373 / 0.683 | 21 % | 1.10 | 11 -> 11 | 10 -> 10 |
+
+Median of the ratios of all quantiles: 1.001.
+
+Accuracy: 0 of 18 judged cells beyond the limits. MET
+
+### `fits-f32`
+
+Cells beyond the limits. `master-again` is master with other moves of the samples.
+
+| type | cells | number | beyond, new | beyond, master-again | failed fits, master | failed fits, new | fits with another number of points | fits with `3 m <= N < 4 m` |
+|---|---|---|---|---|---|---|---|---|
+| f32 | cases of the prototype | 669 | 0 | 0 | 0 | 0 | 0 of 36900 | 600 |
+| f32 | group `few samples` | 360 | 0 | 0 | 0 | 0 | 0 of 21000 | 13324 |
+| f32 | both, `3 m <= N < 4 m` in at least half of the fits | 258 | 0 | 0 | 0 | 0 | 0 of 14250 | 13924 |
+| f32 | both, `3 m <= N < 4 m` in some fit | 258 | 0 | 0 | 0 | 0 | 0 of 14250 | 13924 |
+| f32 | both, not reduced in any fit | 21 | 0 | 0 | 0 | 0 | 0 of 1050 | 0 |
+| f32 | `eps` raised to `100 u`, not judged | 343 | 0 | 0 | 0 | 0 | 0 of 19300 | 5408 |
+
+Cells beyond the limits, residual / `eps` as median / 90th percentile / largest:
+
+None.
+
+The same with `eps` raised to `100 u`, not judged, residual / `eps` as median / 90th percentile / largest:
+
+None.
+
+The ten cells nearest to the limits, residual / `eps` as median / 90th percentile / largest:
+
+| type | case | N | eps | master | new | master-again | share of the limit | ratio | points | terms |
+|---|---|---|---|---|---|---|---|---|---|---|
+| f32 | seed 188 | 416 | 1e-4 | 0.521 / 0.831 / 0.942 | 0.772 / 1.21 / 1.65 | 0.524 / 0.717 / 0.861 | 30 % | 1.48 | 21 -> 21 | 20 -> 20 |
+| f32 | Dirichlet kernel N=150 | 150 | 1e-3 | 9.74 / 17.3 / 194 | 9.75 / 25.3 / 338 | 9.77 / 63.6 / 243 | 29 % | 1.46 | 20 -> 20 | 19 -> 19 |
+| f32 | seed 100 | 684 | 1e-4 | 0.828 / 1.66 / 2.87 | 1.13 / 1.83 / 2.71 | 1.06 / 1.87 / 2.69 | 27 % | 1.37 | 18 -> 18 | 16 -> 16 |
+| f32 | seed 149 | 333 | 1e-4 | 0.255 / 0.413 / 0.746 | 0.3 / 0.561 / 0.928 | 0.231 / 0.563 / 0.953 | 27 % | 1.36 | 18 -> 18 | 16 -> 16 |
+| f32 | seed 71 | 318 | 1e-4 | 0.406 / 0.671 / 1.32 | 0.462 / 0.902 / 1.5 | 0.351 / 0.716 / 0.896 | 27 % | 1.34 | 18 -> 18 | 16 -> 16 |
+| f32 | seed 159 | 556 | 1e-4 | 0.711 / 1.88 / 3.23 | 0.943 / 2.02 / 3.25 | 0.757 / 1.93 / 2.59 | 27 % | 1.33 | 5 -> 5 | 4 -> 4 |
+| f32 | off a frequency by 1e-6 | 1000 | 1e-4 | 1.21 / 1.98 / 3.62 | 1.22 / 2.58 / 3.74 | 1.18 / 2.67 / 4.47 | 26 % | 1.30 | 11 -> 11 | 10 -> 10 |
+| f32 | seed 16 | 763 | 1e-4 | 2.28 / 2.69 / 3.29 | 2.73 / 3.41 / 4.08 | 2.45 / 3.01 / 3.87 | 25 % | 1.27 | 16 -> 16 | 14 -> 14 |
+| f32 | 14 terms, each 1e-1 of the last | 1024 | 1e-4 | 1.19 / 1.87 / 2.61 | 1.49 / 2.22 / 3.14 | 1.26 / 1.88 / 3.41 | 25 % | 1.25 | 10 -> 10 | 8 -> 8 |
+| f32 | seed 109 | 959 | 1e-4 | 1.92 / 3.35 / 4.39 | 1.86 / 4.15 / 5.34 | 1.81 / 4.15 / 5.13 | 25 % | 1.24 | 24 -> 24 | 22 -> 22 |
+
+The five nearest to the limits with `3 m <= N < 4 m`, residual / `eps` as median / 90th percentile / largest:
+
+| type | case | N | eps | master | new | master-again | share of the limit | ratio | points | terms |
+|---|---|---|---|---|---|---|---|---|---|---|
+| f32 | seed 111 | 76 | 1e-4 | 0.946 / 0.998 / 1.07 | 0.973 / 1 / 1.03 | 0.95 / 0.986 / 1.02 | 21 % | 1.03 | 21 -> 21 | 20 -> 20 |
+| f32 | few, seed 28 | 94 | 1e-3 | 0.492 / 0.511 / 0.531 | 0.506 / 0.516 / 0.523 | 0.491 / 0.507 / 0.514 | 21 % | 1.03 | 24 -> 24 | 23 -> 23 |
+| f32 | seed 60 | 81 | 1e-4 | 0.77 / 0.82 / 0.849 | 0.778 / 0.836 / 0.914 | 0.745 / 0.821 / 0.902 | 20 % | 1.02 | 22 -> 22 | 21 -> 21 |
+| f32 | seed 158 | 106 | 1e-4 | 1.4 / 1.6 / 1.8 | 1.43 / 1.55 / 1.64 | 1.44 / 1.62 / 1.71 | 20 % | 1.02 | 27 -> 27 | 27 -> 27 |
+| f32 | seed 140 | 92 | 1e-4 | 2.85 / 2.97 / 3.22 | 2.85 / 3.01 / 3.05 | 2.81 / 3 / 3.13 | 20 % | 1.01 | 25 -> 25 | 25 -> 25 |
+
+The five with the largest ratio of a quantile to that of master, residual / `eps` as median / 90th percentile / largest:
+
+| type | case | N | eps | master | new | master-again | share of the limit | ratio | points | terms |
+|---|---|---|---|---|---|---|---|---|---|---|
+| f32 | seed 123 | 203 | 1e-4 | 0.116 / 0.257 / 0.334 | 0.188 / 0.348 / 0.495 | 0.12 / 0.225 / 0.345 | 17 % | 1.62 | 12 -> 12 | 10 -> 10 |
+| f32 | seed 123 | 203 | 1e-3 | 0.0116 / 0.0257 / 0.0334 | 0.0188 / 0.0348 / 0.0495 | 0.012 / 0.0225 / 0.0345 | 2 % | 1.62 | 12 -> 12 | 10 -> 10 |
+| f32 | seed 156 | 70 | 1e-4 | 0.0324 / 0.0697 / 0.0936 | 0.0502 / 0.0887 / 0.178 | 0.0393 / 0.0802 / 0.13 | 4 % | 1.55 | 11 -> 11 | 10 -> 10 |
+| f32 | seed 196 | 389 | 1e-4 | 0.16 / 0.317 / 0.456 | 0.239 / 0.407 / 0.636 | 0.181 / 0.3 / 0.453 | 20 % | 1.49 | 12 -> 12 | 10 -> 10 |
+| f32 | seed 196 | 389 | 1e-3 | 0.016 / 0.0317 / 0.0456 | 0.0239 / 0.0407 / 0.0636 | 0.0181 / 0.03 / 0.0453 | 2 % | 1.49 | 12 -> 12 | 10 -> 10 |
+
+Median of the ratios of all quantiles: 1.000.
+
+Single precision: for information, nothing is judged.
+
+### `fits-c32`
+
+Cells beyond the limits. `master-again` is master with other moves of the samples.
+
+| type | cells | number | beyond, new | beyond, master-again | failed fits, master | failed fits, new | fits with another number of points | fits with `3 m <= N < 4 m` |
+|---|---|---|---|---|---|---|---|---|
+| c32 | cases of the prototype | 672 | 0 | 0 | 0 | 0 | 0 of 37200 | 0 |
+| c32 | group `few samples` | 360 | 0 | 0 | 0 | 0 | 0 of 21000 | 9284 |
+| c32 | both, `3 m <= N < 4 m` in at least half of the fits | 162 | 0 | 0 | 0 | 0 | 0 of 9300 | 9284 |
+| c32 | both, `3 m <= N < 4 m` in some fit | 162 | 0 | 0 | 0 | 0 | 0 of 9300 | 9284 |
+| c32 | both, not reduced in any fit | 0 | 0 | 0 | 0 | 0 | 0 of 0 | 0 |
+| c32 | `eps` raised to `100 u`, not judged | 344 | 0 | 0 | 0 | 0 | 0 of 19400 | 4544 |
+
+Cells beyond the limits, residual / `eps` as median / 90th percentile / largest:
+
+None.
+
+The same with `eps` raised to `100 u`, not judged, residual / `eps` as median / 90th percentile / largest:
+
+None.
+
+The ten cells nearest to the limits, residual / `eps` as median / 90th percentile / largest:
+
+| type | case | N | eps | master | new | master-again | share of the limit | ratio | points | terms |
+|---|---|---|---|---|---|---|---|---|---|---|
+| c32 | seed 8 | 849 | 1e-4 | 0.578 / 1.18 / 1.75 | 1.47 / 1.83 / 2 | 0.578 / 0.936 / 1.4 | 51 % | 2.55 | 3 -> 3 | 2 -> 2 |
+| c32 | seed 5 | 846 | 1e-4 | 0.794 / 1.85 / 2.54 | 1.17 / 1.97 / 2.9 | 0.835 / 2.07 / 3.37 | 29 % | 1.47 | 6 -> 6 | 5 -> 5 |
+| c32 | seed 147 | 258 | 1e-4 | 0.445 / 0.658 / 0.916 | 0.525 / 0.962 / 1.09 | 0.368 / 0.822 / 1.07 | 29 % | 1.46 | 10 -> 10 | 9 -> 9 |
+| c32 | seed 83 | 769 | 1e-4 | 0.393 / 0.95 / 1.52 | 0.529 / 0.945 / 1.01 | 0.429 / 1.13 / 1.59 | 26 % | 1.35 | 3 -> 3 | 2 -> 2 |
+| c32 | seed 23 | 567 | 1e-4 | 0.297 / 0.427 / 0.496 | 0.363 / 0.561 / 0.635 | 0.273 / 0.469 / 0.653 | 26 % | 1.31 | 14 -> 14 | 13 -> 13 |
+| c32 | seed 68 | 710 | 1e-4 | 0.703 / 1.3 / 2.32 | 0.892 / 1.7 / 2.47 | 1.05 / 1.86 / 2.31 | 26 % | 1.31 | 6 -> 6 | 5 -> 5 |
+| c32 | off a frequency by 1e-3 | 1000 | 1e-4 | 1.35 / 2.44 / 3.47 | 1.66 / 3.18 / 5.1 | 1.21 / 2.81 / 3.86 | 26 % | 1.30 | 6 -> 6 | 5 -> 5 |
+| c32 | seed 112 | 637 | 1e-4 | 1.03 / 1.41 / 2 | 0.98 / 1.81 / 2.39 | 1.09 / 1.46 / 2.09 | 26 % | 1.29 | 15 -> 15 | 14 -> 14 |
+| c32 | 5 terms, each 1e-3 of the last | 1024 | 1e-4 | 0.372 / 0.931 / 1.55 | 0.503 / 0.915 / 1.33 | 0.37 / 0.747 / 1.76 | 25 % | 1.35 | 3 -> 3 | 2 -> 2 |
+| c32 | seed 160 | 201 | 1e-4 | 0.398 / 0.558 / 1.06 | 0.397 / 0.697 / 1.25 | 0.387 / 0.687 / 1.12 | 25 % | 1.25 | 10 -> 10 | 9 -> 9 |
+
+The five nearest to the limits with `3 m <= N < 4 m`, residual / `eps` as median / 90th percentile / largest:
+
+| type | case | N | eps | master | new | master-again | share of the limit | ratio | points | terms |
+|---|---|---|---|---|---|---|---|---|---|---|
+| c32 | few, seed 90 | 35 | 1e-3 | 0.884 / 0.889 / 0.894 | 0.888 / 0.89 / 0.894 | 0.884 / 0.888 / 0.891 | 20 % | 1.00 | 9 -> 9 | 8 -> 8 |
+| c32 | few, seed 34 | 39 | 1e-4 | 0.77 / 0.79 / 0.807 | 0.772 / 0.785 / 0.8 | 0.768 / 0.794 / 0.815 | 20 % | 1.00 | 10 -> 10 | 9 -> 9 |
+| c32 | few, seed 92 | 35 | 1e-4 | 0.873 / 0.886 / 0.897 | 0.874 / 0.884 / 0.896 | 0.878 / 0.893 / 0.896 | 20 % | 1.00 | 9 -> 9 | 8 -> 8 |
+| c32 | few, seed 98 | 30 | 1e-3 | 0.684 / 0.687 / 0.689 | 0.685 / 0.687 / 0.688 | 0.685 / 0.687 / 0.689 | 20 % | 1.00 | 8 -> 8 | 7 -> 7 |
+| c32 | few, seed 52 | 36 | 1e-4 | 2.18 / 2.2 / 2.21 | 2.18 / 2.19 / 2.21 | 2.18 / 2.2 / 2.21 | 20 % | 1.00 | 10 -> 10 | 9 -> 9 |
+
+The five with the largest ratio of a quantile to that of master, residual / `eps` as median / 90th percentile / largest:
+
+| type | case | N | eps | master | new | master-again | share of the limit | ratio | points | terms |
+|---|---|---|---|---|---|---|---|---|---|---|
+| c32 | seed 172 | 97 | 1e-4 | 0.051 / 0.11 / 0.16 | 0.133 / 0.177 / 0.223 | 0.0652 / 0.128 / 0.169 | 9 % | 2.60 | 4 -> 4 | 3 -> 3 |
+| c32 | seed 8 | 849 | 1e-4 | 0.578 / 1.18 / 1.75 | 1.47 / 1.83 / 2 | 0.578 / 0.936 / 1.4 | 51 % | 2.55 | 3 -> 3 | 2 -> 2 |
+| c32 | seed 98 | 245 | 1e-4 | 0.265 / 0.621 / 0.833 | 0.403 / 0.544 / 0.928 | 0.334 / 0.623 / 1.04 | 20 % | 1.52 | 6 -> 6 | 5 -> 5 |
+| c32 | seed 5 | 846 | 1e-4 | 0.794 / 1.85 / 2.54 | 1.17 / 1.97 / 2.9 | 0.835 / 2.07 / 3.37 | 29 % | 1.47 | 6 -> 6 | 5 -> 5 |
+| c32 | seed 153 | 297 | 1e-4 | 0.024 / 0.034 / 0.044 | 0.035 / 0.0473 / 0.0568 | 0.0216 / 0.0339 / 0.0473 | 2 % | 1.46 | 3 -> 3 | 2 -> 2 |
+
+Median of the ratios of all quantiles: 0.999.
 
 Single precision: for information, nothing is judged.
