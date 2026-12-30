@@ -93,6 +93,16 @@ pub(crate) fn peak_bytes(f: impl FnOnce()) -> usize {
     (BYTES.get().peak - before) as usize
 }
 
+/// The bytes the current thread holds for the value of `f` once `f` has
+/// returned, without what `f` has released again.
+pub(crate) fn held_bytes<R>(f: impl FnOnce() -> R) -> usize {
+    let before = BYTES.get().held;
+    let value = f();
+    let held = BYTES.get().held - before;
+    drop(value);
+    held as usize
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -126,6 +136,16 @@ mod tests {
         });
         // The old block and the new one, for the entry and 700 more.
         assert_eq!(peak, 400 + 701);
+    }
+
+    #[test]
+    fn the_bytes_held_are_those_of_the_value() {
+        let held = held_bytes(|| {
+            drop(std::hint::black_box(vec![0u8; 1300]));
+            std::hint::black_box(vec![0u8; 400])
+        });
+
+        assert_eq!(held, 400);
     }
 
     #[test]

@@ -25,7 +25,6 @@
 use num_complex::Complex;
 use num_traits::{Float, One, Zero};
 
-use crate::dense_decomposition::{EigenvalueWorkspace, SingularVectors, SvdWorkspace};
 use crate::error::{Error, Stage};
 use crate::exponential_sum::ExponentialSum;
 use crate::prony::{ComplexOf, Grid, is_below_normal, real_of, to_complex};
@@ -129,6 +128,15 @@ impl<T: Scalar> RootFit<T> {
             refit_roots: Vec::new(),
             solve: WeightsWorkspace::new(),
         }
+    }
+
+    /// The large buffers of a fit of `max_terms` terms to `n_samples` samples.
+    /// Nothing is allocated.
+    pub(crate) fn storage(n_samples: usize, max_terms: usize) -> Storage {
+        WeightsWorkspace::<ComplexOf<T>>::storage(n_samples, max_terms)
+            // The scaled samples, and those in the complex type.
+            .vectors::<T>(1, n_samples)
+            .vectors::<ComplexOf<T>>(1, n_samples)
     }
 
     /// Takes the samples of a fit and returns them times the power of two
@@ -335,35 +343,6 @@ fn largest_modulus_of_term<T: Scalar>(
     weight.abs() * Float::max(Real::<T>::one(), Float::powf(z.abs(), last))
 }
 
-/// The buffers every solver needs in a fit of `max_terms` terms to
-/// `n_samples` samples, beside those of its own: the scaled and the complex
-/// samples, the Prony roots with the matrix they are computed from, and the
-/// weights. A solver adds its own buffers and checks the sum before it
-/// allocates anything.
-pub(crate) fn fit_storage<T: Scalar>(n_samples: usize, max_terms: usize) -> Storage {
-    let (n, m) = (n_samples, max_terms);
-    Storage::new()
-        // The scaled samples.
-        .vectors::<T>(1, n)
-        // The complex samples, the two residuals of that length of the conjugate
-        // gradient iteration, and the right-hand side of the dense solve.
-        .vectors::<ComplexOf<T>>(4, n)
-        // The spectral matrix and its eigenvalue solve.
-        .matrices::<T>(1, m, m)
-        .and(EigenvalueWorkspace::<T>::storage(m))
-        // The factorization of the Gramian, in double precision.
-        .matrices::<Complex<f64>>(1, m, m)
-        // Of the dense solve, the Vandermonde matrix, then the triangular
-        // factor and its singular value decomposition.
-        .matrices::<ComplexOf<T>>(1, n, m)
-        .matrices::<ComplexOf<T>>(1, m, m)
-        .and(SvdWorkspace::<ComplexOf<T>>::storage(
-            m,
-            m,
-            SingularVectors::ThinBoth,
-        ))
-}
-
 /// The power of two $p$ of the largest sample, by the larger of the moduli
 /// of its real and imaginary parts, which neither overflows nor underflows:
 /// that part is $m \\, 2^p$ with $1 \\le m < 2$. Zero for samples that are
@@ -567,7 +546,7 @@ fn relative_residual<T: Scalar>(largest_residual: Option<Real<T>>, samples: &[T]
 mod tests {
     use super::*;
     use crate::allocations;
-    use crate::test_support::{C64, TestScalar, in_all_scalars};
+    use crate::test_support::{C64, Random, TestScalar, in_all_scalars, noise};
 
     macro_rules! in_real_scalars {
         ($test:ident) => {
@@ -1099,5 +1078,54 @@ mod tests {
     #[test]
     fn an_infinite_root_is_dropped_in_all_scalars() {
         in_all_scalars!(an_infinite_root_is_dropped);
+    }
+
+    /// The estimate against the bytes held after a fit whose weights come from
+    /// the dense solve: with many terms and with one, for which the samples
+    /// count.
+    fn the_storage_is_close_to_what_is_held<T: TestScalar>() {
+        for (n_samples, terms) in [(1000, 100), (1000, 300), (100_000, 1)] {
+            let roots: Vec<_> = (0..terms)
+                .map(|k| {
+                    let turn = (k as f64 + 0.3) / terms as f64;
+                    let z = C64::from_polar(0.999, std::f64::consts::TAU * turn);
+                    root::<T>(z.re, z.im)
+                })
+                .collect();
+            let samples: Vec<T> = noise(&mut Random(1621), n_samples);
+            let grid = Grid {
+                x0: Real::<T>::zero(),
+                delta: Real::<T>::one(),
+            };
+            let policy = RootPolicy::RefitAfterMiss {
+                eps: Real::<T>::epsilon(),
+            };
+
+            let run = || {
+                let mut root_fit = RootFit::<T>::new();
+                root_fit.scale(&samples).unwrap();
+                let fitted = root_fit.fit(&roots, grid, policy).unwrap();
+                assert!(matches!(fitted.weights_path, WeightsPath::Dense { .. }));
+                root_fit
+            };
+            // The library of the matrix products keeps a buffer of the size of
+            // the cache for each thread, from the first large product on.
+            drop(run());
+            let held = allocations::held_bytes(run);
+
+            let counted = RootFit::<T>::storage(n_samples, terms).bytes().unwrap();
+            let ratio = counted as f64 / held as f64;
+            eprintln!("{}, {n_samples}, {terms}: {ratio:.3}", T::TAG);
+            assert!(
+                (0.9..1.1).contains(&ratio),
+                "{}, {n_samples}, {terms}: {ratio}",
+                T::TAG
+            );
+        }
+    }
+
+    #[test]
+    fn the_storage_is_close_to_what_is_held_in_all_scalars() {
+        in_all_scalars!(the_storage_is_close_to_what_is_held);
     }
 }

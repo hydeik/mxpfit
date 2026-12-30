@@ -151,7 +151,7 @@ impl<T: Scalar> BalancedTruncation<T> {
     ///
     /// - [`Error::InvalidParameter`] with [`Parameter::Eps`] when `eps` is
     ///   not a positive finite number;
-    /// - [`Error::StorageTooLarge`] when an upper estimate of the storage,
+    /// - [`Error::StorageTooLarge`] when an estimate of the storage,
     ///   for a truncation of this number of terms that discards none, exceeds
     ///   `isize::MAX` bytes. The bound is on the address space: without the
     ///   memory for a storage within it, the call aborts the process, see
@@ -195,7 +195,7 @@ impl<T: Scalar> BalancedTruncation<T> {
     ///
     /// Those of [`truncate`](Self::truncate) except
     /// [`Error::ExponentNotInRightHalfPlane`] and [`Error::NegativeWeight`].
-    /// The upper estimate of the storage is checked as in `truncate`: a bound
+    /// The estimate of the storage is checked as in `truncate`: a bound
     /// on the address space, within which a lack of memory still aborts the
     /// process, see [Memory](crate#memory).
     pub fn truncate_unchecked(

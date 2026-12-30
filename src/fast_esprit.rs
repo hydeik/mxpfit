@@ -15,7 +15,7 @@ use num_traits::One;
 use crate::error::Error;
 use crate::exponential_sum::ExponentialSum;
 use crate::prony::{Dimensions, Grid, PronyRoots, check_finite, check_parameters};
-use crate::root_fit::{self, RootFit, RootPolicy};
+use crate::root_fit::{RootFit, RootPolicy};
 use crate::scalar::{Real, Scalar};
 use crate::signal_subspace::SignalSubspace;
 use crate::storage::Storage;
@@ -311,7 +311,7 @@ impl<T: Scalar> FastEsprit<T> {
     ///
     /// - [`Error::InvalidDimensions`] unless
     ///   `1 <= max_terms <= min(window_len, n_samples - window_len + 1)`;
-    /// - [`Error::StorageTooLarge`] when an upper estimate of the storage of
+    /// - [`Error::StorageTooLarge`] when an estimate of the storage of
     ///   the solver, for the largest fit of `max_terms` terms, exceeds
     ///   `isize::MAX` bytes. The bound is on the address space: without the
     ///   memory for a storage within it, this function or a fit aborts the
@@ -332,7 +332,13 @@ impl<T: Scalar> FastEsprit<T> {
     /// `max_terms` terms whose Lanczos subspace is truncated and whose
     /// weights come from the dense solve.
     fn storage(dimensions: &Dimensions) -> Storage {
-        root_fit::fit_storage::<T>(dimensions.n_samples, dimensions.max_terms)
+        let Dimensions {
+            n_samples,
+            max_terms,
+            ..
+        } = *dimensions;
+        RootFit::<T>::storage(n_samples, max_terms)
+            .and(PronyRoots::<T>::storage(max_terms))
             .and(SignalSubspace::<T>::storage(dimensions))
     }
 
@@ -557,6 +563,7 @@ pub fn fast_esprit<T: Scalar>(
 mod tests {
     use super::*;
     use crate::allocations;
+    use crate::test_support::{Random, TestScalar, in_all_scalars, noise};
 
     /// A fit of one term by six Lanczos steps holds less than 50 numbers for
     /// each sample; with that many, the storage would fill the largest
@@ -578,5 +585,46 @@ mod tests {
         dimensions_below_the_bound_are_accepted::<Complex<f32>>();
         dimensions_below_the_bound_are_accepted::<f64>();
         dimensions_below_the_bound_are_accepted::<Complex<f64>>();
+    }
+
+    /// The estimate against the bytes held after a fit of noise, whose Lanczos
+    /// subspace is truncated and whose weights come from the dense solve: not
+    /// below them but for buffers of a lower order, and not far above.
+    fn the_storage_is_close_to_what_is_held<T: TestScalar>() {
+        for (n_samples, max_terms) in [(1000, 100), (1000, 300), (1000, 500), (4096, 100)] {
+            let window_len = n_samples / 2;
+            let samples: Vec<T> = noise(&mut Random(1624), n_samples);
+            let grid = Grid {
+                x0: T::real_from_f64(0.0),
+                delta: T::real_from_f64(1.0),
+            };
+            let run = || {
+                let mut solver = FastEsprit::<T>::new(n_samples, window_len, max_terms).unwrap();
+                let eps = T::real_from_f64(1e-6);
+                solver.fit(&samples, grid, eps).unwrap();
+                let last_fit = solver.last_fit().unwrap();
+                assert!(matches!(last_fit.weights_solve, WeightsSolve::Dense { .. }));
+                solver
+            };
+            // The library of the matrix products keeps a buffer of the size of
+            // the cache for each thread, from the first large product on.
+            drop(run());
+            let held = allocations::held_bytes(run);
+
+            let dimensions = Dimensions::new(n_samples, window_len, max_terms).unwrap();
+            let counted = FastEsprit::<T>::storage(&dimensions).bytes().unwrap();
+            let ratio = counted as f64 / held as f64;
+            eprintln!("{}, {n_samples}, {max_terms}: {ratio:.3}", T::TAG);
+            assert!(
+                (0.95..1.6).contains(&ratio),
+                "{}, {n_samples}, {max_terms}: {ratio}",
+                T::TAG
+            );
+        }
+    }
+
+    #[test]
+    fn the_storage_is_close_to_what_is_held_in_all_scalars() {
+        in_all_scalars!(the_storage_is_close_to_what_is_held);
     }
 }

@@ -13,7 +13,7 @@ use crate::dense_decomposition::{SingularVectors, SvdWorkspace};
 use crate::error::{Error, Stage};
 use crate::exponential_sum::ExponentialSum;
 use crate::prony::{Dimensions, Grid, PronyRoots, check_finite, check_parameters};
-use crate::root_fit::{self, RootFit, RootPolicy};
+use crate::root_fit::{RootFit, RootPolicy};
 use crate::scalar::{Real, Scalar};
 use crate::storage::Storage;
 
@@ -148,7 +148,7 @@ impl<T: Scalar> Esprit<T> {
     ///
     /// - [`Error::InvalidDimensions`] unless
     ///   `1 <= max_terms <= min(window_len, n_samples - window_len + 1)`;
-    /// - [`Error::StorageTooLarge`] when an upper estimate of the storage of
+    /// - [`Error::StorageTooLarge`] when an estimate of the storage of
     ///   the solver, for the largest fit of `max_terms` terms, exceeds
     ///   `isize::MAX` bytes. The bound is on the address space: without the
     ///   memory for a storage within it, this function or a fit aborts the
@@ -176,7 +176,8 @@ impl<T: Scalar> Esprit<T> {
             cols,
             max_terms,
         } = *dimensions;
-        root_fit::fit_storage::<T>(n_samples, max_terms)
+        RootFit::<T>::storage(n_samples, max_terms)
+            .and(PronyRoots::<T>::storage(max_terms))
             // The Hankel matrix.
             .matrices::<T>(1, rows, cols)
             .and(SvdWorkspace::<T>::storage(
@@ -351,42 +352,51 @@ impl<T: Scalar> Esprit<T> {
 mod tests {
     use super::*;
     use crate::allocations;
+    use crate::test_support::{Random, TestScalar, in_all_scalars, noise};
 
-    /// Shapes of a Hankel matrix: square, tall and wide, up to elongated.
-    const SHAPES: [(usize, usize); 9] = [
-        (2000, 2000),
-        (2400, 2000),
-        (2000, 2400),
-        (3700, 2000),
-        (2000, 3700),
-        (8000, 2000),
-        (2000, 8000),
-        (200_000, 100),
-        (100, 200_000),
-    ];
+    /// The estimate against the bytes held after a fit of noise, which takes
+    /// the maximum number of terms, for square, tall and wide Hankel matrices:
+    /// not below them but for buffers of a lower order, and not far above.
+    fn the_storage_is_close_to_what_is_held<T: TestScalar>() {
+        for (rows, cols, max_terms) in [
+            (600, 600, 60),
+            (300, 300, 300),
+            (700, 300, 100),
+            (300, 700, 100),
+            (5000, 50, 40),
+            (50, 5000, 40),
+        ] {
+            let n_samples = rows + cols - 1;
+            let samples: Vec<T> = noise(&mut Random(1623), n_samples);
+            let grid = Grid {
+                x0: T::real_from_f64(0.0),
+                delta: T::real_from_f64(1.0),
+            };
+            let run = || {
+                let mut solver = Esprit::<T>::new(n_samples, rows, max_terms).unwrap();
+                solver.fit(&samples, grid, T::real_from_f64(1e-4)).unwrap();
+                solver
+            };
+            // The library of the matrix products keeps a buffer of the size of
+            // the cache for each thread, from the first large product on.
+            drop(run());
+            let held = allocations::held_bytes(run);
 
-    /// The buffers counted for the plain method against the Hankel matrix,
-    /// its right singular vectors and the scratch space faer asks for: not
-    /// below them but for buffers of a lower order, and not far above.
-    fn the_storage_is_close_to_what_the_decomposition_needs<T: Scalar>() {
-        for (rows, cols) in SHAPES {
-            let dimensions = Dimensions::new(rows + cols - 1, rows, 1).unwrap();
-            let scratch = SvdWorkspace::<T>::scratch_bytes(rows, cols, SingularVectors::Right);
-            let needed = (rows * cols + cols * rows.min(cols)) * size_of::<T>() + scratch;
-
+            let dimensions = Dimensions::new(n_samples, rows, max_terms).unwrap();
             let counted = Esprit::<T>::storage(&dimensions).bytes().unwrap();
-
-            let ratio = counted as f64 / needed as f64;
-            assert!((0.95..1.1).contains(&ratio), "{rows} x {cols}: {ratio}");
+            let ratio = counted as f64 / held as f64;
+            eprintln!("{}, {rows} x {cols}, {max_terms}: {ratio:.3}", T::TAG);
+            assert!(
+                (0.95..1.6).contains(&ratio),
+                "{}, {rows} x {cols}, {max_terms}: {ratio}",
+                T::TAG
+            );
         }
     }
 
     #[test]
-    fn the_storage_is_close_to_what_the_decomposition_needs_in_all_scalars() {
-        the_storage_is_close_to_what_the_decomposition_needs::<f32>();
-        the_storage_is_close_to_what_the_decomposition_needs::<Complex<f32>>();
-        the_storage_is_close_to_what_the_decomposition_needs::<f64>();
-        the_storage_is_close_to_what_the_decomposition_needs::<Complex<f64>>();
+    fn the_storage_is_close_to_what_is_held_in_all_scalars() {
+        in_all_scalars!(the_storage_is_close_to_what_is_held);
     }
 
     /// A square Hankel matrix, its singular vectors and the four matrices of

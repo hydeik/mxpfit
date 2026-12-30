@@ -6,11 +6,17 @@ use crate::error::Error;
 /// its dimensions before anything is allocated.
 ///
 /// The sum is taken in checked arithmetic and allocates nothing; it depends
-/// on the dimensions and on the width of `usize` only. An upper bound of the
-/// buffers is enough: where it is within the bound of [`check`](Self::check),
-/// so is each buffer, and the product of the dimensions of a matrix does not
-/// overflow. Buffers of a lower order than those counted (the diagonals, the
-/// coefficients of the Householder reflectors) are left out.
+/// on the dimensions and on the width of `usize` only. It counts the large
+/// buffers that a solver holds, each with at least its size: where the sum is
+/// within the bound of [`check`](Self::check), so is each of them, and the
+/// product of the dimensions of a matrix does not overflow. Buffers of a lower
+/// order than those counted (the diagonals, the coefficients of the Householder
+/// reflectors) are left out, and so is the temporary memory that faer allocates
+/// in a decomposition, which depends on its version. The peak of a computation
+/// can therefore exceed the sum.
+///
+/// A module that holds buffers gives the sum of its own, as `storage`, and a
+/// solver adds up those of the modules it has.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Storage {
     /// `None` once the sum has overflowed.
