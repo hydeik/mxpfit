@@ -399,7 +399,7 @@ fn retained_terms<R: Float>(sigma: &[R], eps: R) -> Result<usize, Error> {
 #[cfg(test)]
 mod tests {
     use num_complex::Complex;
-    use num_traits::{NumCast, ToPrimitive};
+    use num_traits::NumCast;
     use serde_json::Value;
 
     use super::*;
@@ -544,24 +544,9 @@ mod tests {
         a_con_eigenvalue_that_is_not_finite_is_a_numerical_breakdown::<f64>();
     }
 
-    fn to_f64<R: ToPrimitive>(x: R) -> f64 {
-        x.to_f64().unwrap()
-    }
-
-    fn to_c64<T: Scalar>(z: T) -> Complex<f64> {
-        Complex::new(to_f64(z.real()), to_f64(z.imag()))
-    }
-
     /// The exponential sum stored in a section of a fixture.
     fn parse_sum<T: TestScalar>(section: &Value) -> ExponentialSum<T> {
-        let vector = |key: &str| -> Vec<T> {
-            section[key]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(T::from_fixture)
-                .collect()
-        };
+        let vector = |key: &str| fixtures::vector::<T>(&section[key]);
         let sum = ExponentialSum::new(vector("exponents"), vector("weights")).unwrap();
         assert_eq!(
             sum.as_ref().len() as u64,
@@ -571,10 +556,10 @@ mod tests {
     }
 
     /// The terms of a sum in double precision.
-    fn terms_c64<T: Scalar>(sum: &ExponentialSum<T>) -> Vec<(Complex<f64>, Complex<f64>)> {
+    fn terms_c64<T: TestScalar>(sum: &ExponentialSum<T>) -> Vec<(Complex<f64>, Complex<f64>)> {
         sum.as_ref()
             .terms()
-            .map(|(exponent, weight)| (to_c64(exponent), to_c64(weight)))
+            .map(|(exponent, weight)| (exponent.to_c64(), weight.to_c64()))
             .collect()
     }
 
@@ -676,7 +661,7 @@ mod tests {
         let Some(deviation) = deviation_from_the_oracle::<T>() else {
             return;
         };
-        let machine_eps = to_f64(<Real<T> as Float>::epsilon());
+        let machine_eps = T::EPSILON;
         let Deviation { eps, scale, .. } = deviation;
         eprintln!(
             "{}: values {:.3} eps scale = {:.1} machine eps scale, truncation error {:.3} of the \
@@ -721,12 +706,7 @@ mod tests {
             return;
         };
         let sum = parse_sum::<T>(&end_to_end.input);
-        let expected: Vec<T> = kernel.input["a"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(T::from_fixture)
-            .collect();
+        let expected: Vec<T> = fixtures::vector(&kernel.input["a"]);
 
         let roots: Vec<T> = sum.as_ref().weights().iter().map(|&w| sqrt(w)).collect();
 
