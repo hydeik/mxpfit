@@ -324,36 +324,9 @@ fn truncate_sum<T: Scalar>(
     info.jacobi_sweeps = coneigen.sweeps.count;
     info.sweep_limit_reached = coneigen.sweeps.limit_reached;
 
-    // The order k of the reduced system, from the bound
-    // 2 (sigma(k + 1) + ... + sigma(n)) on the error of the truncation.
-    let sigma = &coneigen.values;
-    // A con-eigenvalue that is not finite (the con-eigensolver squares them,
-    // which can overflow) would make the bound below hold for every k, an
-    // infinite or NaN tail not being larger than an infinite or NaN
-    // tolerance, and the sum come out empty.
-    if !sigma.iter().all(|&value| Float::is_finite(value)) {
-        return Err(BREAKDOWN);
-    }
-    let sigma_tol = eps * sigma[0];
-    let mut sum_sigma: Real<T> = Zero::zero();
-    let mut k = sigma.len();
-    while k > 0 {
-        sum_sigma += sigma[k - 1];
-        if (sum_sigma + sum_sigma) > sigma_tol {
-            break;
-        }
-        k -= 1;
-    }
+    let k = retained_terms(&coneigen.values, eps)?;
     if k == 0 {
         return empty(info);
-    }
-    // Every retained con-eigenvalue is strictly positive, unless the
-    // decomposition broke down (a NaN among the con-eigenvalues).
-    if !sigma[..k]
-        .iter()
-        .all(|&value| value > Zero::zero() && Float::is_finite(value))
-    {
-        return Err(BREAKDOWN);
     }
     let (_, u) = coneigen.retained(k);
 
@@ -403,6 +376,41 @@ fn truncate_sum<T: Scalar>(
     // A sum is finite by its invariant, so this is the check of the output.
     let truncated = ExponentialSum::new(eigenvalues, weights).map_err(|_| BREAKDOWN)?;
     Ok((truncated, info))
+}
+
+/// The number of terms to retain: the smallest `k` with
+/// `2 (sigma[k] + sigma[k + 1] + ...) <= eps * sigma[0]`, the left-hand side
+/// being the bound on the error of the truncation.
+///
+/// The con-eigenvalues `sigma` must be in descending order and not negative.
+/// The retained ones are then all positive. No con-eigenvalues give no terms.
+///
+/// # Errors
+///
+/// [`BREAKDOWN`] when a con-eigenvalue is not finite.
+fn retained_terms<R: Float>(sigma: &[R], eps: R) -> Result<usize, Error> {
+    // A con-eigenvalue that is not finite (the con-eigensolver squares them,
+    // which can overflow) would make the bound below hold for every k, an
+    // infinite or NaN tail not being larger than an infinite or NaN
+    // tolerance, and the sum come out empty.
+    if !sigma.iter().all(|value| value.is_finite()) {
+        return Err(BREAKDOWN);
+    }
+    let Some(&largest) = sigma.first() else {
+        return Ok(0);
+    };
+    let tolerance = eps * largest;
+    // The tail is summed from the smallest con-eigenvalue up.
+    let mut tail = R::zero();
+    let mut k = sigma.len();
+    while k > 0 {
+        tail = tail + sigma[k - 1];
+        if tail + tail > tolerance {
+            break;
+        }
+        k -= 1;
+    }
+    Ok(k)
 }
 
 /// The eigenvalues and eigenvectors of the symmetric matrix `a`, not
@@ -570,6 +578,105 @@ mod tests {
         only_a_number_of_terms_whose_matrices_are_too_large_is_refused::<Complex<f32>>();
         only_a_number_of_terms_whose_matrices_are_too_large_is_refused::<f64>();
         only_a_number_of_terms_whose_matrices_are_too_large_is_refused::<Complex<f64>>();
+    }
+
+    fn real<R: Float>(x: f64) -> R {
+        NumCast::from(x).unwrap()
+    }
+
+    /// Calls [`retained_terms`], and checks that the con-eigenvalues it
+    /// retains are all positive.
+    fn retained_of<R: Float>(sigma: &[R], eps: R) -> Result<usize, Error> {
+        let retained = retained_terms(sigma, eps);
+        if let Ok(k) = retained {
+            assert!(sigma[..k].iter().all(|&value| value > R::zero()));
+        }
+        retained
+    }
+
+    /// The numbers are sums of few powers of two, so that the sums and the
+    /// tolerances at the bound are exact.
+    fn the_discarded_tail_is_the_longest_one_within_the_bound<R: Float>() {
+        let u = R::epsilon();
+        let below_one = R::one() - u / real(2.0);
+        let sigma: [R; 5] = [8.0, 2.0, 0.5, 0.25, 0.25].map(real);
+
+        // Twice the last three is 2, twice the last four 6 and twice all of
+        // them 22, where the largest is 8.
+        for (eps, at_the_bound) in [(0.25, 2), (0.75, 1), (2.75, 0)] {
+            let eps: R = real(eps);
+            assert_eq!(retained_of(&sigma, eps), Ok(at_the_bound));
+            assert_eq!(retained_of(&sigma, eps * below_one), Ok(at_the_bound + 1));
+        }
+
+        // The tail above the bound by the last digit, with the same `eps`.
+        let mut above = sigma;
+        above[2] = above[2] * (R::one() + u + u);
+        assert_eq!(retained_of(&above, real(0.25)), Ok(3));
+
+        // Far from the bound on either side.
+        assert_eq!(retained_of(&sigma, u), Ok(5));
+        assert_eq!(retained_of(&sigma, real(100.0)), Ok(0));
+    }
+
+    fn con_eigenvalues_of_zero_are_not_retained<R: Float>() {
+        let zero = R::zero();
+        let small: R = real(1.0e-20);
+        // The product of this `eps` and `small` underflows to zero.
+        let smallest = R::min_positive_value();
+        assert!(smallest * small == zero);
+
+        for eps in [real(1.0e-3), smallest] {
+            assert_eq!(retained_of(&[small, small, zero, zero], eps), Ok(2));
+            assert_eq!(retained_of(&[zero, zero, zero], eps), Ok(0));
+        }
+    }
+
+    fn no_con_eigenvalues_give_no_terms<R: Float>() {
+        assert_eq!(retained_of::<R>(&[], real(1.0e-3)), Ok(0));
+    }
+
+    /// Without the check an infinite or NaN tail would be within an infinite
+    /// or NaN tolerance, and no term be retained.
+    fn a_con_eigenvalue_that_is_not_finite_is_a_numerical_breakdown<R: Float>() {
+        let (one, zero) = (R::one(), R::zero());
+        for value in [R::infinity(), R::nan()] {
+            for sigma in [
+                &[value][..],
+                &[value, one, zero],
+                &[value, value, one],
+                &[one, value, zero],
+                &[one, one, value],
+            ] {
+                for eps in [1.0e-8, 1.0e-3, 10.0] {
+                    assert_eq!(retained_of(sigma, real(eps)), Err(BREAKDOWN));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_discarded_tail_is_the_longest_one_within_the_bound_in_both_precisions() {
+        the_discarded_tail_is_the_longest_one_within_the_bound::<f32>();
+        the_discarded_tail_is_the_longest_one_within_the_bound::<f64>();
+    }
+
+    #[test]
+    fn con_eigenvalues_of_zero_are_not_retained_in_both_precisions() {
+        con_eigenvalues_of_zero_are_not_retained::<f32>();
+        con_eigenvalues_of_zero_are_not_retained::<f64>();
+    }
+
+    #[test]
+    fn no_con_eigenvalues_give_no_terms_in_both_precisions() {
+        no_con_eigenvalues_give_no_terms::<f32>();
+        no_con_eigenvalues_give_no_terms::<f64>();
+    }
+
+    #[test]
+    fn a_con_eigenvalue_that_is_not_finite_is_a_numerical_breakdown_in_both_precisions() {
+        a_con_eigenvalue_that_is_not_finite_is_a_numerical_breakdown::<f32>();
+        a_con_eigenvalue_that_is_not_finite_is_a_numerical_breakdown::<f64>();
     }
 
     fn to_f64<R: ToPrimitive>(x: R) -> f64 {
