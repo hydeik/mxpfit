@@ -29,6 +29,12 @@ use crate::real_basis::RealBasis;
 use crate::scalar::{Field, Real, Scalar};
 use crate::storage::Storage;
 
+/// A QR factorization of a Loewner matrix is used as long as there are at least
+/// this many samples for each support point (ADR 0013): the updated one of the
+/// [approximant weights](crate::approximant_weights), and that of the
+/// [Prony roots](crate::espira_roots).
+const SAMPLES_PER_POINT: usize = 3;
+
 /// The error of a value that is NaN or infinite.
 pub(crate) const BREAKDOWN: Error = Error::NumericalBreakdown {
     stage: Stage::PronyRoots,
@@ -78,6 +84,12 @@ impl<T: Scalar> LoewnerMatrices<T> {
     /// The number of DFT frequencies stored for `n_samples` samples.
     pub(crate) fn frequencies(n_samples: usize) -> usize {
         <T::Fft as FftPair<T>>::spectrum_len(n_samples)
+    }
+
+    /// The largest number of support points for which a QR factorization of a
+    /// Loewner matrix pays, whatever the method of the selection.
+    pub(crate) fn most_points_of_a_factorization(n_samples: usize) -> usize {
+        n_samples / SAMPLES_PER_POINT
     }
 
     /// The large buffers for `n_samples` samples, those of the FFT included.
@@ -273,6 +285,12 @@ impl<T: Scalar> LoewnerMatrices<T> {
         // The rows of the DFT frequencies stored stand for their partners as
         // well.
         self.basis.append_matrix(&self.others, points, column, out);
+    }
+
+    /// Appends the vector $g$ to `out`, in the rows of
+    /// [`append`](Self::append).
+    pub(crate) fn append_g(&self, out: &mut Vec<T>) {
+        self.basis.append_vector(&self.others, |l| self.g[l], out);
     }
 
     /// The rows of the DFT frequency `k`, one of those stored, and of its

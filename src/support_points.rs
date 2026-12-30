@@ -226,6 +226,11 @@ impl<T: Scalar> SupportPoints<T> {
         Ok(selection)
     }
 
+    /// The number of samples.
+    pub(crate) fn n_samples(&self) -> usize {
+        self.loewner.n_samples()
+    }
+
     /// The support points of the last selection, in the order of their
     /// selection. For real samples they are closed under $k \to N - k$, and
     /// $0 < k < N / 2$ is followed by $N - k$.
@@ -262,6 +267,12 @@ impl<T: Scalar> SupportPoints<T> {
     /// matrix, in the [real basis](crate::real_basis).
     pub(crate) fn append_loewner(&self, values: LoewnerValues, out: &mut Vec<T>) {
         self.loewner.append(values, out);
+    }
+
+    /// Appends the vector $g$ to `out`, in the rows of
+    /// [`append_loewner`](Self::append_loewner).
+    pub(crate) fn append_g(&self, out: &mut Vec<T>) {
+        self.loewner.append_g(out);
     }
 
     /// Replaces the samples and drops the support points.

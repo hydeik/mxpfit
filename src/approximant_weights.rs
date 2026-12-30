@@ -22,10 +22,6 @@ use crate::scalar::Scalar;
 use crate::storage::Storage;
 use crate::updated_qr::UpdatedQr;
 
-/// The updated QR factorization serves as long as there are at least this many
-/// samples for each support point (ADR 0013).
-const SAMPLES_PER_POINT: usize = 3;
-
 /// How a greedy selection finds the approximant weights, which are the same up
 /// to rounding errors.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -82,7 +78,7 @@ impl<T: Scalar> ApproximantWeights<T> {
         if method == SelectionMethod::Plain {
             plain
         } else {
-            let factorized = points.min(most_factorized_points(method, n_samples));
+            let factorized = points.min(most_factorized_points::<T>(method, n_samples));
             let fast = UpdatedQr::<T>::storage(n_samples, factorized)
                 // R and its copy.
                 .growing_matrix::<T>(factorized, factorized)
@@ -161,7 +157,7 @@ impl<T: Scalar> ApproximantWeights<T> {
     /// Whether the weights for the support points of `loewner` come from the
     /// factorization. Once they do not, they do not for more points either.
     fn has_factorization(&self, loewner: &LoewnerMatrices<T>) -> bool {
-        loewner.points().len() <= most_factorized_points(self.method, self.n_samples)
+        loewner.points().len() <= most_factorized_points::<T>(self.method, self.n_samples)
     }
 
     /// The coordinates of the weights that minimize $\\| L(0) w \\|$ under
@@ -215,10 +211,10 @@ impl<T: Scalar> ApproximantWeights<T> {
 
 /// The largest number of support points for which the weights come from the
 /// updated factorization; none for [`SelectionMethod::Plain`].
-fn most_factorized_points(method: SelectionMethod, n_samples: usize) -> usize {
+fn most_factorized_points<T: Scalar>(method: SelectionMethod, n_samples: usize) -> usize {
     match method {
         SelectionMethod::Plain => 0,
-        SelectionMethod::Fast => n_samples / SAMPLES_PER_POINT,
+        SelectionMethod::Fast => LoewnerMatrices::<T>::most_points_of_a_factorization(n_samples),
     }
 }
 
@@ -272,7 +268,7 @@ mod tests {
     use crate::support_points::SupportPoints;
     use crate::test_support::{
         C64, Random, TestScalar, all_values, assert_within, in_all_scalars, loewner_by_definition,
-        noise, samples_of_trial, sinc,
+        noise, samples_of_functions, samples_of_trial,
     };
 
     /// The sum of the weights and the excess over the minimum, in units of the
@@ -516,37 +512,6 @@ mod tests {
         let normal = Mat::from_fn(m, 1, |i, _| C64::from(sum[i]));
         let q = normal.qr().compute_Q();
         Mat::from_fn(m, m - 1, |i, j| q[(i, j + 1)])
-    }
-
-    /// The functions of [`the_selection_of_the_fast_variants_is_as_accurate`]: the number of
-    /// samples, the maximum number of terms and the samples. Those of a complex
-    /// scalar are modulated, so that their DFT has no symmetry.
-    fn samples_of_functions<T: TestScalar>() -> Vec<(&'static str, usize, Vec<T>)> {
-        use std::f64::consts::{PI, TAU};
-        let sample = |n: usize, f: &dyn Fn(f64) -> f64| -> Vec<T> {
-            (0..n)
-                .map(|k| {
-                    let x = k as f64 / n as f64;
-                    let turn = if T::IS_REAL { 0.0 } else { 0.37 * TAU * x };
-                    T::from_c64(C64::from_polar(1.0, turn) * f(x))
-                })
-                .collect()
-        };
-        let dirichlet = |x: f64| match x {
-            0.0 => 1.0,
-            _ => (101.0 * PI * x).sin() / (101.0 * (PI * x).sin()),
-        };
-        vec![
-            ("Dirichlet kernel", 60, sample(2000, &dirichlet)),
-            (
-                "Bessel function",
-                48,
-                sample(1030, &|x| libm::j0(100.0 * PI * x)),
-            ),
-            ("sinc", 48, sinc(1024)),
-            // The support points become too many for the factorization.
-            ("noise", 45, noise(&mut Random(1796), 100)),
-        ]
     }
 
     /// In each step of the selection of the fast variants the weights attain
