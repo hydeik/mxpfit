@@ -24,15 +24,14 @@
 
 use std::ops::Range;
 
-use faer::linalg::matmul::matmul;
-use faer::{Accum, ColMut, ColRef, MatRef, Par};
+use faer::{ColMut, ColRef, MatRef};
 use num_traits::{Float, One, Zero};
 
+use crate::matrix_product::{assign_product, subtract_product};
 use crate::pairwise::{self, squared_norm};
 use crate::scalar::{Real, Scalar, real_of};
 use crate::scratch::refill;
 use crate::storage::Storage;
-use crate::vector_state::zero_upper;
 
 /// The factorization has to be built again when the lower bound of the
 /// smallest eigenvalue of $K$ is below this number.
@@ -263,7 +262,11 @@ impl<T: Scalar> UpdatedQr<T> {
             project(&mut self.work, q, v);
             self.gram_factor.solve_adjoint(&mut self.work);
             self.gram_factor.solve(&mut self.work);
-            subtract_product(v, q, &self.work);
+            subtract_product(
+                ColMut::from_slice_mut(v).as_mat_mut(),
+                q,
+                ColRef::from_slice(&self.work).as_mat(),
+            );
             for (sum, &x) in self.coefficients.entries[first..]
                 .iter_mut()
                 .zip(&self.work)
@@ -324,28 +327,11 @@ impl<T: Scalar> UpdatedQr<T> {
 
 /// Replaces `out` by $Q^{\ast} v$.
 fn project<T: Scalar>(out: &mut [T], q: MatRef<'_, T>, v: &[T]) {
-    matmul(
+    assign_product(
         ColMut::from_slice_mut(out).as_mat_mut(),
-        Accum::Replace,
         q.adjoint(),
         ColRef::from_slice(v).as_mat(),
-        T::one_impl(),
-        Par::Seq,
     );
-    zero_upper();
-}
-
-/// `v <- v - Q x`.
-fn subtract_product<T: Scalar>(v: &mut [T], q: MatRef<'_, T>, x: &[T]) {
-    matmul(
-        ColMut::from_slice_mut(v).as_mat_mut(),
-        Accum::Add,
-        q,
-        ColRef::from_slice(x).as_mat(),
-        T::from_real(-Real::<T>::one()),
-        Par::Seq,
-    );
-    zero_upper();
 }
 
 #[cfg(test)]

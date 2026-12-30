@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 #
-# Compares the fits of the working tree with those of a commit, bit for bit:
+# Compares the fits and the truncations of the working tree with those of a
+# commit, bit for bit:
 #
 #     tools/compare/compare.sh [commit]      # `master` by default
 #

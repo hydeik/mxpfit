@@ -47,14 +47,13 @@
 //! oracle draws it at random.
 
 use faer::dyn_stack::{MemStack, StackReq};
-use faer::linalg::matmul::matmul;
 use faer::matrix_free::BiLinOp;
-use faer::{Accum, ColMut, ColRef, MatRef, Par};
+use faer::{ColMut, ColRef, MatRef, Par};
 use num_traits::{Float, One, Zero};
 
+use crate::matrix_product::{assign_product, subtract_product};
 use crate::pairwise::norm;
 use crate::scalar::{Real, Scalar};
-use crate::vector_state::zero_upper;
 
 /// The partial Lanczos bidiagonalization of an operator, and the storage it
 /// is computed in.
@@ -372,25 +371,16 @@ fn orthogonalize<T: Scalar>(v: &mut [T], basis: MatRef<'_, T>, tmp: &mut [T]) ->
 /// `v <- v - B (B^H v)`: one pass of the classical Gram-Schmidt process
 /// against the columns of `basis`. `tmp` holds one entry per column.
 fn gram_schmidt_pass<T: Scalar>(v: &mut [T], basis: MatRef<'_, T>, tmp: &mut [T]) {
-    let one = T::from_real(Real::<T>::one());
-    matmul(
+    assign_product(
         ColMut::from_slice_mut(tmp).as_mat_mut(),
-        Accum::Replace,
         basis.adjoint(),
         ColRef::from_slice(v).as_mat(),
-        one,
-        Par::Seq,
     );
-    zero_upper();
-    matmul(
+    subtract_product(
         ColMut::from_slice_mut(v).as_mat_mut(),
-        Accum::Add,
         basis,
         ColRef::from_slice(tmp).as_mat(),
-        T::from_real(-Real::<T>::one()),
-        Par::Seq,
     );
-    zero_upper();
 }
 
 #[cfg(test)]

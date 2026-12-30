@@ -51,13 +51,12 @@
 //! 2. J. Demmel, "Accurate singular value decompositions of structured
 //!    matrices", SIAM J. Matrix Anal. Appl. **21** (1999) 562-580.
 
-use faer::linalg::matmul::matmul;
-use faer::{Accum, Mat, MatMut, MatRef, Par};
+use faer::{Mat, MatMut, MatRef};
 use num_traits::{Float, NumCast, One, Zero};
 
 use crate::jacobi_svd::{JacobiSweeps, one_sided_jacobi_svd};
+use crate::matrix_product::assign_product;
 use crate::scalar::{Field, Real, Scalar};
-use crate::vector_state::zero_upper;
 
 /// The con-eigenvalue decomposition of $A = X D^2 X^{\ast}$.
 #[derive(Debug)]
@@ -118,12 +117,10 @@ pub(crate) fn self_adjoint_coneigensolver<T: Scalar>(
     assert!(m >= n, "X has fewer rows than columns");
     assert_eq!(d.len(), n, "D and X differ in size");
     let zero = T::from_real(Zero::zero());
-    let one = T::from_real(One::one());
 
     // Form G = D (X^T X) D.
     let mut g = Mat::<T>::zeros(n, n);
-    matmul(g.as_mut(), Accum::Replace, x.transpose(), x, one, Par::Seq);
-    zero_upper();
+    assign_product(g.as_mut(), x.transpose(), x);
     for j in 0..n {
         for i in 0..n {
             g[(i, j)] = g[(i, j)].mul_real(d[i] * d[j]);
@@ -168,15 +165,7 @@ pub(crate) fn self_adjoint_coneigensolver<T: Scalar>(
 
     // U = conj(X) conj(Y).
     let mut vectors = Mat::<T>::zeros(m, n);
-    matmul(
-        vectors.as_mut(),
-        Accum::Replace,
-        x.conjugate(),
-        y.as_ref().conjugate(),
-        one,
-        Par::Seq,
-    );
-    zero_upper();
+    assign_product(vectors.as_mut(), x.conjugate(), y.conjugate());
 
     if !T::IS_REAL {
         // Rotate the phase of each con-eigenvector so that U^T U = I.

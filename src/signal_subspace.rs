@@ -18,10 +18,9 @@
 //! decisions.
 
 use faer::dyn_stack::MemStack;
-use faer::linalg::matmul::matmul;
 use faer::matrix_free::{BiLinOp, LinOp};
 use faer::reborrow::ReborrowMut;
-use faer::{Accum, ColMut, ColRef, MatMut, MatRef, Par};
+use faer::{ColMut, ColRef, MatMut, MatRef, Par};
 use num_traits::{Float, NumCast, One, Zero};
 
 use crate::dense_decomposition::{SingularVectors, SvdWorkspace};
@@ -29,11 +28,11 @@ use crate::error::{Error, Parameter, Stage};
 use crate::fit_input::{Dimensions, check_finite};
 use crate::hankel::HankelOperator;
 use crate::lanczos::PartialLanczosBidiagonalization;
+use crate::matrix_product::assign_product;
 use crate::pairwise::norm;
 use crate::scalar::{Real, Scalar};
 use crate::scratch::{Scratch, refill};
 use crate::storage::Storage;
-use crate::vector_state::zero_upper;
 
 /// The Lanczos bidiagonalization runs for at most this many steps more than
 /// the maximum number of terms (ADR 0003).
@@ -373,7 +372,6 @@ impl<T: Scalar> SubspaceTruncation<T> {
     ) -> Result<MatRef<'_, T>, Error> {
         let k = alpha.len();
         let zero = Real::<T>::zero();
-        let par = Par::Seq;
 
         refill(&mut self.bidiagonal, k * k, zero);
         for (i, &a) in alpha.iter().enumerate() {
@@ -401,15 +399,11 @@ impl<T: Scalar> SubspaceTruncation<T> {
         let v_dominant = MatRef::from_column_major_slice(&self.v_dominant, k, max_terms);
         let mut basis = MatMut::from_column_major_slice_mut(&mut self.basis, q.nrows(), max_terms);
         for j in 0..max_terms {
-            matmul(
+            assign_product(
                 basis.rb_mut().get_mut(.., j..j + 1),
-                Accum::Replace,
                 q,
                 v_dominant.get(.., j..j + 1),
-                T::one_impl(),
-                par,
             );
-            zero_upper();
         }
         Ok(MatRef::from_column_major_slice(
             &self.basis,

@@ -4,8 +4,9 @@
 /// Clears the upper parts of the vector registers, bits 128 and up, on
 /// x86_64 with AVX; does nothing elsewhere. To be called after every call of
 /// a product or a decomposition of faer, before its error is returned. The
-/// [dense decompositions](crate::dense_decomposition) of a fit do it for their
-/// callers; whoever else calls such a function of faer does it itself.
+/// [products](crate::matrix_product) and the
+/// [dense decompositions](crate::dense_decomposition) do it for their callers;
+/// whoever else calls such a function of faer does it itself.
 ///
 /// The kernels of faer return without `vzeroupper`. As long as the upper
 /// parts are in use, the instructions of the baseline of x86_64, which the

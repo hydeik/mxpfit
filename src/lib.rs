@@ -542,6 +542,7 @@ mod hankel;
 mod jacobi_svd;
 mod lanczos;
 mod loewner;
+mod matrix_product;
 #[cfg(test)]
 mod oracle_fits;
 mod pairwise;
