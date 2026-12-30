@@ -43,8 +43,9 @@ use crate::updated_qr::UpdatedQr;
 /// (ADR 0011).
 const LOWEST_EPS_FACTOR: f64 = 100.0;
 
-/// The updated QR factorization serves as long as there are at least this many
-/// samples for each support point (ADR 0013).
+/// A QR factorization of a Loewner matrix is used as long as there are at least
+/// this many samples for each support point (ADR 0013): the updated one of the
+/// selection, and that of the [Prony roots](crate::espira_roots).
 const SAMPLES_PER_POINT: usize = 3;
 
 /// The error of a value that is NaN or infinite.
@@ -325,8 +326,14 @@ impl<T: Scalar> SupportPoints<T> {
     fn most_factorized_points(method: SelectionMethod, n_samples: usize) -> usize {
         match method {
             SelectionMethod::Plain => 0,
-            SelectionMethod::Fast => n_samples / SAMPLES_PER_POINT,
+            SelectionMethod::Fast => Self::most_points_of_a_factorization(n_samples),
         }
+    }
+
+    /// The largest number of support points for which a QR factorization of a
+    /// Loewner matrix pays, whatever the method of the selection.
+    pub(crate) fn most_points_of_a_factorization(n_samples: usize) -> usize {
+        n_samples / SAMPLES_PER_POINT
     }
 
     /// The large buffers of a selection with the most support points, those of
@@ -501,6 +508,11 @@ impl<T: Scalar> SupportPoints<T> {
         Ok(selection)
     }
 
+    /// The number of samples.
+    pub(crate) fn n_samples(&self) -> usize {
+        self.spectrum.n_samples
+    }
+
     /// The support points of the last selection, in the order of their
     /// selection. For real samples they are closed under $k \to N - k$, and
     /// $0 < k < N / 2$ is followed by $N - k$.
@@ -538,6 +550,15 @@ impl<T: Scalar> SupportPoints<T> {
     pub(crate) fn append_loewner(&self, values: LoewnerValues, out: &mut Vec<T>) {
         self.spectrum
             .append_loewner(values, &self.others, &self.points, out);
+    }
+
+    /// Appends the vector $g$ to `out`, in the rows of
+    /// [`append_loewner`](Self::append_loewner).
+    pub(crate) fn append_g(&self, out: &mut Vec<T>) {
+        let g = &self.spectrum.g;
+        self.spectrum
+            .basis
+            .append_vector(&self.others, |l| g[l], out);
     }
 
     /// Replaces the samples and drops the support points.
@@ -769,8 +790,8 @@ mod tests {
     use crate::allocations;
     use crate::jacobi_svd::one_sided_jacobi_svd;
     use crate::test_support::{
-        C64, Random, TestScalar, assert_within, in_all_scalars, samples_of_trial, unit_root,
-        unit_root_difference,
+        C64, Random, TestScalar, assert_within, in_all_scalars, noise, samples_of_functions,
+        samples_of_trial, sinc, unit_root, unit_root_difference,
     };
 
     // The tolerances, in units of the machine epsilon, are about four times the
@@ -1183,37 +1204,6 @@ mod tests {
         Mat::from_fn(m, m - 1, |i, j| q[(i, j + 1)])
     }
 
-    /// The functions of [`the_selection_of_the_fast_variants_is_as_accurate`]: the number of
-    /// samples, the maximum number of terms and the samples. Those of a complex
-    /// scalar are modulated, so that their DFT has no symmetry.
-    fn samples_of_functions<T: TestScalar>() -> Vec<(&'static str, usize, Vec<T>)> {
-        use std::f64::consts::{PI, TAU};
-        let sample = |n: usize, f: &dyn Fn(f64) -> f64| -> Vec<T> {
-            (0..n)
-                .map(|k| {
-                    let x = k as f64 / n as f64;
-                    let turn = if T::IS_REAL { 0.0 } else { 0.37 * TAU * x };
-                    T::from_c64(C64::from_polar(1.0, turn) * f(x))
-                })
-                .collect()
-        };
-        let dirichlet = |x: f64| match x {
-            0.0 => 1.0,
-            _ => (101.0 * PI * x).sin() / (101.0 * (PI * x).sin()),
-        };
-        vec![
-            ("Dirichlet kernel", 60, sample(2000, &dirichlet)),
-            (
-                "Bessel function",
-                48,
-                sample(1030, &|x| libm::j0(100.0 * PI * x)),
-            ),
-            ("sinc", 48, sinc(1024)),
-            // The support points become too many for the factorization.
-            ("noise", 45, noise(&mut Random(1796), 100)),
-        ]
-    }
-
     /// In each step of the selection of the fast variants the weights attain
     /// the smallest singular value of the same Loewner matrix, as rounded, and
     /// the columns of the factorization stay orthonormal. The limits are not
@@ -1356,16 +1346,6 @@ mod tests {
             .collect();
         let size = largest(&g.iter().map(|g| g.norm()).collect::<Vec<_>>());
         (largest(&differences) / size - error).abs() / cancellation / T::EPSILON
-    }
-
-    /// `sin(x) / x` at the spacing 1/16.
-    fn sinc<T: TestScalar>(n: usize) -> Vec<T> {
-        (0..n)
-            .map(|k| {
-                let x = k as f64 / 16.0;
-                T::from_parts(if k == 0 { 1.0 } else { x.sin() / x }, 0.0)
-            })
-            .collect()
     }
 
     fn the_selection_stops_at_eps<T: TestScalar>(method: SelectionMethod)
@@ -1701,12 +1681,6 @@ mod tests {
         for method in METHODS {
             in_all_scalars!(an_exact_sum_with_the_fewest_samples_reaches_eps, method);
         }
-    }
-
-    /// `n` samples of noise, for which a selection needs every support point
-    /// there is room for.
-    fn noise<T: TestScalar>(random: &mut Random, n: usize) -> Vec<T> {
-        (0..n).map(|_| random.scalar()).collect()
     }
 
     /// Selects the support points of samples of `noise`.

@@ -219,3 +219,51 @@ pub(crate) fn unit_root_difference(n: usize, l: usize, k: usize) -> C64 {
     let angle = 2.0 * std::f64::consts::PI * d / n as f64;
     unit_root(n, k) * C64::new(-2.0 * (angle / 2.0).sin().powi(2), angle.sin())
 }
+
+/// `sin(x) / x` at the spacing 1/16.
+pub(crate) fn sinc<T: TestScalar>(n: usize) -> Vec<T> {
+    (0..n)
+        .map(|k| {
+            let x = k as f64 / 16.0;
+            T::from_parts(if k == 0 { 1.0 } else { x.sin() / x }, 0.0)
+        })
+        .collect()
+}
+
+/// `n` samples of noise, for which a selection needs every support point
+/// there is room for.
+pub(crate) fn noise<T: TestScalar>(random: &mut Random, n: usize) -> Vec<T> {
+    (0..n).map(|_| random.scalar()).collect()
+}
+
+/// Functions whose Loewner matrices are hard to factorize: the name, a
+/// maximum number of terms and the samples. Those of a complex scalar are
+/// modulated, so that their DFT has no symmetry.
+pub(crate) fn samples_of_functions<T: TestScalar>() -> Vec<(&'static str, usize, Vec<T>)> {
+    use std::f64::consts::{PI, TAU};
+    let sample = |n: usize, f: &dyn Fn(f64) -> f64| -> Vec<T> {
+        (0..n)
+            .map(|k| {
+                let x = k as f64 / n as f64;
+                let turn = if T::IS_REAL { 0.0 } else { 0.37 * TAU * x };
+                T::from_c64(C64::from_polar(1.0, turn) * f(x))
+            })
+            .collect()
+    };
+    let dirichlet = |x: f64| match x {
+        0.0 => 1.0,
+        _ => (101.0 * PI * x).sin() / (101.0 * (PI * x).sin()),
+    };
+    vec![
+        ("Dirichlet kernel", 60, sample(2000, &dirichlet)),
+        (
+            "Bessel function",
+            48,
+            sample(1030, &|x| libm::j0(100.0 * PI * x)),
+        ),
+        ("sinc", 48, sinc(1024)),
+        // The support points become too many for the factorization of the
+        // selection.
+        ("noise", 45, noise(&mut Random(1796), 100)),
+    ]
+}

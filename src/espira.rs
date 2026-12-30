@@ -7,9 +7,8 @@ use std::fmt;
 use num_complex::Complex;
 use num_traits::NumCast;
 
-use crate::dense_decomposition::{SingularVectors, SvdWorkspace};
 use crate::error::Error;
-use crate::espira_roots::EspiraRoots;
+use crate::espira_roots::{EspiraRoots, PencilMethod, RootMethod};
 use crate::exponential_sum::ExponentialSum;
 use crate::prony::{Grid, check_finite, check_parameters};
 use crate::root_fit::{self, RootFit, RootPolicy};
@@ -24,7 +23,7 @@ use crate::support_points::{SelectionMethod, SupportPoints};
 /// [`II`](Self::II) are the plain methods, there as a reference: they solve the
 /// same minimization problems with a new singular value decomposition of the
 /// whole Loewner matrix for every support point, where the fast variants update
-/// a QR factorization. For $N$ samples and $M$ terms the selection costs
+/// a QR factorization. `FastII` also computes the roots faster than `II`. For $N$ samples and $M$ terms the selection costs
 /// $O(N M^3)$ operations in the plain variants and $O(N M^2 + M^4)$ in the
 /// fast ones.
 ///
@@ -56,6 +55,11 @@ pub enum EspiraVariant {
     FastI,
     /// The fast variant of ESPIRA-II: the roots are the eigenvalues of the
     /// matrix pencil, as with [`II`](Self::II).
+    ///
+    /// With three samples or more for each support point a QR factorization
+    /// reduces the Loewner matrices to one row more than support points before
+    /// the singular value decomposition, which changes the result by rounding
+    /// errors only.
     FastII,
 }
 
@@ -72,19 +76,10 @@ impl EspiraVariant {
     fn root_method(self) -> RootMethod {
         match self {
             Self::I | Self::FastI => RootMethod::Poles,
-            Self::II | Self::FastII => RootMethod::LoewnerPencil,
+            Self::II => RootMethod::LoewnerPencil(PencilMethod::Full),
+            Self::FastII => RootMethod::LoewnerPencil(PencilMethod::Reduced),
         }
     }
-}
-
-/// How the Prony roots are obtained from the support points; see
-/// [`EspiraRoots`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum RootMethod {
-    /// As the poles of the approximant: ESPIRA-I.
-    Poles,
-    /// As the eigenvalues of a pencil of Loewner matrices: ESPIRA-II.
-    LoewnerPencil,
 }
 
 /// What the last fit of an [`Espira`] did; see [`Espira::last_fit`].
@@ -549,35 +544,17 @@ impl<T: Scalar> Espira<T> {
     /// The large buffers of a solver in a fit with the most support points,
     /// unless `max_terms` violates the condition of [`new`](Self::new).
     fn storage(n_samples: usize, max_terms: usize, variant: EspiraVariant) -> Storage {
-        let points = SupportPoints::<T>::most_points(max_terms);
-        let storage = root_fit::fit_storage::<T>(n_samples, max_terms)
+        root_fit::fit_storage::<T>(n_samples, max_terms)
             .and(SupportPoints::<T>::storage(
                 n_samples,
                 max_terms,
                 variant.selection_method(),
             ))
-            // The matrix of the unit roots and that of the eigenvalue solve.
-            .matrices::<T>(2, points, points);
-        match variant.root_method() {
-            RootMethod::Poles => storage,
-            // Both Loewner matrices, then the upper half of their singular
-            // vectors.
-            RootMethod::LoewnerPencil => {
-                let cols = points.saturating_mul(2);
-                storage
-                    .growing_matrix::<T>(n_samples, cols)
-                    .and(SvdWorkspace::<T>::storage(
-                        n_samples,
-                        cols,
-                        SingularVectors::Right,
-                    ))
-                    .and(SvdWorkspace::<T>::storage(
-                        points,
-                        points,
-                        SingularVectors::ThinBoth,
-                    ))
-            }
-        }
+            .and(EspiraRoots::<T>::storage(
+                n_samples,
+                max_terms,
+                variant.root_method(),
+            ))
     }
 
     /// The number of samples the solver fits.
@@ -689,9 +666,9 @@ impl<T: Scalar> Espira<T> {
         let selection = self.support.select(scaled_samples, eps)?;
         let roots = match self.variant.root_method() {
             RootMethod::Poles => self.prony_roots.poles_of_the_approximant(&self.support)?,
-            RootMethod::LoewnerPencil => self
+            RootMethod::LoewnerPencil(method) => self
                 .prony_roots
-                .roots_of_the_loewner_pencil(&self.support)?,
+                .roots_of_the_loewner_pencil(&self.support, method)?,
         };
         debug_assert!(roots.len() <= self.max_terms);
 
@@ -712,6 +689,7 @@ impl<T: Scalar> Espira<T> {
 mod tests {
     use super::*;
     use crate::allocations;
+    use crate::dense_decomposition::{SingularVectors, SvdWorkspace};
 
     /// All variants. A new one does not compile until it has its place here;
     /// it then belongs into `ESPIRA_VARIANTS` in `tests/common/mod.rs` and into
@@ -750,9 +728,8 @@ mod tests {
 
     /// The buffers counted are not below the largest Loewner matrix, its
     /// right singular vectors and the scratch space faer asks for, for the
-    /// selection and, with twice the columns, for ESPIRA-II. The selection of
-    /// the fast variants decomposes the matrix only with few samples for a
-    /// support point.
+    /// selection and, with twice the columns, for ESPIRA-II. The fast variants
+    /// decompose these matrices only with few samples for a support point.
     fn the_storage_is_not_below_what_the_decompositions_need<T: Scalar>() {
         for (n_samples, max_terms) in [(1000, 1), (1000, 100), (1000, 499), (100_000, 50)] {
             let points = SupportPoints::<T>::most_points(max_terms);
@@ -770,9 +747,10 @@ mod tests {
 
             assert!(counted(EspiraVariant::I) >= selection);
             assert!(counted(EspiraVariant::II) >= selection + pencil);
-            let selection = if 3 * points > n_samples { selection } else { 0 };
-            assert!(counted(EspiraVariant::FastI) >= selection);
-            assert!(counted(EspiraVariant::FastII) >= selection + pencil);
+            if 3 * points > n_samples {
+                assert!(counted(EspiraVariant::FastI) >= selection);
+                assert!(counted(EspiraVariant::FastII) >= selection + pencil);
+            }
         }
     }
 
