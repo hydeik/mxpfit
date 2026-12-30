@@ -27,8 +27,8 @@ use num_traits::{Float, One, Zero};
 
 use crate::error::{Error, Stage};
 use crate::exponential_sum::ExponentialSum;
-use crate::prony::{ComplexOf, Grid, is_below_normal, real_of, to_complex};
-use crate::scalar::{Field, Real, Scalar};
+use crate::prony::{Grid, is_below_normal};
+use crate::scalar::{ComplexOf, Field, Real, Scalar, real_of, to_complex};
 use crate::signal_subspace::restart_accuracy;
 use crate::storage::Storage;
 use crate::weights_solve::{WeightsPath, WeightsWorkspace};

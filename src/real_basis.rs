@@ -23,8 +23,7 @@
 use std::marker::PhantomData;
 use std::ops::Range;
 
-use crate::prony::{ComplexOf, real_of, to_complex};
-use crate::scalar::{Field, Real, Scalar};
+use crate::scalar::{ComplexOf, Field, Real, Scalar, real_of, to_complex};
 
 /// The real basis for a number of samples of the type `T`.
 #[derive(Clone, Copy, Debug)]

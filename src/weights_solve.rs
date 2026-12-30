@@ -38,38 +38,20 @@ use faer::linalg::qr::no_pivoting::factor as householder;
 use faer::matrix_free::{BiLinOp, LinOp};
 use faer::{ColMut, ColRef, Conj, MatMut, MatRef, Par};
 use num_complex::Complex;
-use num_traits::{Float, NumCast};
+use num_traits::Float;
 
 use crate::dense_decomposition::{SingularVectors, SvdWorkspace};
 use crate::error::{Error, Stage};
-use crate::scalar::{Field, Real, Scalar};
+use crate::scalar::{Field, Real, Scalar, narrow, real_of, widen};
 use crate::scratch::{Scratch, refill};
 use crate::storage::Storage;
 use crate::vector_state::zero_upper;
-
-/// The real number `value` in the real type of the scalar `T`.
-fn real_of<T: Scalar>(value: usize) -> Real<T> {
-    <Real<T> as NumCast>::from(value).expect("an integer converts to a floating-point number")
-}
 
 /// The quotient `a / b` of two scalars, by the division of the oracle.
 ///
 /// On a generic scalar `a.div(b)` is ambiguous with `std::ops::Div::div`.
 fn div<T: Scalar>(a: T, b: T) -> T {
     Field::div(a, b)
-}
-
-/// The scalar `value` in double precision; exact.
-fn widen<T: Scalar>(value: T) -> Complex<f64> {
-    let part = |x: Real<T>| <f64 as NumCast>::from(x).expect("a real scalar converts to `f64`");
-    Complex::new(part(value.real()), part(value.imag()))
-}
-
-/// The scalar nearest to `value`, componentwise; a real scalar drops the
-/// imaginary part.
-fn narrow<T: Scalar>(value: Complex<f64>) -> T {
-    let part = |x: f64| <Real<T> as NumCast>::from(x).expect("`f64` converts to a real scalar");
-    T::from_re_im(part(value.re), part(value.im))
 }
 
 /// The column Vandermonde matrix $V_{ij} = z_j^i$, $i = 0, \dots, m - 1$, in
@@ -906,7 +888,7 @@ fn dense_solve_in<T: Scalar>(
 
     // The rank by the rule of Eigen's `SVDBase::rank()`.
     let singular_value = |k: usize| svd.values[k];
-    let threshold = real_of::<T>(size) * <Real<T> as Float>::epsilon();
+    let threshold = real_of::<T>(size as f64) * <Real<T> as Float>::epsilon();
     let cut = Float::max(
         singular_value(0) * threshold,
         <Real<T> as Float>::min_positive_value(),
@@ -939,6 +921,7 @@ fn dense_solve_in<T: Scalar>(
 #[cfg(test)]
 mod tests {
     use faer::dyn_stack::MemBuffer;
+    use num_traits::NumCast;
 
     use super::*;
     use crate::fixtures;

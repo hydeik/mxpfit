@@ -2,8 +2,7 @@
 
 use num_traits::{Float, Zero};
 
-use crate::prony::real_of;
-use crate::scalar::{Real, Scalar};
+use crate::scalar::{Real, Scalar, real_of};
 
 /// A Householder reflector $I - \phi \\, v v^{\ast}$.
 pub(crate) struct Reflector<T: Scalar> {

@@ -15,8 +15,7 @@ use serde_json::Value;
 use crate::allocations;
 use crate::fixtures;
 use crate::loewner::{LoewnerMatrices, LoewnerValues};
-use crate::prony::ComplexOf;
-use crate::scalar::{Real, Scalar};
+use crate::scalar::{ComplexOf, Real, Scalar};
 use crate::storage::Storage;
 
 pub(crate) type C64 = Complex<f64>;

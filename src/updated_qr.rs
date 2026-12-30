@@ -29,8 +29,7 @@ use faer::{Accum, ColMut, ColRef, MatRef, Par};
 use num_traits::{Float, One, Zero};
 
 use crate::pairwise::{self, squared_norm};
-use crate::prony::real_of;
-use crate::scalar::{Real, Scalar};
+use crate::scalar::{Real, Scalar, real_of};
 use crate::scratch::refill;
 use crate::storage::Storage;
 use crate::vector_state::zero_upper;

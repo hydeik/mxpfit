@@ -26,8 +26,7 @@ use num_traits::{Float, One, Zero};
 use crate::approximant_weights::{ApproximantWeights, Constraint, SelectionMethod};
 use crate::error::Error;
 use crate::loewner::LoewnerMatrices;
-use crate::prony::{ComplexOf, real_of};
-use crate::scalar::{Field, Real, Scalar};
+use crate::scalar::{ComplexOf, Field, Real, Scalar, real_of};
 use crate::scratch::refill;
 use crate::storage::Storage;
 

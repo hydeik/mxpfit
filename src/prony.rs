@@ -14,13 +14,9 @@ use num_traits::{Float, One, Zero};
 use crate::dense_decomposition::EigenvalueWorkspace;
 use crate::error::{Error, Parameter, Stage};
 use crate::pairwise::inner_product;
-use crate::scalar::{Field, Real, Scalar};
+use crate::scalar::{ComplexOf, Field, Real, Scalar, real_of};
 use crate::scratch::refill;
 use crate::storage::Storage;
-
-/// The complex scalar over the real type of `T`, as a scalar of the crate:
-/// `Complex<Real<T>>`.
-pub(crate) type ComplexOf<T> = <T as Field>::Complex;
 
 /// When a Prony root is zero, the spectral matrix counts as not existing if
 /// $1 - \\| \nu \\|^2$, with $\nu^{\ast}$ the last row of the basis, is at most
@@ -115,11 +111,6 @@ pub(crate) fn check_finite<T: Scalar>(values: &[T]) -> Result<(), Error> {
         Some(index) => Err(Error::NonFinite { index }),
         None => Ok(()),
     }
-}
-
-/// The scalar `value` in the complex type.
-pub(crate) fn to_complex<T: Scalar>(value: T) -> ComplexOf<T> {
-    <ComplexOf<T> as Field>::from_re_im(value.real(), value.imag())
 }
 
 /// The storage of the computation of the Prony roots, kept by a solver
@@ -264,11 +255,6 @@ impl<T: Scalar> PronyRoots<T> {
 /// Whether the Prony root `z` is zero or below the normal numbers.
 pub(crate) fn is_below_normal<T: Scalar>(z: ComplexOf<T>) -> bool {
     z.abs() < Real::<T>::min_positive_value()
-}
-
-/// The number `value` in the real type of the scalar `T`.
-pub(crate) fn real_of<T: Scalar>(value: f64) -> Real<T> {
-    <Real<T> as num_traits::NumCast>::from(value).expect("a finite number converts")
 }
 
 #[cfg(test)]

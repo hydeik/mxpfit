@@ -24,9 +24,8 @@ use num_traits::{Float, Zero};
 
 use crate::error::{Error, Stage};
 use crate::hankel::FftPair;
-use crate::prony::{ComplexOf, real_of};
 use crate::real_basis::RealBasis;
-use crate::scalar::{Field, Real, Scalar};
+use crate::scalar::{ComplexOf, Field, Real, Scalar, real_of};
 use crate::storage::Storage;
 
 /// A QR factorization of a Loewner matrix is used as long as there are at least
