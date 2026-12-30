@@ -1,8 +1,6 @@
-//! What comes before the Prony roots of a fit, and the roots themselves: the
-//! sampling grid, the dimensions, the checks of the input, and the Prony roots
-//! from a basis of the signal subspace. The roots are eigenvalues, which the
-//! [dense decompositions](crate::dense_decomposition) compute. What follows
-//! from the roots, the weights and the exponential sum, is the
+//! The Prony roots of a fit, from a basis of the signal subspace. The roots are
+//! eigenvalues, which the [dense decompositions](crate::dense_decomposition)
+//! compute. What follows from them, the weights and the exponential sum, is the
 //! [root fit](crate::root_fit).
 //!
 //! Port of the common part of `fast_esprit.hpp` and `esprit.hpp` and of
@@ -12,7 +10,7 @@ use faer::MatRef;
 use num_traits::{Float, One, Zero};
 
 use crate::dense_decomposition::EigenvalueWorkspace;
-use crate::error::{Error, Parameter, Stage};
+use crate::error::{Error, Stage};
 use crate::pairwise::inner_product;
 use crate::scalar::{ComplexOf, Field, Real, Scalar, real_of};
 use crate::scratch::refill;
@@ -24,94 +22,6 @@ use crate::storage::Storage;
 /// such a root, in all four scalars, that number was at most 52 or more than
 /// `1e5` (measured for issue #95).
 const NO_SPECTRAL_MATRIX_FACTOR: f64 = 1000.0;
-
-/// The uniform sampling grid $x_k = x_0 + k \\, \delta$, $k = 0, 1, \dots$,
-/// of the samples of a fit.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Grid<R> {
-    /// The first point $x_0$ of the grid; finite.
-    pub x0: R,
-    /// The spacing $\delta$ of the grid; positive and finite.
-    pub delta: R,
-}
-
-/// The dimensions of a fit: the number of samples and the shape of the
-/// Hankel matrix they fill.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Dimensions {
-    pub(crate) n_samples: usize,
-    /// Rows of the Hankel matrix: the window length.
-    pub(crate) rows: usize,
-    /// Columns of the Hankel matrix: `n_samples - rows + 1`.
-    pub(crate) cols: usize,
-    pub(crate) max_terms: usize,
-}
-
-impl Dimensions {
-    /// The dimensions, unless they violate
-    /// `1 <= max_terms <= min(window_len, n_samples - window_len + 1)`.
-    pub(crate) fn new(
-        n_samples: usize,
-        window_len: usize,
-        max_terms: usize,
-    ) -> Result<Self, Error> {
-        let invalid = Error::InvalidDimensions {
-            n_samples,
-            window_len,
-            max_terms,
-        };
-        // A window of no rows first: `n_samples - window_len + 1` overflows
-        // for it when `n_samples` is `usize::MAX`.
-        if window_len < 1 || window_len > n_samples {
-            return Err(invalid);
-        }
-        let cols = n_samples - window_len + 1;
-        if max_terms < 1 || max_terms > window_len || max_terms > cols {
-            return Err(invalid);
-        }
-        Ok(Self {
-            n_samples,
-            rows: window_len,
-            cols,
-            max_terms,
-        })
-    }
-}
-
-/// The checks of a fit that do not look at the samples: their number, `eps`
-/// and the grid.
-pub(crate) fn check_parameters<R: Float>(
-    n_samples: usize,
-    found: usize,
-    grid: Grid<R>,
-    eps: R,
-) -> Result<(), Error> {
-    if found != n_samples {
-        return Err(Error::LengthMismatch {
-            expected: n_samples,
-            found,
-        });
-    }
-    let positive_finite = |x: R| x > R::zero() && x.is_finite();
-    if !positive_finite(eps) {
-        return Err(Error::InvalidParameter(Parameter::Eps));
-    }
-    if !positive_finite(grid.delta) {
-        return Err(Error::InvalidParameter(Parameter::Delta));
-    }
-    if !grid.x0.is_finite() {
-        return Err(Error::InvalidParameter(Parameter::X0));
-    }
-    Ok(())
-}
-
-/// Rejects a value that is NaN or infinite, with the index of the first.
-pub(crate) fn check_finite<T: Scalar>(values: &[T]) -> Result<(), Error> {
-    match values.iter().position(|value| !value.is_finite()) {
-        Some(index) => Err(Error::NonFinite { index }),
-        None => Ok(()),
-    }
-}
 
 /// The storage of the computation of the Prony roots, kept by a solver
 /// between its fits; the buffers grow to the size the largest fit so far
@@ -240,7 +150,8 @@ impl<T: Scalar> PronyRoots<T> {
         }));
         // With a last row of norm one the spectral matrix does not exist, but
         // rounding can leave it finite, and zero: that is no root of the
-        // samples to replace.
+        // samples to replace. Where the matrix exists, a zero root is kept, and
+        // `replace_zero_roots` of the root fit replaces it.
         let no_spectral_matrix = Real::<T>::one() - nu_norm2
             <= real_of::<T>(NO_SPECTRAL_MATRIX_FACTOR) * <Real<T> as Float>::epsilon();
         if no_spectral_matrix && roots.iter().any(|&z| is_below_normal::<T>(z)) {
