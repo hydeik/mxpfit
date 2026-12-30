@@ -1,6 +1,7 @@
 //! What the test modules of the crate share: the four scalars as the tests
-//! see them, and the pseudo-random numbers of the tests that generate their
-//! input.
+//! see them, the pseudo-random numbers of the tests that generate their input,
+//! and the samples and Loewner matrices that the tests of the ESPIRA methods
+//! compare with.
 //!
 //! The integration tests under `tests/`, which see the public API only,
 //! have a module of their own with the same purpose, `tests/common/`.

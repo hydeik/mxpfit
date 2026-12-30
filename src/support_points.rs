@@ -15,7 +15,7 @@
 //! error is the same for both, as $|x_k| = 1$ gives
 //! $|x_k \\, r(x_k) - F_k| = |r(x_k) - g_k|$ and $|F_k| = |g_k|$.
 //!
-//! For real samples $w_{N-k} = \bar w_k$, and the kernel computes in real
+//! For real samples $w_{N-k} = \bar w_k$, and the methods compute in real
 //! arithmetic, in the [real basis](crate::real_basis): the coordinates of the
 //! weights are real there, and so are the Loewner matrices.
 //! For complex samples the coordinates are the weights $w_k$ themselves.
@@ -687,7 +687,9 @@ mod tests {
     }
 
     /// The DFT is finite here, and the Loewner matrix overflows.
-    fn a_loewner_matrix_that_is_not_finite_is_an_error<T: TestScalar>(method: SelectionMethod) {
+    fn a_selection_whose_loewner_matrix_is_not_finite_is_an_error<T: TestScalar>(
+        method: SelectionMethod,
+    ) {
         let samples: Vec<T> = (0..64)
             .map(|k| T::from_parts(3e36 * f64::cos(k as f64), 0.0))
             .collect();
@@ -703,10 +705,10 @@ mod tests {
     }
 
     #[test]
-    fn a_loewner_matrix_that_is_not_finite_is_an_error_in_single_precision() {
+    fn a_selection_whose_loewner_matrix_is_not_finite_is_an_error_in_single_precision() {
         for method in METHODS {
-            a_loewner_matrix_that_is_not_finite_is_an_error::<f32>(method);
-            a_loewner_matrix_that_is_not_finite_is_an_error::<Complex<f32>>(method);
+            a_selection_whose_loewner_matrix_is_not_finite_is_an_error::<f32>(method);
+            a_selection_whose_loewner_matrix_is_not_finite_is_an_error::<Complex<f32>>(method);
         }
     }
 

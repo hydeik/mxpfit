@@ -15,7 +15,7 @@
 //! The rows have two orders. A matrix has the rows of the DFT frequencies that
 //! are no support points, one after the other. A factorization that is updated
 //! from step to step has a row for every DFT frequency, so that a row keeps its
-//! number. Both are known to this module only.
+//! number. How the two belong together is known to this module only.
 
 use std::ops::Range;
 
@@ -87,7 +87,7 @@ impl<T: Scalar> LoewnerMatrices<T> {
             // The input of the FFT.
             .vectors::<T>(1, n_samples)
             // The DFT, as it comes from the FFT and in the type of the crate,
-            // and the values the approximant takes.
+            // and g.
             .vectors::<ComplexOf<T>>(3, n_samples)
             // The FFT of any length: the scratch buffer, and the twiddle
             // factors of two plans.
@@ -247,6 +247,14 @@ impl<T: Scalar> LoewnerMatrices<T> {
         }
     }
 
+    /// The `values` for the DFT frequencies stored.
+    fn stored(&self, values: LoewnerValues) -> &[ComplexOf<T>] {
+        match values {
+            LoewnerValues::G => &self.g,
+            LoewnerValues::Dft => &self.dft,
+        }
+    }
+
     /// Appends the Loewner matrix of `values` to `out`, column-major: a column
     /// for each support point and a row for each other DFT frequency. For real
     /// samples it is a real matrix, in the [real basis](crate::real_basis).
@@ -257,10 +265,7 @@ impl<T: Scalar> LoewnerMatrices<T> {
     /// Appends the columns of `points` of the Loewner matrix of `values` to
     /// `out`. A partner follows the point it belongs to.
     fn append_columns(&self, values: LoewnerValues, points: &[usize], out: &mut Vec<T>) {
-        let v = match values {
-            LoewnerValues::G => &self.g,
-            LoewnerValues::Dft => &self.dft,
-        };
+        let v = self.stored(values);
         let column = |k: usize| {
             let v_k = self.value(v, k);
             move |l: usize| (v[l] - v_k) * self.inverse_difference(l, k)
@@ -302,10 +307,7 @@ impl<T: Scalar> LoewnerMatrices<T> {
     /// The `values` of all DFT frequencies, those not stored included.
     #[cfg(test)]
     pub(crate) fn all_values(&self, values: LoewnerValues) -> Vec<ComplexOf<T>> {
-        let v = match values {
-            LoewnerValues::G => &self.g,
-            LoewnerValues::Dft => &self.dft,
-        };
+        let v = self.stored(values);
         (0..self.n_samples).map(|k| self.value(v, k)).collect()
     }
 }

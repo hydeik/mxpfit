@@ -6,8 +6,9 @@
 //! They belong to the smallest singular value of $L(0)$. In every step of the
 //! selection it is computed anew from the whole matrix, or from the small
 //! factor $R$ of a QR factorization that is updated from step to step
-//! ([`SelectionMethod`], ADR 0013). Which of the two it is, and when the
-//! factorization is built again, does not show outside this module.
+//! ([`SelectionMethod`], ADR 0013). The caller names the method; that the
+//! factorization is built again, or given up when there are too few samples for
+//! it, does not show outside this module.
 
 use faer::MatRef;
 
@@ -566,13 +567,17 @@ mod tests {
         for (name, max_terms, exact) in samples_of_functions::<T>() {
             let n = exact.len();
             let mut kernel = SupportPoints::<T>::new(n, max_terms, SelectionMethod::Fast);
+            // Both trials use the same buffers.
+            let mut matrices = LoewnerMatrices::new(n);
+            let mut weights = ApproximantWeights::new(n, SelectionMethod::Fast);
             for trial in 0..2 {
                 let samples = samples_of_trial(trial, &exact, &mut random);
                 kernel.select(&samples, Real::<T>::zero()).unwrap();
                 let points = kernel.points().to_vec();
 
                 // The steps of the selection, to look at each.
-                let (mut matrices, mut weights) = started(&samples, SelectionMethod::Fast);
+                matrices.start(&samples).unwrap();
+                weights.start();
                 while let Some(&k) = points.get(matrices.points().len()) {
                     matrices.add(k);
                     weights.take_up(&matrices);
