@@ -5,12 +5,13 @@
 //! cargo run --release --example espira
 //! ```
 //!
-//! It prints the tables of the documentation of [`Espira`], in Markdown. All
-//! fits are in double precision, and [`FastEsprit`] has the window length
-//! $N / 2$. The noise has a fixed seed. The times are those of a fit alone,
-//! without the creation of the solver; they depend on the machine. The
-//! results depend on the platform where a fit is sensitive to rounding errors,
-//! as the documentation tells.
+//! It prints the first three tables of the documentation of [`Espira`], in
+//! Markdown, with a row or a column for each [`EspiraVariant`]. All fits are
+//! in double precision, and [`FastEsprit`] has the window length $N / 2$. The
+//! noise has a fixed seed. The times are those of a fit alone, without the
+//! creation of the solver; they depend on the machine. The results depend on
+//! the platform where a fit is sensitive to rounding errors, as the
+//! documentation tells.
 
 use std::error::Error;
 use std::f64::consts::PI;
@@ -21,17 +22,20 @@ use mxpfit::{Complex, Espira, EspiraVariant, ExponentialSum, FastEsprit, Grid, S
 
 type C64 = Complex<f64>;
 
-/// The solvers that are compared.
+/// The solvers that are compared: `Espira` in its four variants, each fast one
+/// next to its plain one.
 #[derive(Clone, Copy)]
 enum Method {
     FastEsprit,
     Espira(EspiraVariant),
 }
 
-const METHODS: [(&str, Method); 3] = [
+const METHODS: [(&str, Method); 5] = [
     ("`FastEsprit`", Method::FastEsprit),
-    ("ESPIRA-I", Method::Espira(EspiraVariant::I)),
-    ("ESPIRA-II", Method::Espira(EspiraVariant::II)),
+    ("`I`", Method::Espira(EspiraVariant::I)),
+    ("`FastI`", Method::Espira(EspiraVariant::FastI)),
+    ("`II`", Method::Espira(EspiraVariant::II)),
+    ("`FastII`", Method::Espira(EspiraVariant::FastII)),
 ];
 
 /// One fit, and what its solver reports.
