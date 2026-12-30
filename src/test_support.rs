@@ -309,7 +309,27 @@ pub(crate) fn assert_storage_is_close<R>(
     // cache for each thread, from the first large product on.
     drop(run());
     let held = allocations::held_bytes(run);
-    let ratio = counted.bytes().unwrap() as f64 / held as f64;
+    assert_ratio_is_within(label, counted, bounds, held);
+}
+
+/// Compares the estimate `counted` with the most bytes held at a time during
+/// `run`, a whole computation: their ratio lies in `bounds`.
+pub(crate) fn assert_storage_is_close_to_peak(
+    label: &str,
+    counted: Storage,
+    bounds: Range<f64>,
+    run: impl Fn(),
+) {
+    // The first run is not measured, as in `assert_storage_is_close`.
+    run();
+    let peak = allocations::peak_bytes(run);
+    assert_ratio_is_within(label, counted, bounds, peak);
+}
+
+/// Checks the ratio of the estimate `counted` to the `measured` bytes, and
+/// prints it.
+fn assert_ratio_is_within(label: &str, counted: Storage, bounds: Range<f64>, measured: usize) {
+    let ratio = counted.bytes().unwrap() as f64 / measured as f64;
     eprintln!("{label}: {ratio:.3}");
     assert!(bounds.contains(&ratio), "{label}: {ratio}");
 }
