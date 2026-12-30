@@ -2,7 +2,7 @@
 
 The conditions are those under "Acceptance" of issue #166. Measurement only, not to be merged.
 
-- **Code**: `feat/166-reduced-pencil` at 83746d2 against `master` at bf3d238. This branch adds only the harness and its judge (`tools/acceptance_166`), the workflow and this file. `run.sh` builds both versions of the library into one program, with the same dependencies.
+- **Code**: the numbers below were measured with `feat/166-reduced-pencil` at 83746d2, against `master` at bf3d238. The final code is that of 2fda9ea, see [below](#the-final-code). This branch adds only the harness and its judge (`tools/acceptance_166`), the workflow and this file. `run.sh` builds both versions of the library into one program, with the same dependencies.
 - **Machine**: Apple M4 Pro, macOS 27.3.1, on AC power. rustc 1.101.0 (4fe83d837 2026-12-22), profile `release`.
 
 ```text
@@ -12,6 +12,7 @@ $A/run.sh fits f64 100 > out/fits-f64.tsv      # and c64, f32, c32
 python3 $A/judge.py fits out/fits-f64.tsv out/fits-c64.tsv --cells 2061
 for i in 1 2 3 4 5 6 7 8 9 10; do $A/run.sh time > time/run-$i.tsv; done
 python3 $A/judge.py time time/run-*.tsv
+$A/run.sh moves                                # the 40 moves, see below
 ```
 
 The cells with 1000 trials are named in `.github/workflows/acceptance-166.yml`.
@@ -27,6 +28,14 @@ The cells with 1000 trials are named in `.github/workflows/acceptance-166.yml`.
 
 - **The median hides smaller gains.** Two of the 12 cases of `174` are below 1.25, both with `N = 1024` and 61 support points: 1.153 in `f64` and 1.217 in `c64`. On the set `proto`, which is not judged, the median is 1.333.
 - **`3 m <= N < 4 m`** for `m` support points, not covered by the prototype: 587 judged cells (321 in `f64`, 266 in `c64`) where at least half of the fits are of this kind. None is beyond the limits.
+
+## The final code
+
+After the code review the library was changed once more, up to 2fda9ea. The workflow checks that the library is that of this commit.
+
+- **The fits are the same.** `tools/compare/compare.sh 82e8694` on the code of 2fda9ea: 0 differences in 2361076 calls, bit for bit. 82e8694 has the code of 83746d2, but for comments.
+- **Accuracy on arm64, repeated** with the harness built from 2fda9ea: all four types with 100 trials and the critical cells with 1000 trials. The output is byte for byte that of the measurement below, so 0 of 2061 and 0 of 42 judged cells are beyond the limits.
+- **Speed.** Not measured again, as the change does not touch the computation.
 
 ## Method
 
@@ -80,6 +89,36 @@ Gain for `N >= 1000`:
 Speed, N >= 1000: 1.351, at least 1.25 needed. MET
 
 Speed, N = 120: 1.178, 1.259, at least 1 needed. MET
+
+## The 40 moves of the samples behind the documentation
+
+Not a condition of the acceptance. ADR 0013 and the documentation of `Espira` quote these numbers. Every sample is moved up or down by one unit in the last place, 20 times from each of two seeds, on arm64 in double precision, with the functions and `max_terms` of the documentation. `FastII, full` is `FastII` of bf3d238, with the full pencil; the others are the variants of 2fda9ea. `tools/acceptance_166/run.sh moves` prints all rows.
+
+Moves, of 40, for which some `max_terms` gives a residual of at most `1e-12`, with `eps = 1e-17`; in brackets the smallest such `max_terms`:
+
+| f(x) | `I` | `FastI` | `II` | `FastII` | `FastII, full` |
+|---|---|---|---|---|---|
+| 1/(1+x) | 40 (7 to 7) | 40 (7 to 7) | 40 (7 to 7) | 40 (7 to 7) | 40 (7 to 7) |
+| J0(100 pi x) | 40 (29 to 29) | 40 (29 to 29) | 40 (30 to 30) | 40 (30 to 30) | 40 (30 to 30) |
+| sinc | 40 (21 to 21) | 40 (21 to 21) | 2 (21 to 21) | 40 (21 to 21) | 2 (21 to 21) |
+| x^2 exp(-x^2/2) | 11 (16 to 17) | 3 (16 to 16) | 40 (15 to 16) | 40 (15 to 16) | 40 (15 to 16) |
+| H0(1+x) | 40 (18 to 18) | 40 (18 to 18) | 0 | 40 (18 to 18) | 0 |
+| complex Gaussian | 40 (21 to 22) | 39 (21 to 22) | 0 | 35 (20 to 21) | 0 |
+| Dirichlet kernel | 40 (51 to 56) | 40 (51 to 55) | 0 | 0 | 0 |
+
+The reduction, and not another difference between the variants, makes `FastII` reach `1e-12` for sinc, H0(1+x) and the complex Gaussian. For `1e-4` and `1e-8` all 40 moves reach the residual, with the same `max_terms` in all of them but for the Dirichlet kernel at `1e-8`.
+
+The Dirichlet kernel, which depends the most on rounding errors. The ratio is the largest of the residual to `eps` over 121 values of `eps` from `1e-4` to `1e-10`; terms and residual are those for `eps = 1e-10`:
+
+| variant | terms | residual, median (range) | `max_terms` for `1e-8` | ratio, median (range) | ratio, median of seed 1 / seed 2 |
+|---|---|---|---|---|---|
+| `I` | 50 to 53 | 8.9e-11 (1.2e-13 to 1.2e-10) | 40 (45 to 47) | 3.42 (1.73 to 7.29) | 1.99 / 3.49 |
+| `FastI` | 50 to 53 | 2.6e-12 (1.5e-13 to 1.2e-10) | 40 (45 to 46) | 5.89 (1.76 to 7.10) | 5.42 / 5.95 |
+| `II` | 48 to 50 | 1.2e-10 (3.3e-11 to 4.7e-9) | 40 (45 to 48) | 3.89 (0.76 to 47.28) | 3.18 / 6.03 |
+| `FastII` | 48 to 50 | 4.6e-12 (2.7e-12 to 2.9e-10) | 40 (46 to 48) | 10.69 (1.08 to 219.99) | 10.91 / 10.69 |
+| `FastII, full` | 48 to 50 | 1.7e-10 (1.1e-11 to 7.1e-10) | 40 (46 to 48) | 9.74 (1.11 to 321.50) | 10.98 / 9.74 |
+
+The medians are those of all 40 moves, the mean of the two values in the middle. They confirm the 3.4, 5.9, 3.9 and 11 of the documentation. For the other eight functions of the table of the ratios the ratio changes by less than 0.02.
 
 ## Accuracy on arm64, double precision
 

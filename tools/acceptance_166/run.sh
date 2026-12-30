@@ -3,16 +3,19 @@
 # Builds FastII of bf3d238 (`baseline`) and of the working tree (`candidate`)
 # into one program and runs it with the arguments given. The way of building is
 # that of tools/compare/compare.sh. With the argument `build` it only builds.
+# With `moves` it runs moves.rs, which has no arguments, in place of main.rs.
 
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)
 work=$root/target/acceptance_166
-binary=$work/target/release/acceptance_166
+binaries=$work/target/release
 
-if [ "${1-}" != build ]; then
-    exec "$binary" "$@"
-fi
+case ${1-} in
+    build) ;;
+    moves) exec "$binaries/moves" ;;
+    *) exec "$binaries/acceptance_166" "$@" ;;
+esac
 
 commit=bf3d238
 rm -rf "$work/baseline"
@@ -34,6 +37,10 @@ publish = false
 [[bin]]
 name = "acceptance_166"
 path = '$root/tools/acceptance_166/main.rs'
+
+[[bin]]
+name = "moves"
+path = '$root/tools/acceptance_166/moves.rs'
 
 [dependencies]
 baseline = { package = "mxpfit", path = "baseline" }

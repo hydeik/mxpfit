@@ -41,8 +41,8 @@ jobs:
           # run.sh takes the baseline from the history.
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
-      - name: The library is that of 83746d2
-        run: git diff --exit-code 83746d2 -- src Cargo.toml Cargo.lock .cargo
+      - name: The library is that of 2fda9ea
+        run: git diff --exit-code 2fda9ea -- src Cargo.toml Cargo.lock .cargo
       - run: |
           mkdir out
           { git log --oneline -1; rustc -vV; lscpu | grep -E 'Model name|^CPU\(s\)|Flags' | cut -c 1-2000; } | tee out/machine-${{ matrix.what }}-${{ matrix.type }}.txt
