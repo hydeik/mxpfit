@@ -678,16 +678,18 @@ impl<T: Scalar> Espira<T> {
         //
         let selection = self.support.select(scaled_samples, eps)?;
         let roots = match self.variant.root_method() {
-            RootMethod::Poles => self.prony_roots.poles_of_the_approximant(&self.support)?,
-            RootMethod::LoewnerPencil(method) => self
-                .prony_roots
-                .roots_of_the_loewner_pencil(&self.support, method)?,
+            RootMethod::Poles => self.prony_roots.poles_of_the_approximant(&selection)?,
+            RootMethod::LoewnerPencil(method) => self.prony_roots.roots_of_the_loewner_pencil(
+                selection.loewner,
+                self.max_terms,
+                method,
+            )?,
         };
         debug_assert!(roots.len() <= self.max_terms);
 
         let fitted = self.root_fit.fit(roots, grid, RootPolicy::SplitAll)?;
         self.last_fit = Some(EspiraFitInfo {
-            support_points: self.support.points().len(),
+            support_points: selection.loewner.points().len(),
             approximant_error: <f64 as NumCast>::from(selection.approximant_error)
                 .expect("a real scalar converts to `f64`"),
             capped: selection.capped,
