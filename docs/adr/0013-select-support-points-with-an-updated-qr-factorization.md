@@ -55,7 +55,7 @@ In double precision, against `FastII` with the full pencil, times on arm64 (Appl
 With the finished implementation (issue #166, branch `measure/166-acceptance`):
 
 - **Accuracy, arm64.** (2) is met in all 2061 cells judged, 587 of them with `3 m <= N < 4 m` in at least half of the fits, and in 42 cells repeated with 1000 trials.
-- **Accuracy, x86-64.** Not measured yet with the finished implementation.
+- **Accuracy, x86-64.** (2) is met in the same 2061 and 42 cells.
 - **Time.** The gain is 1.35 (1.15) for the 12 cases of the set of issue #174, where at least 1.25 was asked for. The smallest gains are those for `N = 1024` and 61 support points. For `N = 120` it is 1.18 (`f64`) and 1.26 (`Complex<f64>`).
 
 With the prototype (branch `measure/166-reduced-pencil`), which kept the full pencil for `N < 4 m`:
