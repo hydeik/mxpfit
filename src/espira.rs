@@ -7,6 +7,7 @@ use std::fmt;
 use num_complex::Complex;
 use num_traits::NumCast;
 
+use crate::approximant_weights::SelectionMethod;
 use crate::error::Error;
 use crate::espira_roots::{EspiraRoots, PencilMethod, RootMethod};
 use crate::exponential_sum::ExponentialSum;
@@ -14,7 +15,7 @@ use crate::prony::{Grid, check_finite, check_parameters};
 use crate::root_fit::{self, RootFit, RootPolicy};
 use crate::scalar::{Real, Scalar};
 use crate::storage::Storage;
-use crate::support_points::{SelectionMethod, SupportPoints};
+use crate::support_points::SupportPoints;
 
 /// How an [`Espira`] selects the support points, and how it obtains the Prony
 /// roots from them.
@@ -702,6 +703,7 @@ mod tests {
     use super::*;
     use crate::allocations;
     use crate::dense_decomposition::{SingularVectors, SvdWorkspace};
+    use crate::loewner::LoewnerMatrices;
 
     /// All variants. A new one does not compile until it has its place here;
     /// it then belongs into `ESPIRA_VARIANTS` in `tests/common/mod.rs` and into
@@ -759,7 +761,7 @@ mod tests {
 
             assert!(counted(EspiraVariant::I) >= selection);
             assert!(counted(EspiraVariant::II) >= selection + pencil);
-            if points > SupportPoints::<T>::most_points_of_a_factorization(n_samples) {
+            if points > LoewnerMatrices::<T>::most_points_of_a_factorization(n_samples) {
                 assert!(counted(EspiraVariant::FastI) >= selection);
                 assert!(counted(EspiraVariant::FastII) >= selection + pencil);
             }

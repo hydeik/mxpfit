@@ -1,6 +1,7 @@
 //! What the test modules of the crate share: the four scalars as the tests
-//! see them, and the pseudo-random numbers of the tests that generate their
-//! input.
+//! see them, the pseudo-random numbers of the tests that generate their input,
+//! and the samples and Loewner matrices that the tests of the ESPIRA methods
+//! compare with.
 //!
 //! The integration tests under `tests/`, which see the public API only,
 //! have a module of their own with the same purpose, `tests/common/`.
@@ -10,6 +11,8 @@ use num_complex::Complex;
 use serde_json::Value;
 
 use crate::fixtures;
+use crate::loewner::{LoewnerMatrices, LoewnerValues};
+use crate::prony::ComplexOf;
 use crate::scalar::{Real, Scalar};
 
 pub(crate) type C64 = Complex<f64>;
@@ -218,6 +221,29 @@ pub(crate) fn unit_root_difference(n: usize, l: usize, k: usize) -> C64 {
     }
     let angle = 2.0 * std::f64::consts::PI * d / n as f64;
     unit_root(n, k) * C64::new(-2.0 * (angle / 2.0).sin().powi(2), angle.sin())
+}
+
+/// The `values` of all DFT frequencies as `matrices` has them.
+pub(crate) fn all_values<T: TestScalar>(
+    matrices: &LoewnerMatrices<T>,
+    values: LoewnerValues,
+) -> Vec<C64>
+where
+    ComplexOf<T>: TestScalar,
+{
+    let values = matrices.all_values(values);
+    values.iter().map(|v| v.to_c64()).collect()
+}
+
+/// The Loewner matrix by its definition, in double precision: a row for
+/// every DFT frequency that is no support point.
+pub(crate) fn loewner_by_definition(values: &[C64], points: &[usize]) -> Mat<C64> {
+    let n = values.len();
+    let rows: Vec<usize> = (0..n).filter(|l| !points.contains(l)).collect();
+    Mat::from_fn(rows.len(), points.len(), |i, j| {
+        let (l, k) = (rows[i], points[j]);
+        (values[l] - values[k]) / unit_root_difference(n, l, k)
+    })
 }
 
 /// `sin(x) / x` at the spacing 1/16.

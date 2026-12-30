@@ -80,6 +80,10 @@ _Avoid_: Real form, pair basis
 The rational function that takes the DFT values of the samples at the support points and approximates them at the other DFT frequencies.
 _Avoid_: Interpolant, rational fit
 
+**Approximant weight**:
+The coefficient that belongs to a support point in the approximant. The approximant weights are determined up to a common factor, and are not the weights of the exponential sum.
+_Avoid_: Weight (alone, where the weights of the exponential sum can be meant), barycentric weight
+
 **Approximant error**:
 The largest modulus of the difference between the DFT values and the approximant, relative to the largest modulus of a DFT value.
 _Avoid_: Residual

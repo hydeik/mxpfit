@@ -81,12 +81,13 @@ use num_traits::{Float, Zero};
 
 use crate::dense_decomposition::{EigenvalueWorkspace, SingularVectors, SvdWorkspace};
 use crate::error::{Error, Stage};
+use crate::loewner::{BREAKDOWN, LoewnerMatrices, LoewnerValues};
 use crate::prony::{ComplexOf, real_of};
 use crate::real_basis::RealBasis;
 use crate::reflector::Reflector;
 use crate::scalar::{Field, Real, Scalar};
 use crate::storage::Storage;
-use crate::support_points::{BREAKDOWN, LoewnerValues, SupportPoints};
+use crate::support_points::SupportPoints;
 use crate::updated_qr::UpdatedQr;
 
 /// How the Prony roots are obtained from the support points.
@@ -119,7 +120,7 @@ impl PencilMethod {
     fn most_reduced_points<T: Scalar>(self, n_samples: usize) -> usize {
         match self {
             Self::Full => 0,
-            Self::Reduced => SupportPoints::<T>::most_points_of_a_factorization(n_samples),
+            Self::Reduced => LoewnerMatrices::<T>::most_points_of_a_factorization(n_samples),
         }
     }
 }
@@ -509,7 +510,7 @@ mod tests {
 
     use super::*;
     use crate::allocations;
-    use crate::support_points::SelectionMethod;
+    use crate::approximant_weights::SelectionMethod;
     use crate::test_support::{
         C64, Random, TestScalar, assert_within, in_all_scalars, noise, samples_of_functions,
         samples_of_trial, unit_root, unit_root_difference,

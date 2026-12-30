@@ -524,6 +524,7 @@ struct ReadmeDoctests;
 
 #[cfg(test)]
 mod allocations;
+mod approximant_weights;
 mod balanced_truncation;
 mod coneigensolver;
 mod dense_decomposition;
@@ -538,6 +539,7 @@ mod fixtures;
 mod hankel;
 mod jacobi_svd;
 mod lanczos;
+mod loewner;
 #[cfg(test)]
 mod oracle_fits;
 mod pairwise;
